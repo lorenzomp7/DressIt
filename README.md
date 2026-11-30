@@ -53,7 +53,7 @@ Open-Meteo.
 
 **Flusso "aggiungi capo":** foto dal browser (ridimensionata lato client) → `POST /items` → `sharp` ruota (EXIF), toglie i metadati GPS e ridimensiona a 1024px → **in parallelo** Gemini estrae dalla foto gli attributi in JSON strutturato e l'immagine va su Cloudinary → riga salvata in Postgres.
 
-**Flusso "cosa mi metto?":** la chat invia messaggio, storico e posizione (facoltativa) → l'API carica il guardaroba, legge il meteo da Open-Meteo e chiede a Gemini uno o più outfit in JSON strutturato → l'API **scarta ogni ID che non appartiene all'utente** e restituisce capi completi di immagine.
+**Flusso "cosa mi metto?":** la chat invia messaggio, storico e posizione (facoltativa) → l'API carica il guardaroba, legge il meteo da Open-Meteo e **applica nel codice le regole di calore e capospalla** (`services/outfitRules.ts`: niente cappotto a 30 °C, capospalla obbligatorio sotto 10 °C o con pioggia) → se restano meno di 2 top o 2 bottom (e nessun abito) risponde subito, senza Gemini, indicando cosa aggiungere → altrimenti chiede a Gemini uno o più outfit in JSON strutturato → **ogni outfit è controllato nel codice** (solo ID dell'utente, abito oppure top + bottom, un capo per categoria, scarpe e capospalla quando servono): se qualcuno non passa c'è **un solo secondo tentativo** con gli errori spiegati al modello, poi l'outfit arriva marcato «incompleto» e senza «Indosso questo oggi».
 
 ## Stack del progetto
 
@@ -124,7 +124,7 @@ DressIt/
 | `PATCH` · `DELETE` | `/items/:id` | modifica manuale / eliminazione (anche dell'immagine) |
 | `POST` | `/items/wear` | `{ itemIds, timezone? }` → registra i capi indossati nel giorno locale |
 | `GET` | `/weather?lat&lon` | meteo attuale |
-| `POST` | `/outfits/suggest` | `{ message, history, location?, timezone }` → `{ reply, outfits[], weather }` |
+| `POST` | `/outfits/suggest` | `{ message, history, location?, timezone }` → `{ reply, outfits[] (con complete, problems), weather, missingCategories }` |
 | `POST` | `/mcp` | server MCP (Streamable HTTP, senza sessioni) con `list_items`, `suggest_outfit`, `log_wear`: vedi sotto |
 | `GET` | `/health` | health check (usato dal workflow di deploy) |
 | `GET` | `/admin/stats` · `/admin/users` · `/admin/items` | **solo admin**: statistiche, utenti, ultimi capi analizzati |
