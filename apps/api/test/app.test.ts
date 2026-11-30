@@ -113,6 +113,9 @@ test("l'ora dell'occasione (at) deve essere ISO con fuso, non passata e entro 7 
     assert.equal(res.statusCode, 400, at);
     assert.match(res.json().error, /ISO 8601 con fuso/, at);
   }
+  const notString = await app.inject({ method: "POST", url: "/outfits/suggest", headers: auth(), payload: { message: "cena", at: 1796151600000 } });
+  assert.equal(notString.statusCode, 400);
+  assert.match(notString.json().error, /^Ora dell'occasione non valida/);
   const past = await suggest("2020-01-01T00:00:00Z");
   assert.equal(past.statusCode, 400);
   assert.equal(past.json().error, "L'ora dell'occasione è già passata");

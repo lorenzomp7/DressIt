@@ -137,7 +137,10 @@ export interface OpenMeteoResponse {
 }
 
 export interface WeatherOptions {
-  /** Moment of the occasion (ISO 8601 with offset), chosen by the user: wins over the text. */
+  /**
+   * Moment of the occasion (ISO 8601 with offset), chosen by the user: wins over the text.
+   * Within one hour of now it means «adesso» (source "adesso", no «scelta dall'utente»).
+   */
   at?: string;
   /** User message, scanned for «stasera», «domani mattina»… */
   text?: string;
@@ -148,7 +151,9 @@ export interface WeatherOptions {
 const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
 
 /** Date-time of the occasion: ISO 8601 with a timezone, from one hour ago up to 7 days ahead. */
-export const EventTimeSchema = z.string().superRefine((value, ctx) => {
+export const EventTimeSchema = z
+  .string({ error: "Ora dell'occasione non valida: serve data e ora ISO 8601 con fuso orario" })
+  .superRefine((value, ctx) => {
   const ms = Date.parse(value);
   if (!ISO_WITH_ZONE.test(value) || Number.isNaN(ms)) {
     ctx.addIssue({ code: "custom", message: "Ora dell'occasione non valida: serve data e ora ISO 8601 con fuso orario" });
@@ -265,18 +270,20 @@ const AFTER_CLOCK = new Set([
 ]);
 
 /**
- * Hour said with «alle N[:MM]». N counts only when followed by minutes, the end of the sentence,
- * punctuation or a linking word («alle 8 con…», «alle 8 di sera»): a noun after it («alle 3 amiche»)
- * makes it a quantity, and then it is ignored (limit: «domani alle 18 colloquio» is ignored too).
+ * Hour said with «alle N[:MM]» (also «dalle N», «verso le N», «ore N»). From 13 to 23 it is always a
+ * time; up to 12 it counts only when followed by minutes, the end of the sentence, punctuation or a
+ * linking word («alle 8 con…», «alle 8 di sera»): a noun after it («alle 3 amiche») makes it a quantity,
+ * and then it is ignored (limit: «domani alle 9 colloquio» is ignored too).
  */
 function readClock(t: string): { hour: number; evening: boolean; night: boolean } | null {
-  const m = /\balle (?:ore )?(\d{1,2})(?:[:.](\d{2}))?(?!\d)/.exec(t);
+  const m = /\b(?:alle|dalle|verso le|ore) (?:ore )?(\d{1,2})(?:[:.](\d{2}))?(?!\d)/.exec(t);
   if (!m) return null;
   const hour = Number(m[1]);
   if (hour > 23) return null;
   const rest = t.slice(m.index + m[0].length);
   const next = /^\s*([a-z]+)/.exec(rest)?.[1];
-  const plausible = m[2] !== undefined || !next || /^\s*[^\sa-z]/.test(rest) || AFTER_CLOCK.has(next);
+  const plausible =
+    hour >= 13 || m[2] !== undefined || !next || /^\s*[^\sa-z]/.test(rest) || AFTER_CLOCK.has(next);
   if (!plausible) return null;
   return {
     hour,
@@ -285,37 +292,50 @@ function readClock(t: string): { hour: number; evening: boolean; night: boolean 
   };
 }
 
-/** Like inferEventTime, but tells apart «now» (adesso, ora, subito) from «no hint». */
+/** «ora» that is not «now»: «un'ora», «all'ora di pranzo», «per ora», «quest'ora», «ora di»… */
+const ORA_NOT_NOW = /\b(?:un|all|quest|l|dell)['’]ora\b|\bper ora\b|\bora di\b/g;
+
+/**
+ * Like inferEventTime, but tells apart «now» from «no hint». Another day (domani, domattina,
+ * dopodomani) always wins; «adesso», «ora», «subito» win over the hints for today.
+ */
 function readEventTime(text: string, nowLocal: string): string | "adesso" | null {
-  const t = text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const t = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const has = (re: RegExp) => re.test(t);
-  if (has(/\b(adesso|ora|subito)\b/)) return "adesso";
+  const now = parseLocal(nowLocal);
+  if (Number.isNaN(now)) return null;
+  const d = new Date(now);
+  const nowHour = d.getUTCHours();
 
   const partOfDay = (): number | null =>
     has(/\b(mattina|mattino|mattinata)\b/)
       ? 8
-      : has(/\b(a|per) pranzo\b/)
+      : has(/\bpranzo\b/)
         ? 13
         : has(/\bpomeriggio\b/)
           ? 15
-          : has(/\b(sera|serata)\b|\b(a|per) cena\b/)
+          : has(/\b(sera|serata|cena)\b/)
             ? 20
             : has(/\bnotte\b/)
               ? 22
               : null;
+  // «domani a quest'ora»: same hour as now.
+  const otherDayHour = () => partOfDay() ?? (has(/\bquest['’]ora\b/) ? nowHour : 9);
 
   let days = 0;
   let hour: number | null;
   let dayWord = true;
   if (has(/\bdopo ?domani\b/)) {
     days = 2;
-    hour = partOfDay() ?? 9;
+    hour = otherDayHour();
   } else if (has(/\bdomattina\b/)) {
     days = 1;
     hour = 8;
   } else if (has(/\bdomani\b/)) {
     days = 1;
-    hour = partOfDay() ?? 9;
+    hour = otherDayHour();
+  } else if (/\b(adesso|ora|subito)\b/.test(t.replace(ORA_NOT_NOW, " "))) {
+    return "adesso";
   } else if (has(/\b(stamattina|stamani)\b/)) {
     hour = 8;
   } else if (has(/\b(stasera|questa sera)\b/)) {
@@ -332,17 +352,16 @@ function readEventTime(text: string, nowLocal: string): string | "adesso" | null
   const clock = readClock(t);
   if (hour === null && !clock) return null;
 
-  const now = parseLocal(nowLocal);
-  if (Number.isNaN(now)) return null;
-  const d = new Date(now);
-  const nowHour = d.getUTCHours();
-
   if (clock) {
     const night = clock.night || hour === 22;
     const evening = clock.evening || hour === 15 || hour === 20;
     let h = clock.hour;
-    if (night && h < 6) days += 1; // «stanotte alle 2»: after midnight
-    else if ((night || evening) && h <= 11) h += 12; // «stasera alle 7» = 19:00
+    if (night && h < 6) {
+      // «stanotte alle 2»: after midnight, unless it is already past midnight.
+      if (nowHour >= 6) days += 1;
+    } else if ((night || evening) && h <= 11) {
+      h += 12; // «stasera alle 7» = 19:00
+    }
     if (!dayWord && h < nowHour) days = 1; // «alle 9» said at 14:00 = tomorrow
     hour = h;
   }
@@ -355,7 +374,7 @@ function readEventTime(text: string, nowLocal: string): string | "adesso" | null
 /**
  * Local hour of the occasion deduced from the message («stasera», «domani mattina», «domani alle 18»…),
  * relative to `nowLocal` (the place's current time, "YYYY-MM-DDTHH:MM"). Null when nothing is said
- * or when the message speaks of now («adesso», «ora», «subito»).
+ * or when the message speaks of now («adesso», «ora», «subito») and of no other day.
  */
 export function inferEventTime(text: string, nowLocal: string): string | null {
   const r = readEventTime(text, nowLocal);
@@ -399,8 +418,9 @@ export function summarizeForecast(data: OpenMeteoResponse, opts: WeatherOptions 
   let targetMs = NaN;
   let targetKey: string | null = null;
   if (opts.at) {
-    source = "selettore";
+    // An `at` within an hour of now (the PWA's «Adesso») is the next hours, not a chosen occasion.
     targetMs = Date.parse(opts.at);
+    source = Math.abs(targetMs - nowMs) < HOUR_MS ? "adesso" : "selettore";
   } else {
     const hint = readEventTime(opts.text ?? "", nowLocal) ?? readEventTime(opts.previousText ?? "", nowLocal);
     if (hint && hint !== "adesso") {

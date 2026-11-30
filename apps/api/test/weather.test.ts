@@ -298,9 +298,29 @@ test("inferEventTime: parole del messaggio → ora locale dell'occasione", () =>
     ["cosa mi metto ora?", null],
     ["devo uscire subito", null],
     ["che orario fa il negozio domani?", "2026-12-01T09:00"],
+    // «ora» non temporale e precedenza di un altro giorno su adesso/ora/subito
+    ["domani all'ora di pranzo", "2026-12-01T13:00"],
+    ["domani all’ora di pranzo", "2026-12-01T13:00"],
+    ["per ora niente, domani sera cena", "2026-12-01T20:00"],
+    ["domani a quest'ora", "2026-12-01T14:00"],
+    ["ora che fa freddo cosa metto stasera?", null],
+    ["tra un'ora esco, stasera cena", "2026-11-30T20:00"],
+    ["l'ora di cena stasera", "2026-11-30T20:00"],
+    ["adesso piove ma domani mattina ho un colloquio", "2026-12-01T08:00"],
+    ["subito, per dopodomani", "2026-12-02T09:00"],
+    // orari 13-23 sempre validi, «ore N», «verso le N», «dalle N»
+    ["domani alle 18 colloquio", "2026-12-01T18:00"],
+    ["domani alle 9 colloquio", "2026-12-01T09:00"],
+    ["cena ore 20", "2026-11-30T20:00"],
+    ["domani verso le 21 aperitivo", "2026-12-01T21:00"],
+    ["domani dalle 16 riunione", "2026-12-01T16:00"],
+    ["cena domani", "2026-12-01T20:00"],
   ];
   for (const [text, expected] of cases) assert.equal(inferEventTime(text, now), expected, text);
   assert.equal(inferEventTime("domani", "2026-12-31T14:10"), "2027-01-01T09:00", "cambio d'anno");
+  assert.equal(inferEventTime("stanotte alle 2", "2026-11-30T01:30"), "2026-11-30T02:00", "detto dopo mezzanotte: oggi");
+  assert.equal(inferEventTime("stanotte alle 2", "2026-11-30T03:15"), "2026-11-30T03:00", "già passato: adesso");
+  assert.equal(inferEventTime("stanotte alle 2", "2026-11-30T06:00"), "2026-12-01T02:00");
   assert.equal(inferEventTime("dopodomani", "2026-11-30T14:10"), "2026-12-02T09:00", "cambio di mese");
 });
 
@@ -310,6 +330,15 @@ test("getWeather deduce l'ora da «stasera» se manca at", async () => {
   assert.equal(w?.event?.source, "testo");
   assert.equal(w?.event?.label, "oggi 20:00–23:00");
   assert.equal(w?.event?.description, "sereno");
+});
+
+test("at entro un'ora da adesso (voce «Adesso» della PWA) vale come prossime ore", () => {
+  const now = summarizeForecast(rainyTomorrowEvening(), { at: "2026-11-30T13:12:00Z", text: "stasera" });
+  assert.equal(now?.event?.source, "adesso");
+  assert.equal(now?.event?.label, "oggi 14:00–17:00");
+  assert.ok(!describeWeather(now).some((l) => l.includes("scelta dall'utente") || l.startsWith("Scegli i capi")));
+  const later = summarizeForecast(rainyTomorrowEvening(), { at: "2026-11-30T14:15:00Z" });
+  assert.equal(later?.event?.source, "selettore", "oltre un'ora è un'occasione scelta");
 });
 
 test("at vince sul testo", () => {
