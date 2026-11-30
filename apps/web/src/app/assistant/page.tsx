@@ -40,6 +40,29 @@ function toLocalInput(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+/** Last moment the forecast covers: the day after tomorrow at 23:00, local time. */
+function latestPickable(): Date {
+  const d = new Date();
+  d.setDate(d.getDate() + 2);
+  d.setHours(23, 0, 0, 0);
+  return d;
+}
+
+/** "9°C", "2–4°C", "da -4 a -2°C". */
+function tempRange(min: number, max: number): string {
+  if (min === max) return `${min}°C`;
+  return min < 0 || max < 0 ? `da ${min} a ${max}°C` : `${min}–${max}°C`;
+}
+
+/** Pieces of the weather chip: the occasion's forecast if there is one, else the current weather. */
+function weatherChip(w: Weather): string[] {
+  const e = w.event;
+  if (!e || e.source === "adesso") return [`${w.temperatureC}°C`, w.description];
+  const parts = [e.label, tempRange(e.minApparentC, e.maxApparentC)];
+  if (e.weatherCode >= 51 || e.precipitationProbability >= 50) parts.push(`${e.description} ${e.precipitationProbability}%`);
+  return parts;
+}
+
 /** When the occasion is, for the API; undefined lets the stylist deduce it from the message. */
 function eventTime(when: When, custom: string): string | undefined {
   const now = new Date();
@@ -150,17 +173,21 @@ function Assistant() {
         <button
           type="button"
           onClick={() => setUseWeather(!useWeather)}
-          className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium ring-1 ${
+          className={`flex max-w-[65%] flex-wrap items-center justify-end gap-x-1.5 rounded-full px-3 py-1.5 text-right text-xs font-medium ring-1 ${
             useWeather ? "bg-accent/10 text-accent ring-accent/40" : "text-muted ring-line"
           }`}
           aria-pressed={useWeather}
+          aria-label={weather && useWeather ? `Meteo: ${weatherChip(weather).join(", ")}` : undefined}
         >
           {weather && useWeather ? (
             <>
-              <CloudSun className="size-4" aria-hidden />{" "}
-              {weather.event && weather.event.source !== "adesso"
-                ? `${weather.event.label} · ${weather.event.minApparentC}–${weather.event.maxApparentC}°C`
-                : `${weather.temperatureC}°C · ${weather.description}`}
+              <CloudSun className="size-4 shrink-0" aria-hidden />
+              {weatherChip(weather).map((part, i) => (
+                <span key={i} className="whitespace-nowrap">
+                  {i > 0 && "· "}
+                  {part}
+                </span>
+              ))}
             </>
           ) : (
             <>
@@ -194,9 +221,15 @@ function Assistant() {
               className="input"
               value={customWhen}
               min={toLocalInput(new Date())}
-              max={toLocalInput(new Date(Date.now() + 3 * 86_400_000))}
+              max={toLocalInput(latestPickable())}
               onChange={(e) => setCustomWhen(e.target.value)}
             />
+          )}
+          {when === "scegli" && !customWhen && (
+            <p className="text-xs text-muted">
+              Scegli data e ora, fino a dopodomani alle 23:00. Finché il campo è vuoto lo stylist ricava l&apos;ora dal
+              messaggio.
+            </p>
           )}
         </div>
       )}
