@@ -61,7 +61,11 @@ function handmadeJwt(payload: Record<string, unknown>): string {
   return `${body}.${signature}`;
 }
 
-test("un token scaduto senza iat è rifiutato anche alla seconda richiesta (GHSA-x937-hj6v-793p)", async () => {
+// Contesto: GHSA-x937-hj6v-793p (fast-jwt <=6.3.3 poteva accettare dalla cache del verificatore
+// un token scaduto senza iat). In DressIt la cache dei token di fast-jwt non è attiva, quindi questo
+// test non dimostra la correzione: verifica che un token scaduto senza iat sia rifiutato anche a
+// richieste ripetute, così una futura attivazione della cache o un cambio di default non passa inosservato.
+test("un token scaduto senza iat è rifiutato anche a richieste ripetute", async () => {
   const now = Math.floor(Date.now() / 1000);
   const sub = "00000000-0000-4000-8000-000000000002";
   // Controllo: lo stesso token costruito a mano ma non scaduto supera l'autenticazione
@@ -72,10 +76,11 @@ test("un token scaduto senza iat è rifiutato anche alla seconda richiesta (GHSA
     headers: auth(handmadeJwt({ sub, exp: now + 600 })),
   });
   assert.equal(valid.statusCode, 400);
-  // Scaduto da un minuto e senza iat: fast-jwt <=6.3.3 lo accettava dalla cache alla seconda verifica.
+  // Scaduto da un minuto e senza iat. Coordinate non valide: se l'autenticazione lo lasciasse
+  // passare, la risposta sarebbe un 400 netto, senza richieste al servizio meteo.
   const expired = handmadeJwt({ sub, exp: now - 60 });
   for (const attempt of [1, 2]) {
-    const res = await app.inject({ method: "GET", url: "/weather?lat=45&lon=9", headers: auth(expired) });
+    const res = await app.inject({ method: "GET", url: "/weather?lat=999&lon=9", headers: auth(expired) });
     assert.equal(res.statusCode, 401, `tentativo ${attempt}`);
   }
 });
