@@ -48,7 +48,7 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
             <TriangleAlert className="size-4 shrink-0" aria-hidden /> Outfit incompleto
           </p>
           {outfit.problems && outfit.problems.length > 0 && (
-            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-muted">
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-fg">
               {outfit.problems.map((p, i) => (
                 <li key={i}>{p}</li>
               ))}

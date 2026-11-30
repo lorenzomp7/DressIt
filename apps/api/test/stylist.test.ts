@@ -116,13 +116,17 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     return { userId, ids, token: app.jwt.sign({ sub: userId, email: `s${userSeq}@example.test` }) };
   }
 
-  async function suggest(token: string, withWeather = true) {
-    const res = await app.inject({
+  function post(token: string) {
+    return app.inject({
       method: "POST",
       url: "/outfits/suggest",
       headers: { authorization: `Bearer ${token}` },
-      payload: { message: "cosa mi metto?", ...(withWeather ? { location: { lat: 45.46, lon: 9.19 } } : {}) },
+      payload: { message: "cosa mi metto?", location: { lat: 45.46, lon: 9.19 } },
     });
+  }
+
+  async function suggest(token: string) {
+    const res = await post(token);
     assert.equal(res.statusCode, 200, res.body);
     return res.json();
   }
@@ -174,18 +178,31 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     assert.match(JSON.stringify(bodies[0]), /capospalla obbligatorio/);
   });
 
-  test("copertura insufficiente (2 top, 1 bottom): Gemini non viene chiamato e la chiamata saltata è registrata", async () => {
-    const { userId, token } = await wardrobe({ maglietta: ["top", 1], camicia: ["top", 2], chino: ["bottom", 2] });
+  test("2 top e 1 bottom: Gemini non viene chiamato, il codice compone l'unico outfit e registra la chiamata saltata", async () => {
+    const { userId, ids, token } = await wardrobe({ maglietta: ["top", 1], camicia: ["top", 2], chino: ["bottom", 2] });
     const res = await suggest(token);
     assert.equal(bodies.length, 0, "il mock di Gemini non deve ricevere richieste");
-    assert.match(res.reply, /bottom/);
-    assert.deepEqual(res.outfits, []);
+    assert.match(res.reply, /^Con pochi capi adatti al meteo ti propongo l'unica combinazione possibile: aggiungi un altro capo sotto/);
+    assert.equal(res.outfits.length, 1);
+    assert.equal(res.outfits[0].complete, true);
+    assert.deepEqual(res.outfits[0].items.map((i: { category: string }) => i.category), ["top", "bottom"]);
+    assert.ok(res.outfits[0].items.some((i: { id: string }) => i.id === ids.chino));
     assert.deepEqual(res.missingCategories, ["bottom"]);
     assert.equal(res.weather.feelsLikeC, 20);
     const rows = await events(userId, 1);
     assert.equal(rows.length, 1);
     assert.equal(rows[0].kind, "outfit_skipped");
     assert.equal(rows[0].detail, "bottom");
+  });
+
+  test("nessun bottom: nessun outfit possibile, la reply dice cosa aggiungere", async () => {
+    const { userId, token } = await wardrobe({ maglietta: ["top", 1], camicia: ["top", 2], sneakers: ["shoes", 2] });
+    const res = await suggest(token);
+    assert.equal(bodies.length, 0);
+    assert.deepEqual(res.outfits, []);
+    assert.deepEqual(res.missingCategories, ["bottom"]);
+    assert.match(res.reply, /capi «Sotto» \(pantaloni, gonne o shorts\): non ne hai/);
+    assert.equal((await events(userId, 1))[0].kind, "outfit_skipped");
   });
 
   test("ID inventato e poi valido: secondo tentativo con l'errore spiegato, outfit completo", async () => {
@@ -222,8 +239,9 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     assert.equal(bodies.length, 2, "un solo secondo tentativo");
     assert.equal(res.outfits[0].complete, false);
     assert.equal(res.outfits[0].items.length, 3);
-    assert.ok(res.outfits[0].problems.some((p: string) => /bottom/.test(p)), "manca la base");
-    assert.ok(res.outfits[0].problems.some((p: string) => /stessa categoria \(top\)/.test(p)), "due top senza strati");
+    assert.ok(res.outfits[0].problems.includes("Manca la base: serve un abito oppure un capo sopra e uno sotto."));
+    assert.ok(res.outfits[0].problems.some((p: string) => /stesso tipo \(«Sopra»\)/.test(p)), "due top senza strati");
+    assert.ok(res.outfits[0].problems.every((p: string) => !p.includes(ids.maglietta!)), "nessun ID nei testi per l'utente");
     const rows = await events(userId, 2);
     assert.deepEqual(rows.map((r) => [r.rejected_outfits, r.retry]), [[1, false], [1, true]]);
   });
@@ -244,6 +262,52 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
         [false, true],
       ],
     );
+  });
+
+  test("se il secondo tentativo è peggiore resta il primo; gli outfit validi vengono prima", async () => {
+    const { userId, ids, token } = await wardrobe(BASE);
+    const bad = { title: "Doppio", item_ids: [ids.maglietta!, ids.camicia!, ids.sneakers!] };
+    const good = { title: "Buono", item_ids: [ids.camicia!, ids.chino!, ids.sneakers!] };
+    queue.push({ reply: "Primo.", outfits: [bad, good] }, { reply: "Secondo.", outfits: [bad] });
+    const res = await suggest(token);
+    assert.equal(bodies.length, 2);
+    assert.equal(res.reply, "Primo.");
+    assert.deepEqual(res.outfits.map((o: { title: string; complete: boolean }) => [o.title, o.complete]), [
+      ["Buono", true],
+      ["Doppio", false],
+    ]);
+    await events(userId, 2);
+  });
+
+  test("se la prima chiamata fallisce non c'è secondo tentativo e la rotta risponde con l'errore", async () => {
+    const { userId, token } = await wardrobe(BASE);
+    queue.push({ status: 500 });
+    const res = await post(token);
+    assert.equal(res.statusCode, 503);
+    assert.match(res.json().error, /non disponibile/);
+    assert.equal(bodies.length, 1);
+    const rows = await events(userId, 1);
+    assert.deepEqual(rows.map((r) => [r.ok, r.retry]), [[false, false]]);
+  });
+
+  test("se nessun outfit ha capi dell'armadio la reply lo dice, senza annunciare outfit inesistenti", async () => {
+    const { userId, token } = await wardrobe(BASE);
+    const ghost = { reply: "Ecco tre outfit perfetti!", outfits: [{ title: "Fantasma", item_ids: ["inventato-2"] }] };
+    queue.push(ghost, ghost);
+    const res = await suggest(token);
+    assert.equal(bodies.length, 2);
+    assert.deepEqual(res.outfits, []);
+    assert.match(res.reply, /^Non sono riuscito a comporre un outfit/);
+    await events(userId, 2);
+  });
+
+  test("una reply senza outfit (es. «grazie») resta quella del modello", async () => {
+    const { userId, token } = await wardrobe(BASE);
+    queue.push({ reply: "Prego!", outfits: [] });
+    const res = await suggest(token);
+    assert.equal(bodies.length, 1, "nessun outfit da correggere: nessun secondo tentativo");
+    assert.equal(res.reply, "Prego!");
+    await events(userId, 1);
   });
 
   test("il pannello admin conta chiamate saltate, ID inventati, outfit scartati e secondi tentativi", async () => {

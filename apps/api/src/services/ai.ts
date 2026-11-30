@@ -279,7 +279,7 @@ function describeContext(weather: WeatherSummary | null, timezone: string, rules
   }
   lines.push(
     `Regole di oggi (applicate dal codice): capospalla ${rules.outerwear}; calore capi tra ${rules.warmthMin} e ${rules.warmthMax}; ` +
-      `strati ${rules.strati ? "sì" : "no"}; pioggia ${rules.pioggia ? "sì" : "no"}`,
+      `strati ${rules.strati ? "sì" : "no"}; pioggia ${rules.pioggia ? (rules.neve ? "sì (neve)" : "sì") : "no"}`,
   );
   return lines.join("\n");
 }

@@ -56,7 +56,7 @@ export interface OutfitSuggestion {
   reply: string;
   outfits: Outfit[];
   weather: Weather | null;
-  /** Categorie da aggiungere quando lo stylist non ha potuto proporre nulla. */
+  /** Categorie da aggiungere quando i capi adatti sono pochi. */
   missingCategories?: Category[];
 }
 

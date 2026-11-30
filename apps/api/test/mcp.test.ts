@@ -230,6 +230,22 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
     geminiOutfitIds = [ids.altrui!];
     assert.deepEqual((await call(a, "suggest_outfit", { occasion: "serata" })).data.outfits, [], "outfit senza capi propri scartati");
     await a.close();
+
+    // B ha solo un capospalla: nessun outfit possibile, niente Gemini e le categorie da aggiungere.
+    // Una sola richiesta JSON-RPC (il server è senza sessioni) per restare sotto il limite di /mcp.
+    const calls = geminiCalls;
+    const raw = await app.inject({
+      method: "POST",
+      url: "/mcp",
+      headers: { authorization: `Bearer ${token(USER_B)}`, accept: "application/json, text/event-stream" },
+      payload: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "suggest_outfit", arguments: { occasion: "serata" } } },
+    });
+    assert.equal(raw.statusCode, 200, raw.body);
+    const none = JSON.parse(raw.json().result.content[0].text);
+    assert.equal(geminiCalls, calls);
+    assert.deepEqual(none.outfits, []);
+    assert.deepEqual(none.missingCategories, ["top", "bottom"]);
+    assert.match(none.reply, /«Sopra».*«Sotto»/);
   });
 
   test("POST /outfits/suggest dà lo stesso risultato dopo lo spostamento nel servizio", async () => {

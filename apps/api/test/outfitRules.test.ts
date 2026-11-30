@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Category, Item } from "../src/domain.js";
 import {
+  composeOutfit,
   correctionPrompt,
   coverage,
   fitsWeather,
   layeringRules,
+  selectEligible,
   validateOutfit,
-  weatherWarnings,
   type LayeringRules,
 } from "../src/services/outfitRules.js";
 import type { WeatherSummary } from "../src/services/weather.js";
@@ -60,6 +61,7 @@ describe("layeringRules", () => {
       warmthMax: 5,
       outerwear: "facoltativo",
       pioggia: false,
+      neve: false,
       strati: false,
     });
   });
@@ -144,63 +146,115 @@ describe("fitsWeather", () => {
   });
 });
 
-describe("weatherWarnings", () => {
-  test("6 °C senza capospalla adatto: avviso con la temperatura", () => {
+describe("selectEligible", () => {
+  test("6 °C senza capospalla: avviso con la temperatura", () => {
     const r = layeringRules(weather(6));
     const wardrobe = [item("top", 2), item("bottom", 3)];
-    const warnings = weatherWarnings(wardrobe, wardrobe, r);
+    const { eligible, warnings } = selectEligible(wardrobe, r);
+    assert.equal(eligible.length, 2);
     assert.equal(warnings.length, 1);
-    assert.match(warnings[0]!, /capospalla \(6 °C\)/);
+    assert.match(warnings[0]!, /capospalla \(6 °C\), ma non ne trovo/);
   });
 
-  test("pioggia senza capospalla: avviso che nomina la pioggia; con capospalla nessun avviso", () => {
+  test("pioggia senza capospalla: avviso che nomina la pioggia; con capospalla adatto nessun avviso", () => {
     const r = layeringRules(weather(20, 63));
-    assert.match(weatherWarnings([], [], r)[0]!, /\(pioggia\)/);
+    assert.match(selectEligible([], r).warnings[0]!, /\(pioggia\)/);
     const coat = [item("outerwear", 3)];
-    assert.deepEqual(weatherWarnings(coat, coat, r), []);
+    assert.deepEqual(selectEligible(coat, r).warnings, []);
   });
 
-  test("scarpe presenti ma nessuna adatta: avviso", () => {
+  test("con la neve gli avvisi dicono «neve», non «pioggia»", () => {
+    const r = layeringRules(weather(-2, 73));
+    assert.equal(r.pioggia, true);
+    assert.equal(r.neve, true);
+    const w = selectEligible([], r).warnings[0]!;
+    assert.match(w, /\(-2 °C e neve\)/);
+    assert.doesNotMatch(w, /pioggia/);
+    assert.equal(layeringRules(weather(5, 63)).neve, false);
+  });
+
+  test("nessuna scarpa adatta: resta quella col calore più vicino, con l'avviso", () => {
     const r = layeringRules(weather(30));
-    const boots = item("shoes", 5);
-    assert.match(weatherWarnings([boots], [], r)[0]!, /scarpe/);
-    assert.deepEqual(weatherWarnings([], [], r), [], "senza scarpe nell'armadio nessun avviso");
+    const boots = item("shoes", 5, "Stivali");
+    const ankle = item("shoes", 4, "Polacchini");
+    const { eligible, warnings } = selectEligible([boots, ankle], r);
+    assert.deepEqual(eligible, [ankle]);
+    assert.match(warnings[0]!, /scarpe .*«Polacchini»/);
+    assert.deepEqual(selectEligible([], r).warnings, [], "senza scarpe nell'armadio nessun avviso");
+  });
+
+  test("28 °C con pioggia e solo un trench (calore 4): il trench resta tra i capi adatti", () => {
+    const r = layeringRules(weather(28, 63));
+    const trench = item("outerwear", 4, "Trench");
+    const coat = item("outerwear", 5, "Cappotto");
+    const { eligible, warnings } = selectEligible([trench, coat], r);
+    assert.deepEqual(eligible, [trench], "il più leggero disponibile");
+    assert.match(warnings[0]!, /\(pioggia\).*«Trench»/);
+  });
+
+  test("capospalla facoltativo o escluso: nessun ripescaggio", () => {
+    const coat = item("outerwear", 5);
+    assert.deepEqual(selectEligible([coat], layeringRules(weather(30))).eligible, []);
   });
 });
 
 describe("coverage", () => {
   const shoes = () => item("shoes", 2);
 
-  test("un solo bottom e nessun abito: niente AI, il messaggio nomina i bottom", () => {
+  test("2 top e 1 bottom: niente AI, un outfit possibile, manca un capo sotto", () => {
     const c = coverage([item("top", 2), item("top", 2), item("bottom", 2), shoes()], null);
     assert.equal(c.ok, false);
+    assert.equal(c.possible, true);
     assert.deepEqual(c.missing, ["bottom"]);
-    assert.equal(c.counts.bottom, 1);
     assert.equal(
       c.message,
-      "Per proporti un outfit servono almeno 2 top e 2 bottom (oppure un abito): ti mancano bottom " +
-        "(pantaloni, gonne o shorts): ne hai 1, ne servono almeno 2. Aggiungine uno, oppure un abito.",
+      "Con pochi capi nel tuo armadio ti propongo l'unica combinazione possibile: " +
+        "aggiungi un altro capo sotto per avere proposte diverse.",
     );
   });
 
-  test("a 30 °C un bottom pesante non conta: messaggio con temperatura e «leggeri»", () => {
+  test("a 30 °C un bottom pesante non conta: resta un solo bottom adatto", () => {
     const c = coverage([item("top", 1), item("top", 2), item("bottom", 2), item("bottom", 5)], weather(30));
-    assert.equal(c.ok, false);
+    assert.equal(c.possible, true);
+    assert.deepEqual(c.missing, ["bottom"]);
+    assert.match(c.message!, /^Con pochi capi adatti al meteo .*sotto/);
+  });
+
+  test("nessun bottom: bloccato, il messaggio usa l'etichetta della app", () => {
+    const c = coverage([item("top", 2), item("top", 2), shoes()], null);
+    assert.equal(c.possible, false);
     assert.deepEqual(c.missing, ["bottom"]);
     assert.equal(
       c.message,
-      "Per 30 °C ti mancano bottom leggeri (pantaloni, gonne o shorts): ne hai 1 adatto, ne servono almeno 2. " +
-        "Aggiungine uno, oppure un abito adatto.",
+      "Per proporti un outfit ti mancano capi «Sotto» (pantaloni, gonne o shorts): non ne hai. Aggiungine uno, oppure un abito.",
     );
   });
 
-  test("mancano sia top sia bottom: entrambi nel messaggio", () => {
-    const c = coverage([item("top", 2)], null);
-    assert.deepEqual(c.missing, ["top", "bottom"]);
-    assert.match(c.message!, /top .*; e bottom/);
+  test("a 30 °C solo bottom pesanti: «leggeri» con glossa estiva e «quelli che hai non sono adatti»", () => {
+    const c = coverage([item("top", 1), item("top", 2), item("bottom", 5)], weather(30));
+    assert.equal(c.possible, false);
+    assert.equal(
+      c.message,
+      "Per 30 °C ti mancano capi «Sotto» leggeri (shorts, gonne o pantaloni leggeri): quelli che hai non sono adatti. " +
+        "Aggiungine uno, oppure un abito.",
+    );
   });
 
-  test("un solo abito adatto basta", () => {
+  test("a 5 °C solo bottom leggeri: servono capi più caldi, senza shorts nella glossa", () => {
+    const c = coverage([item("top", 1), item("bottom", 1)], weather(5));
+    assert.match(c.message!, /capi «Sotto» più caldi \(pantaloni lunghi o gonne pesanti\)/);
+    assert.doesNotMatch(c.message!, /shorts/);
+  });
+
+  test("solo abiti troppo caldi a 30 °C: il messaggio chiede abiti più leggeri", () => {
+    const c = coverage([item("dress", 5), item("dress", 4)], weather(30));
+    assert.equal(c.possible, false);
+    assert.deepEqual(c.missing, ["top", "bottom"]);
+    assert.match(c.message!, /^Per 30 °C ti mancano capi «Sopra» .*: non ne hai e capi «Sotto» .*: non ne hai\./);
+    assert.match(c.message!, /Aggiungine almeno uno per tipo, oppure un abito più leggero: i tuoi 2 abiti sono troppo pesanti per 30 °C\.$/);
+  });
+
+  test("un solo abito adatto basta per chiamare l'AI", () => {
     const c = coverage([item("dress", 2)], weather(28));
     assert.equal(c.ok, true);
     assert.equal(c.message, null);
@@ -228,6 +282,21 @@ describe("coverage", () => {
     const c = coverage([item("top", 1), item("top", 1), item("bottom", 3), item("bottom", 4)], weather(5));
     assert.equal(c.counts.top, 2);
     assert.equal(c.ok, true);
+  });
+});
+
+describe("composeOutfit", () => {
+  test("per ogni ruolo il capo usato meno di recente; capospalla solo se obbligatorio", () => {
+    const worn = (category: Category, when: string | null) => ({ ...item(category, 3), lastWornAt: when });
+    const topOld = worn("top", "2026-01-01T00:00:00Z");
+    const topNew = worn("top", "2026-03-01T00:00:00Z");
+    const bottomNever = worn("bottom", null);
+    const bottomUsed = worn("bottom", "2026-01-01T00:00:00Z");
+    const sneakers = worn("shoes", null);
+    const coat = worn("outerwear", null);
+    const all = [topNew, topOld, bottomUsed, bottomNever, sneakers, coat];
+    assert.deepEqual(composeOutfit(all, layeringRules(weather(20))), [topOld, bottomNever, sneakers]);
+    assert.deepEqual(composeOutfit(all, layeringRules(weather(5))), [topOld, bottomNever, sneakers, coat]);
   });
 });
 
@@ -259,7 +328,9 @@ describe("validateOutfit", () => {
 
   test("abito con top e scarpe è valido, abito con bottom no", () => {
     assert.equal(validateOutfit([dress.id, top.id, shoes.id], ctx()).ok, true);
-    assert.deepEqual(codes(validateOutfit([dress.id, bottom.id, shoes.id], ctx())), ["abito_con_bottom"]);
+    const r = validateOutfit([dress.id, bottom.id, shoes.id], ctx());
+    assert.deepEqual(codes(r), ["abito_con_bottom"]);
+    assert.equal(r.problems[0]!.message, "Un abito non si abbina a pantaloni o gonne.");
   });
 
   test("ID inventato: contato, segnalato e tolto dai capi", () => {
@@ -268,6 +339,8 @@ describe("validateOutfit", () => {
     assert.equal(r.inventedIds, 1);
     assert.deepEqual(codes(r), ["id_inventato"]);
     assert.deepEqual(r.problems[0]!.itemIds, ["falso"]);
+    assert.equal(r.problems[0]!.message, "Un capo proposto non è nel tuo armadio ed è stato tolto.", "per l'utente: niente ID");
+    assert.match(r.problems[0]!.modelMessage, /"falso"/, "per il modello: con l'ID");
     assert.equal(r.items.length, 3);
   });
 
@@ -275,7 +348,8 @@ describe("validateOutfit", () => {
     const r = validateOutfit([top.id, bottom.id, shoes.id, shoes2.id], ctx());
     assert.deepEqual(codes(r), ["doppione"]);
     assert.deepEqual(r.problems[0]!.itemIds, [shoes.id, shoes2.id]);
-    assert.match(r.problems[0]!.message, /scarpe/);
+    assert.equal(r.problems[0]!.message, "Troppi capi dello stesso tipo («Scarpe»): «Sneakers», «Mocassini».");
+    assert.ok(r.problems.every((p) => !p.message.includes(shoes.id)));
   });
 
   test("solo top: manca la base", () => {
@@ -341,5 +415,7 @@ describe("validateOutfit", () => {
     assert.match(text, /«Serata»: .*"falso" non esiste/);
     assert.match(text, /Manca la base/);
     assert.match(text, /al massimo un capo per categoria/);
+    assert.match(text, /senza citare questa correzione/);
+    assert.doesNotMatch(text, /è stato tolto/, "al modello vanno i testi con gli ID, non quelli per l'utente");
   });
 });

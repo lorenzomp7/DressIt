@@ -14,7 +14,7 @@ interface Message {
   role: "user" | "assistant";
   content: string;
   outfits?: Outfit[];
-  /** Categorie da aggiungere quando lo stylist non ha potuto proporre nulla. */
+  /** Categorie da aggiungere quando i capi adatti sono pochi. */
   missingCategories?: Category[];
   error?: boolean;
 }

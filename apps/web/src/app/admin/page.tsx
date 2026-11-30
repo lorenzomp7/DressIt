@@ -160,7 +160,7 @@ function Overview() {
         <div className="grid grid-cols-2 gap-3">
           <StatCard label="Chiamate evitate" value={data.stylist.skipped7d} hint="mancavano capi adatti" />
           <StatCard label="ID inventati" value={data.stylist.inventedIds7d} hint="capi non nell'armadio" />
-          <StatCard label="Outfit scartati" value={data.stylist.rejectedOutfits7d} hint="non passati al controllo" />
+          <StatCard label="Outfit scartati" value={data.stylist.rejectedOutfits7d} hint="rifiutati dal controllo, contati per chiamata (anche se poi corretti)" />
           <StatCard label="Secondi tentativi" value={data.stylist.retries7d} hint="con gli errori spiegati" />
         </div>
       </section>

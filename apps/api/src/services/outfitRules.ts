@@ -24,6 +24,9 @@ export interface Thresholds {
 
 export const DEFAULT_THRESHOLDS: Thresholds = { hot: 25, warm: 18, mild: 12, layers: 15, coat: 10, rainCode: 61 };
 
+/** Codici WMO di neve (nevicata, granelli, rovesci di neve): nei testi si dice «neve», non «pioggia». */
+const SNOW_CODES: ReadonlySet<number> = new Set([71, 73, 75, 77, 85, 86]);
+
 export interface LayeringRules {
   /** null senza meteo: nessun filtro. */
   band: Band | null;
@@ -31,7 +34,10 @@ export interface LayeringRules {
   warmthMin: number;
   warmthMax: number;
   outerwear: OuterwearRule;
+  /** Precipitazioni (pioggia, neve, rovesci, temporale): capospalla obbligatorio. */
   pioggia: boolean;
+  /** Le precipitazioni sono neve. */
+  neve: boolean;
   strati: boolean;
 }
 
@@ -55,6 +61,7 @@ export function layeringRules(weather: WeatherSummary | null, t: Thresholds = DE
       warmthMax: 5,
       outerwear: "facoltativo",
       pioggia: false,
+      neve: false,
       strati: false,
     };
   }
@@ -84,8 +91,9 @@ export function layeringRules(weather: WeatherSummary | null, t: Thresholds = DE
   // Con la pioggia il capospalla serve anche col caldo; il limite di calore resta (un impermeabile leggero).
   const pioggia = input.weatherCode >= t.rainCode;
   if (pioggia) outerwear = "obbligatorio";
+  const neve = pioggia && SNOW_CODES.has(input.weatherCode);
 
-  return { band, temperatureC: temp, warmthMin, warmthMax, outerwear, pioggia, strati };
+  return { band, temperatureC: temp, warmthMin, warmthMax, outerwear, pioggia, neve, strati };
 }
 
 /** Categorie a cui si applica il calore massimo e minimo. Il top non ha minimo: col freddo si copre con gli strati. */
@@ -106,60 +114,97 @@ export function formatTemp(rules: LayeringRules): string {
   return `${rules.temperatureC} °C`;
 }
 
-/** Avvisi non bloccanti sul guardaroba già filtrato (capospalla o scarpe che oggi mancano). */
-export function weatherWarnings(wardrobe: Item[], eligible: Item[], rules: LayeringRules): string[] {
+/** Etichette delle categorie come nella app (lib/types.ts del web). */
+export const CATEGORY_LABELS: Record<Category, string> = {
+  top: "Sopra",
+  bottom: "Sotto",
+  dress: "Abiti",
+  outerwear: "Capispalla",
+  shoes: "Scarpe",
+  accessory: "Accessori",
+  bag: "Borse",
+};
+
+const has = (items: Item[], category: Category) => items.some((i) => i.category === category);
+
+/** Quanto il calore di un capo è fuori dall'intervallo di oggi (0 = dentro). */
+function warmthDistance(item: Item, rules: LayeringRules): number {
+  if (item.warmth > rules.warmthMax) return item.warmth - rules.warmthMax;
+  if (item.warmth < rules.warmthMin) return rules.warmthMin - item.warmth;
+  return 0;
+}
+
+/** Il capo col calore più vicino all'intervallo di oggi (a parità il più leggero). */
+function closestWarmth(items: Item[], rules: LayeringRules): Item {
+  return [...items].sort((a, b) => warmthDistance(a, rules) - warmthDistance(b, rules) || a.warmth - b.warmth)[0]!;
+}
+
+/** Perché oggi serve il capospalla: «6 °C», «pioggia», «neve» o insieme. */
+function outerwearReasons(rules: LayeringRules): string {
+  const reasons: string[] = [];
+  if (rules.band === "freddo") reasons.push(formatTemp(rules));
+  if (rules.pioggia) reasons.push(rules.neve ? "neve" : "pioggia");
+  return reasons.join(" e ");
+}
+
+/**
+ * I capi adatti a oggi (quelli che vanno a Gemini) e gli avvisi non bloccanti.
+ * Se nessuna scarpa è adatta, o serve un capospalla e nessuno è adatto, resta il capo col calore più vicino:
+ * meglio delle scarpe un po' calde che nessuna, meglio un trench sotto la pioggia a 28 °C che niente.
+ */
+export function selectEligible(wardrobe: Item[], rules: LayeringRules): { eligible: Item[]; warnings: string[] } {
+  const eligible = wardrobe.filter((i) => fitsWeather(i, rules));
   const warnings: string[] = [];
-  const has = (items: Item[], category: Category) => items.some((i) => i.category === category);
+
+  const shoes = wardrobe.filter((i) => i.category === "shoes");
+  if (shoes.length > 0 && !has(eligible, "shoes")) {
+    const best = closestWarmth(shoes, rules);
+    eligible.push(best);
+    warnings.push(`Nessuna delle tue scarpe è davvero adatta a ${formatTemp(rules)}: ti propongo le più vicine («${best.name}»).`);
+  }
 
   if (rules.outerwear === "obbligatorio" && !has(eligible, "outerwear")) {
-    const reasons: string[] = [];
-    if (rules.band === "freddo") reasons.push(formatTemp(rules));
-    if (rules.pioggia) reasons.push("pioggia");
-    warnings.push(
-      `Oggi servirebbe un capospalla (${reasons.join(" e ")}), ma non ne trovo di adatti nel tuo armadio.`,
-    );
+    const coats = wardrobe.filter((i) => i.category === "outerwear");
+    if (coats.length > 0) {
+      const best = closestWarmth(coats, rules);
+      eligible.push(best);
+      warnings.push(
+        `Oggi serve un capospalla (${outerwearReasons(rules)}) e nessuno dei tuoi è adatto a ${formatTemp(rules)}: ` +
+          `ti propongo il più vicino («${best.name}»).`,
+      );
+    } else {
+      warnings.push(`Oggi servirebbe un capospalla (${outerwearReasons(rules)}), ma non ne trovo nel tuo armadio.`);
+    }
   }
-  if (has(wardrobe, "shoes") && !has(eligible, "shoes")) {
-    warnings.push(`Nessuna delle tue scarpe è adatta a ${formatTemp(rules)}: l'outfit sarà senza scarpe.`);
-  }
-  return warnings;
+  return { eligible, warnings };
 }
 
 // ---------------------------------------------------------------------------
 // Copertura: abbastanza capi adatti a oggi per proporre un outfit?
 // ---------------------------------------------------------------------------
 
-/** Soglie minime (riferimento: Pureple sblocca le proposte con 2 top e 2 bottom). */
+/** Soglie per chiamare Gemini (riferimento: Pureple sblocca le proposte con 2 top e 2 bottom). */
 export const MIN_TOPS = 2;
 export const MIN_BOTTOMS = 2;
 export const MIN_DRESSES = 1;
 
 export interface Coverage {
+  /** Abbastanza capi adatti per chiedere a Gemini (2 top e 2 bottom, oppure un abito). */
   ok: boolean;
+  /** Almeno un outfit è possibile (un top e un bottom): sotto la soglia di Gemini lo compone il codice. */
+  possible: boolean;
   rules: LayeringRules;
   /** Capi adatti a oggi: sono quelli che vanno a Gemini. */
   eligible: Item[];
   /** Capi adatti per categoria. */
   counts: Record<Category, number>;
-  /** Categorie sotto soglia (top e/o bottom), vuoto se ok. */
+  /** Categorie da aggiungere: sotto soglia se l'outfit è possibile, assenti se non lo è; vuoto se ok. */
   missing: Category[];
-  /** Risposta all'utente quando non c'è copertura, altrimenti null. */
+  /** Risposta all'utente quando non si chiama Gemini, altrimenti null. */
   message: string | null;
   /** Avvisi non bloccanti da aggiungere in coda alla reply. */
   warnings: string[];
 }
-
-const GLOSS: Partial<Record<Category, string>> = {
-  top: "magliette, camicie o maglie",
-  bottom: "pantaloni, gonne o shorts",
-};
-
-const BAND_ADJECTIVE: Record<Band, string> = {
-  caldo: "leggeri",
-  tiepido: "non troppo pesanti",
-  mite: "di mezza stagione",
-  freddo: "pesanti",
-};
 
 function countByCategory(items: Item[]): Record<Category, number> {
   const counts = { top: 0, bottom: 0, dress: 0, outerwear: 0, shoes: 0, accessory: 0, bag: 0 };
@@ -167,41 +212,97 @@ function countByCategory(items: Item[]): Record<Category, number> {
   return counts;
 }
 
+type Direction = "pesanti" | "leggeri";
+
+/** Se i capi della categoria esclusi dal meteo erano troppo pesanti o troppo leggeri (null: nessuno escluso). */
+function excludedDirection(wardrobe: Item[], category: Category, rules: LayeringRules): Direction | null {
+  const excluded = wardrobe.filter((i) => i.category === category && !fitsWeather(i, rules));
+  if (excluded.length === 0) return null;
+  return excluded.some((i) => i.warmth > rules.warmthMax) ? "pesanti" : "leggeri";
+}
+
+/** Glossa ed eventuale aggettivo di una categoria mancante, coerenti con il motivo dell'esclusione. */
+function categoryPhrase(category: "top" | "bottom", direction: Direction | null): string {
+  const label = `capi «${CATEGORY_LABELS[category]}»`;
+  if (category === "top") {
+    if (direction === "pesanti") return `${label} leggeri (magliette, canotte o camicie leggere)`;
+    return `${label} (magliette, camicie o maglie)`;
+  }
+  if (direction === "pesanti") return `${label} leggeri (shorts, gonne o pantaloni leggeri)`;
+  if (direction === "leggeri") return `${label} più caldi (pantaloni lunghi o gonne pesanti)`;
+  return `${label} (pantaloni, gonne o shorts)`;
+}
+
+/** Messaggio quando nessun outfit è possibile: nomina le categorie da aggiungere e, se serve, gli abiti fuori meteo. */
+function blockingMessage(wardrobe: Item[], missing: ("top" | "bottom")[], rules: LayeringRules): string {
+  const directions = missing.map((c) => excludedDirection(wardrobe, c, rules));
+  const dressDirection = excludedDirection(wardrobe, "dress", rules);
+  const byWeather = rules.band !== null && (directions.some((d) => d !== null) || dressDirection !== null);
+
+  const clauses = missing.map((c, i) => {
+    const filtered = directions[i] !== null;
+    return `${categoryPhrase(c, directions[i] ?? null)}${filtered ? ": quelli che hai non sono adatti" : ": non ne hai"}`;
+  });
+  const start = byWeather ? `Per ${formatTemp(rules)} ti mancano` : "Per proporti un outfit ti mancano";
+  const add = missing.length === 1 ? "Aggiungine uno" : "Aggiungine almeno uno per tipo";
+
+  let dress = ", oppure un abito.";
+  if (dressDirection !== null) {
+    const n = wardrobe.filter((i) => i.category === "dress").length;
+    const which = n === 1 ? "il tuo abito è troppo" : `i tuoi ${n} abiti sono troppo`;
+    dress =
+      dressDirection === "pesanti"
+        ? `, oppure un abito più leggero: ${which} pesant${n === 1 ? "e" : "i"} per ${formatTemp(rules)}.`
+        : `, oppure un abito più caldo: ${which} legger${n === 1 ? "o" : "i"} per ${formatTemp(rules)}.`;
+  }
+  return `${start} ${clauses.join(" e ")}. ${add}${dress}`;
+}
+
+/** Messaggio quando c'è un solo outfit possibile, composto dal codice senza Gemini. */
+function fewItemsMessage(missing: Category[], rules: LayeringRules): string {
+  const where = missing.length === 1 ? (missing[0] === "top" ? "sopra" : "sotto") : "sopra o sotto";
+  const adatti = rules.band !== null ? "adatti al meteo" : "nel tuo armadio";
+  return (
+    `Con pochi capi ${adatti} ti propongo l'unica combinazione possibile: ` +
+    `aggiungi un altro capo ${where} per avere proposte diverse.`
+  );
+}
+
 /**
- * Conta i capi che restano dopo i filtri di oggi. Sotto soglia (meno di 2 top o di 2 bottom, e nessun abito)
- * lo stylist risponde subito senza chiamare Gemini, nominando la categoria da aggiungere.
+ * Conta i capi che restano dopo le regole di oggi. Con 2 top e 2 bottom (o un abito) si chiama Gemini;
+ * con almeno un top e un bottom il codice compone l'unico outfit possibile; altrimenti si risponde
+ * subito nominando la categoria da aggiungere. In entrambi i casi senza pagare una chiamata.
  */
 export function coverage(wardrobe: Item[], weather: WeatherSummary | null, rules = layeringRules(weather)): Coverage {
-  const eligible = wardrobe.filter((i) => fitsWeather(i, rules));
+  const { eligible, warnings } = selectEligible(wardrobe, rules);
   const counts = countByCategory(eligible);
-  const total = countByCategory(wardrobe);
-  const warnings = weatherWarnings(wardrobe, eligible, rules);
 
   const ok = counts.dress >= MIN_DRESSES || (counts.top >= MIN_TOPS && counts.bottom >= MIN_BOTTOMS);
-  if (ok) return { ok, rules, eligible, counts, missing: [], message: null, warnings };
+  if (ok) return { ok, possible: true, rules, eligible, counts, missing: [], message: null, warnings };
 
-  const mins: [Category, number][] = [
-    ["top", MIN_TOPS],
-    ["bottom", MIN_BOTTOMS],
-  ];
-  const short = mins.filter(([c, min]) => counts[c] < min);
-  const missing = short.map(([c]) => c);
-  // Il meteo è la causa se ha escluso capi di una categoria mancante.
-  const byWeather = rules.band !== null && short.some(([c]) => total[c] > counts[c]);
+  const possible = counts.top >= 1 && counts.bottom >= 1;
+  if (possible) {
+    const missing = (["top", "bottom"] as const).filter((c) => counts[c] < (c === "top" ? MIN_TOPS : MIN_BOTTOMS));
+    return { ok, possible, rules, eligible, counts, missing, message: fewItemsMessage(missing, rules), warnings };
+  }
+  const missing = (["top", "bottom"] as const).filter((c) => counts[c] === 0);
+  return { ok, possible, rules, eligible, counts, missing, message: blockingMessage(wardrobe, missing, rules), warnings };
+}
 
-  const clauses = short.map(([c, min]) => {
-    const adjective = rules.band !== null && total[c] > counts[c] ? ` ${BAND_ADJECTIVE[rules.band]}` : "";
-    const n = counts[c];
-    const owned = byWeather ? `ne hai ${n} ${n === 1 ? "adatto" : "adatti"}` : `ne hai ${n}`;
-    return `${c}${adjective} (${GLOSS[c]}): ${owned}, ne servono almeno ${min}`;
-  });
-  const need = short.length === 1 ? short[0]![1] - counts[short[0]![0]] : 2;
-  const add = need === 1 ? "Aggiungine uno" : short.length === 1 ? `Aggiungine almeno ${need}` : "Aggiungine qualcuno";
-  const message = byWeather
-    ? `Per ${formatTemp(rules)} ti mancano ${clauses.join("; e ")}. ${add}, oppure un abito adatto.`
-    : `Per proporti un outfit servono almeno ${MIN_TOPS} top e ${MIN_BOTTOMS} bottom (oppure un abito): ti mancano ${clauses.join("; e ")}. ${add}, oppure un abito.`;
+/** Il capo usato meno di recente (mai indossato prima di tutti). */
+function leastRecent(items: Item[]): Item | undefined {
+  return [...items].sort((a, b) => (a.lastWornAt ?? "").localeCompare(b.lastWornAt ?? ""))[0];
+}
 
-  return { ok, rules, eligible, counts, missing, message, warnings };
+/**
+ * L'outfit composto dal codice quando i capi adatti sono pochi: un top e un bottom, le scarpe se ci sono,
+ * il capospalla se oggi è obbligatorio; per ogni ruolo il capo usato meno di recente.
+ */
+export function composeOutfit(eligible: Item[], rules: LayeringRules): Item[] {
+  const pick = (category: Category) => leastRecent(eligible.filter((i) => i.category === category));
+  const roles: Category[] = ["top", "bottom", "shoes"];
+  if (rules.outerwear === "obbligatorio") roles.push("outerwear");
+  return roles.flatMap((c) => pick(c) ?? []);
 }
 
 // ---------------------------------------------------------------------------
@@ -221,7 +322,10 @@ export type ProblemCode =
 
 export interface OutfitProblem {
   code: ProblemCode;
+  /** Per l'utente: seconda persona, senza ID. */
   message: string;
+  /** Per il secondo tentativo del modello: con gli ID. */
+  modelMessage: string;
   itemIds?: string[];
   severity: "errore" | "avviso";
 }
@@ -246,22 +350,15 @@ export interface OutfitCheck {
   inventedIds: number;
 }
 
-const CATEGORY_NAMES: Record<Category, string> = {
-  top: "top",
-  bottom: "bottom",
-  dress: "abiti",
-  outerwear: "capispalla",
-  shoes: "scarpe",
-  accessory: "accessori",
-  bag: "borse",
-};
-
 /** Quanti capi della stessa categoria può avere un outfit. */
 function categoryLimit(category: Category, rules: LayeringRules): number {
   if (category === "accessory") return Infinity;
   if (category === "top") return rules.strati ? 2 : 1;
   return 1;
 }
+
+const named = (items: Item[]) => items.map((i) => `«${i.name}»`).join(", ");
+const withIds = (items: Item[]) => items.map((i) => `"${i.name}" [${i.id}]`).join(", ");
 
 /**
  * Struttura dell'outfit (riferimento: Shimmer Strip): abito oppure top + bottom, al massimo un capo per
@@ -272,8 +369,8 @@ export function validateOutfit(itemIds: string[], ctx: ValidationContext): Outfi
   const byId = new Map(ctx.wardrobe.map((i) => [i.id, i]));
   const eligibleIds = new Set(ctx.eligible.map((i) => i.id));
   const problems: OutfitProblem[] = [];
-  const error = (code: ProblemCode, message: string, itemIds?: string[]) =>
-    problems.push({ code, message, severity: "errore", ...(itemIds ? { itemIds } : {}) });
+  const error = (code: ProblemCode, message: string, modelMessage: string, itemIds?: string[]) =>
+    problems.push({ code, message, modelMessage, severity: "errore", ...(itemIds ? { itemIds } : {}) });
 
   const items: Item[] = [];
   let inventedIds = 0;
@@ -281,65 +378,95 @@ export function validateOutfit(itemIds: string[], ctx: ValidationContext): Outfi
     const item = byId.get(id);
     if (!item) {
       inventedIds++;
-      error("id_inventato", `L'ID "${id}" non esiste nel guardaroba dell'utente.`, [id]);
+      error(
+        "id_inventato",
+        "Un capo proposto non è nel tuo armadio ed è stato tolto.",
+        `L'ID "${id}" non esiste nel guardaroba dell'utente.`,
+        [id],
+      );
       continue;
     }
     items.push(item);
     if (eligibleIds.has(id)) continue;
     if (item.category === "outerwear" && ctx.rules.outerwear === "escluso") {
-      error("capospalla_escluso", `"${item.name}" è un capospalla: oggi con ${formatTemp(ctx.rules)} va escluso.`, [id]);
+      error(
+        "capospalla_escluso",
+        `«${item.name}» è un capospalla: con ${formatTemp(ctx.rules)} non serve.`,
+        `${withIds([item])} è un capospalla: oggi con ${formatTemp(ctx.rules)} va escluso.`,
+        [id],
+      );
     } else {
-      error("capo_non_adatto", `"${item.name}" (calore ${item.warmth}) non è adatto al meteo di oggi.`, [id]);
+      error(
+        "capo_non_adatto",
+        `«${item.name}» non è adatto al meteo di oggi.`,
+        `${withIds([item])} (calore ${item.warmth}) non rispetta le regole di oggi ` +
+          `(calore tra ${ctx.rules.warmthMin} e ${ctx.rules.warmthMax}).`,
+        [id],
+      );
     }
   }
 
   const of = (category: Category) => items.filter((i) => i.category === category);
-  const has = (list: Item[], category: Category) => list.some((i) => i.category === category);
 
   if (!has(items, "dress") && !(has(items, "top") && has(items, "bottom"))) {
-    error("manca_base", "Manca la base dell'outfit: serve un abito oppure un top e un bottom.");
+    error(
+      "manca_base",
+      "Manca la base: serve un abito oppure un capo sopra e uno sotto.",
+      "Manca la base dell'outfit: serve un abito oppure un top e un bottom.",
+    );
   }
   if (has(items, "dress") && has(items, "bottom")) {
-    error("abito_con_bottom", "Un abito non va con un bottom: usa l'abito da solo (al più con un top).", of("bottom").map((i) => i.id));
+    error(
+      "abito_con_bottom",
+      "Un abito non si abbina a pantaloni o gonne.",
+      `Un abito non va con un bottom (${withIds(of("bottom"))}): usa l'abito da solo, al più con un top.`,
+      of("bottom").map((i) => i.id),
+    );
   }
-  for (const category of Object.keys(CATEGORY_NAMES) as Category[]) {
+  for (const category of Object.keys(CATEGORY_LABELS) as Category[]) {
     const list = of(category);
     const limit = categoryLimit(category, ctx.rules);
     if (list.length > limit) {
       error(
         "doppione",
-        `Troppi capi della stessa categoria (${CATEGORY_NAMES[category]}): ${list.map((i) => `"${i.name}"`).join(", ")}; ` +
-          `al massimo ${limit}.`,
+        `Troppi capi dello stesso tipo («${CATEGORY_LABELS[category]}»): ${named(list)}.`,
+        `Troppi capi della categoria ${category}: ${withIds(list)}; al massimo ${limit}.`,
         list.map((i) => i.id),
       );
     }
   }
   if (!has(items, "shoes") && has(ctx.eligible, "shoes")) {
-    error("mancano_scarpe", "Mancano le scarpe: nel guardaroba ce ne sono di adatte.");
+    error("mancano_scarpe", "Mancano le scarpe.", "Mancano le scarpe: nel guardaroba ce ne sono di adatte.");
   }
   if (ctx.rules.outerwear === "obbligatorio" && !has(items, "outerwear") && has(ctx.eligible, "outerwear")) {
-    error("manca_capospalla", "Oggi serve un capospalla e nel guardaroba ce n'è uno adatto.");
+    error(
+      "manca_capospalla",
+      "Oggi serve un capospalla.",
+      "Oggi serve un capospalla e nel guardaroba ce n'è uno adatto.",
+    );
   }
   const ids = new Set(items.map((i) => i.id));
   for (const [a, b] of ctx.forbiddenPairs ?? []) {
     if (ids.has(a) && ids.has(b)) {
-      error("coppia_vietata", `"${byId.get(a)?.name}" e "${byId.get(b)?.name}" non vanno abbinati.`, [a, b]);
+      const pair = [byId.get(a)!, byId.get(b)!];
+      error("coppia_vietata", `${named(pair)} non vanno abbinati.`, `${withIds(pair)} non vanno abbinati.`, [a, b]);
     }
   }
 
   return { ok: !problems.some((p) => p.severity === "errore"), items, problems, inventedIds };
 }
 
-/** Testo per il secondo tentativo: gli errori di ogni outfit da correggere, spiegati al modello. */
+/** Testo per il secondo tentativo: gli errori di ogni outfit da correggere, spiegati al modello (con gli ID). */
 export function correctionPrompt(invalid: { title: string; problems: OutfitProblem[] }[]): string {
   const lines = invalid.map(
-    (o) => `- «${o.title}»: ${o.problems.filter((p) => p.severity === "errore").map((p) => p.message).join(" ")}`,
+    (o) => `- «${o.title}»: ${o.problems.filter((p) => p.severity === "errore").map((p) => p.modelMessage).join(" ")}`,
   );
   return (
     "Alcuni outfit della tua risposta precedente non rispettano le regole:\n" +
     `${lines.join("\n")}\n\n` +
     "Restituisci di nuovo la risposta completa correggendo questi outfit: usa solo ID presenti nel guardaroba, " +
     "un abito oppure top + bottom, al massimo un capo per categoria (tranne gli accessori; 2 top solo se servono " +
-    "strati), le scarpe se ce ne sono e le regole di oggi nel contesto."
+    "strati), le scarpe se ce ne sono e le regole di oggi nel contesto. " +
+    "Scrivi la reply come prima risposta all'utente, senza citare questa correzione."
   );
 }

@@ -2,8 +2,16 @@ import type { Category, Item } from "../domain.js";
 import { recordAiSkip, trackAi } from "../repositories/aiEvents.js";
 import { listItems } from "../repositories/items.js";
 import { listWearHistory } from "../repositories/wearHistory.js";
-import { AiError, suggestOutfits, type OutfitRequest, type OutfitResponse } from "./ai.js";
-import { correctionPrompt, coverage, validateOutfit, type OutfitCheck, type ValidationContext } from "./outfitRules.js";
+import { suggestOutfits, type OutfitRequest, type OutfitResponse } from "./ai.js";
+import {
+  CATEGORY_LABELS,
+  composeOutfit,
+  correctionPrompt,
+  coverage,
+  validateOutfit,
+  type OutfitCheck,
+  type ValidationContext,
+} from "./outfitRules.js";
 import { getWeather, type WeatherSummary } from "./weather.js";
 
 export interface StylistRequest {
@@ -28,7 +36,7 @@ export interface StylistResult {
   reply: string;
   outfits: SuggestedOutfit[];
   weather: WeatherSummary | null;
-  /** Categorie da aggiungere quando lo stylist non ha potuto proporre nulla (copertura insufficiente). */
+  /** Categorie da aggiungere quando i capi adatti sono pochi (proposta composta nel codice o nessuna). */
   missingCategories: Category[];
 }
 
@@ -36,6 +44,7 @@ export interface StylistResult {
  * The stylist for one user, shared by POST /outfits/suggest and the MCP tool suggest_outfit:
  * wardrobe, wear memory and weather → rules and coverage in code → Gemini → each outfit checked in code
  * (one corrective retry if some fail) → outfits made only of the user's own garments.
+ * With too few suitable garments there is no Gemini call (see coverage()).
  * AiError from the model propagates to the caller.
  */
 export async function suggestForUser(userId: string, req: StylistRequest): Promise<StylistResult> {
@@ -55,12 +64,29 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
 
   const weather = req.location ? await getWeather(req.location.lat, req.location.lon) : null;
 
-  // Regole di calore e capospalla nel codice: a Gemini arriva solo il guardaroba adatto a oggi,
-  // e se non basta per un outfit si risponde subito, senza pagare una chiamata.
+  // Regole di calore e capospalla nel codice: a Gemini arriva solo il guardaroba adatto a oggi.
+  // Sotto 2 top e 2 bottom (e nessun abito) non si paga una chiamata: con almeno un top e un bottom
+  // il codice compone l'unico outfit possibile, altrimenti si dice cosa aggiungere.
   const cov = coverage(wardrobe, weather);
+  const ctx: ValidationContext = { wardrobe, eligible: cov.eligible, rules: cov.rules };
   if (!cov.ok) {
     await recordAiSkip(userId, cov.missing.join(","));
-    return { reply: cov.message!, outfits: [], weather, missingCategories: cov.missing };
+    if (!cov.possible) return { reply: cov.message!, outfits: [], weather, missingCategories: cov.missing };
+    const check = validateOutfit(composeOutfit(cov.eligible, cov.rules).map((i) => i.id), ctx);
+    const outfit: SuggestedOutfit = {
+      title: "L'unica combinazione possibile",
+      explanation: `Tra i capi adatti ho scelto quelli che non metti da più tempo: ${check.items.map((i) => i.name).join(", ")}.`,
+      missingPiece: `Un altro capo ${cov.missing.map((c) => `«${CATEGORY_LABELS[c]}»`).join(" e uno ")}`,
+      items: check.items,
+      complete: check.ok,
+      problems: userProblems(check),
+    };
+    return {
+      reply: [cov.message!, ...cov.warnings].join(" "),
+      outfits: [outfit],
+      weather,
+      missingCategories: cov.missing,
+    };
   }
 
   const wearHistory = await listWearHistory(userId);
@@ -73,7 +99,6 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
     wearHistory,
     rules: cov.rules,
   };
-  const ctx: ValidationContext = { wardrobe, eligible: cov.eligible, rules: cov.rules };
 
   // Never trust the model: every outfit is checked in code (existing IDs, structure, today's rules).
   const ask = (r: OutfitRequest) => async () => checked(await suggestOutfits(r), ctx);
@@ -83,16 +108,19 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
     .filter((_, i) => !chosen.checks[i]!.ok);
 
   if (invalid.length > 0) {
-    // Un solo secondo tentativo, con gli errori spiegati al modello; se fallisce resta il primo.
+    // Un solo secondo tentativo, con gli errori spiegati al modello; se fallisce, per qualunque motivo,
+    // resta il primo. Vince chi ha più outfit validi, poi più outfit mostrabili; a parità il secondo.
     try {
       const correction = { previous: chosen.response, text: correctionPrompt(invalid) };
       const second = await trackAi(userId, "outfit", ask({ ...request, correction }), (c) => ({
         retry: true,
         ...metrics(c),
       }));
-      if (second.valid >= chosen.valid) chosen = second;
+      if (second.valid > chosen.valid || (second.valid === chosen.valid && second.shown >= chosen.shown)) {
+        chosen = second;
+      }
     } catch (err) {
-      if (!(err instanceof AiError)) throw err;
+      console.error("secondo tentativo dello stylist non riuscito, resta il primo", err);
     }
   }
 
@@ -103,12 +131,24 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
       missingPiece: o.missing_piece || null,
       items: chosen.checks[i]!.items,
       complete: chosen.checks[i]!.ok,
-      problems: chosen.checks[i]!.problems.map((p) => p.message),
+      problems: userProblems(chosen.checks[i]!),
     }))
     .filter((o) => o.items.length > 0)
+    .sort((a, b) => Number(b.complete) - Number(a.complete))
     .slice(0, 3);
 
-  return { reply: [chosen.response.reply, ...cov.warnings].join(" "), outfits, weather, missingCategories: [] };
+  // Il modello aveva proposto outfit ma nessuno conteneva capi dell'armadio: la sua reply li annuncerebbe a vuoto.
+  const reply =
+    chosen.response.outfits.length > 0 && outfits.length === 0
+      ? "Non sono riuscito a comporre un outfit con i capi del tuo armadio: riprova descrivendo l'occasione in un altro modo."
+      : chosen.response.reply;
+
+  return { reply: [reply, ...cov.warnings].join(" "), outfits, weather, missingCategories: [] };
+}
+
+/** I problemi da mostrare all'utente, senza ripetizioni (es. più ID inventati). */
+function userProblems(check: OutfitCheck): string[] {
+  return [...new Set(check.problems.map((p) => p.message))];
 }
 
 interface Checked {
@@ -116,11 +156,18 @@ interface Checked {
   checks: OutfitCheck[];
   /** Outfit che hanno passato il controllo. */
   valid: number;
+  /** Outfit con almeno un capo dell'armadio (quelli che si possono mostrare). */
+  shown: number;
 }
 
 function checked(response: OutfitResponse, ctx: ValidationContext): Checked {
   const checks = response.outfits.map((o) => validateOutfit(o.item_ids, ctx));
-  return { response, checks, valid: checks.filter((c) => c.ok).length };
+  return {
+    response,
+    checks,
+    valid: checks.filter((c) => c.ok).length,
+    shown: checks.filter((c) => c.items.length > 0).length,
+  };
 }
 
 /** ID inventati e outfit scartati di una risposta, per ai_events e il pannello admin. */
