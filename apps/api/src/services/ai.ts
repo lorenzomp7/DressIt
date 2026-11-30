@@ -287,7 +287,7 @@ export async function suggestOutfits(req: OutfitRequest): Promise<OutfitResponse
     {
       role: "user",
       parts: [
-        { text: `<contesto>\n${describeContext(req.weather, req.timezone)}\nMemoria degli ultimi 30 giorni registrati (utilizzi confermati):\n${JSON.stringify(req.wearHistory)}\n</contesto>\n\n${req.message}` },
+        { text: `<contesto>\n${describeContext(req.weather, req.timezone)}\nMemoria degli ultimi 30 giorni registrati (utilizzi confermati; itemIds = tutti i capi del giorno, looks = look interi indossati quel giorno, momento giorno/sera/altro; non riproporli uguali):\n${JSON.stringify(req.wearHistory)}\n</contesto>\n\n${req.message}` },
       ],
     },
   ];

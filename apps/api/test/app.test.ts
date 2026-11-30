@@ -175,6 +175,19 @@ test("il calendario dei look valida giorni e intervalli prima di interrogare il 
   }
 });
 
+test("«Indosso questo» vuole un look salvato oppure i capi di una card, non entrambi", async () => {
+  for (const payload of [
+    { outfitId: ITEM_ID, itemIds: [ITEM_ID] },
+    {},
+    { itemIds: [], title: "Cena" },
+    { itemIds: [ITEM_ID], title: "x".repeat(81) },
+    { itemIds: [ITEM_ID], slot: "notte" },
+  ]) {
+    const res = await app.inject({ method: "POST", url: "/outfits/wear", headers: auth(), payload });
+    assert.equal(res.statusCode, 400, JSON.stringify(payload));
+  }
+});
+
 test("meteo e suggerimenti validano coordinate e messaggio", async () => {
   const weather = await app.inject({ method: "GET", url: "/weather?lat=999&lon=9", headers: auth() });
   assert.equal(weather.statusCode, 400);

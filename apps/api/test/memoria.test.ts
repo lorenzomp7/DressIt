@@ -295,7 +295,13 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
       assert.equal(res.status, 200);
       assert.equal(res.body.entry.status, "indossato");
       assert.equal(res.body.entry.wornOn, today);
-      assert.deepEqual(await memory(), [{ date: today, itemIds: [ids.camicia, ids.jeans].sort() }]);
+      assert.deepEqual(await memory(), [
+        {
+          date: today,
+          itemIds: [ids.camicia, ids.jeans].sort(),
+          looks: [{ title: "Cena", slot: "sera", itemIds: [ids.camicia, ids.jeans] }],
+        },
+      ]);
       assert.equal((await lastWorn()).jeans, today);
 
       assert.equal((await http(USER_A, "POST", `/outfits/calendar/${planId}/wear`, { timezone: TZ })).status, 409);
@@ -370,6 +376,95 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
       assert.equal(res.body.error, "Il look non ha più capi");
       assert.deepEqual(await calendarOf(yesterday, today), []);
       await http(USER_A, "DELETE", `/outfits/${belt}`);
+    });
+  });
+  describe("modifica 4: più look nello stesso giorno senza raddoppiare gli utilizzi", () => {
+    const memory = async () => (await import("../src/repositories/wearHistory.js")).listWearHistory(USER_A);
+    const todayMemory = async () => (await memory()).find((d) => d.date === today);
+    const entries: string[] = [];
+    let office = "";
+
+    before(async () => {
+      const pool = await db();
+      await pool.query("DELETE FROM outfit_calendar");
+      await pool.query("DELETE FROM item_wear_history");
+    });
+
+    test("due look con una giacca in comune: 2 eventi, 1 giorno per la giacca", async () => {
+      office = (await http(USER_A, "POST", "/outfits", { title: "Ufficio", itemIds: [ids.camicia, ids.giacca] })).body.outfit.id;
+      // Ordine di registrazione inverso al momento: la memoria li mette comunque giorno → sera.
+      const dinner = await http(USER_A, "POST", "/outfits/wear", {
+        itemIds: [ids.jeans, ids.giacca],
+        title: "Cena",
+        slot: "sera",
+        timezone: TZ,
+      });
+      assert.equal(dinner.status, 201);
+      assert.equal(dinner.body.outcome, "creato");
+      assert.equal(dinner.body.entry.outfitId, null);
+      assert.equal(dinner.body.entry.title, "Cena");
+      const work = await http(USER_A, "POST", "/outfits/wear", { outfitId: office, slot: "giorno", timezone: TZ });
+      assert.equal(work.status, 201);
+      entries.push(work.body.entry.id, dinner.body.entry.id);
+
+      const cal = (await http(USER_A, "GET", `/outfits/calendar?from=${today}&to=${today}`)).body.entries;
+      assert.deepEqual(cal.map((e: { title: string }) => e.title), ["Ufficio", "Cena"]);
+
+      const day = await todayMemory();
+      assert.deepEqual(day?.itemIds, [ids.camicia, ids.giacca, ids.jeans].sort(), "la giacca compare una volta");
+      assert.deepEqual(day?.looks, [
+        { title: "Ufficio", slot: "giorno", itemIds: [ids.camicia, ids.giacca] },
+        { title: "Cena", slot: "sera", itemIds: [ids.jeans, ids.giacca] },
+      ]);
+      const { rows } = await (await db()).query(
+        "SELECT count(DISTINCT worn_on)::int AS days, count(*)::int AS rows FROM item_wear_history WHERE item_id = $1",
+        [ids.giacca],
+      );
+      assert.deepEqual(rows[0], { days: 1, rows: 2 });
+      assert.equal((await lastWorn()).giacca, today);
+    });
+
+    test("lo stesso look salvato due volte nello stesso giorno resta una voce", async () => {
+      const again = await http(USER_A, "POST", "/outfits/wear", { outfitId: office, slot: "sera", timezone: TZ });
+      assert.equal(again.status, 200);
+      assert.equal(again.body.outcome, "già indossato");
+      assert.equal(again.body.entry.id, entries[0]);
+      const { rows } = await (await db()).query("SELECT count(*)::int AS n FROM outfit_calendar WHERE outfit_id = $1", [office]);
+      assert.equal(rows[0].n, 1);
+      assert.equal((await http(USER_A, "GET", `/outfits/${office}`)).body.outfit.timesWorn, 1);
+    });
+
+    test("lo stylist riceve i look interi del giorno, non quelli solo pianificati", async () => {
+      const planned = (await http(USER_A, "POST", "/outfits", { title: "Gita solo pianificata", itemIds: [ids.jeans] })).body.outfit.id;
+      await http(USER_A, "POST", "/outfits/calendar", { outfitId: planned, plannedOn: today, slot: "altro" });
+      const res = await http(USER_A, "POST", "/outfits/suggest", { message: "cosa metto domani?", timezone: TZ });
+      assert.equal(res.status, 200);
+      assert.match(lastGeminiBody, /looks/);
+      assert.match(lastGeminiBody, /Ufficio/);
+      assert.match(lastGeminiBody, /Cena/);
+      assert.match(lastGeminiBody, /look interi indossati quel giorno/);
+      assert.doesNotMatch(lastGeminiBody, /Gita solo pianificata/);
+      await http(USER_A, "DELETE", `/outfits/${planned}`);
+    });
+
+    test("annullare un look toglie solo i suoi capi: la giacca resta finché c'è l'altro", async () => {
+      assert.equal((await http(USER_A, "DELETE", `/outfits/calendar/${entries[1]}`)).status, 204);
+      let day = await todayMemory();
+      assert.deepEqual(day?.itemIds, [ids.camicia, ids.giacca].sort());
+      assert.equal(day?.looks?.length, 1);
+
+      const undo = await http(USER_A, "DELETE", `/outfits/calendar/${entries[0]}/wear`);
+      assert.deepEqual(undo, { status: 200, body: { entry: null } }, "senza piano la voce sparisce");
+      day = await todayMemory();
+      assert.equal(day, undefined);
+      assert.equal((await lastWorn()).giacca, null);
+    });
+
+    test("un look AI con un capo altrui → 404 e nessuna voce", async () => {
+      const res = await http(USER_A, "POST", "/outfits/wear", { itemIds: [ids.jeans, ids.altrui], title: "Misto" });
+      assert.equal(res.status, 404);
+      const { rows } = await (await db()).query("SELECT count(*)::int AS n FROM outfit_calendar WHERE user_id = $1", [USER_A]);
+      assert.equal(rows[0].n, 0);
     });
   });
 });

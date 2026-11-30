@@ -47,12 +47,17 @@ const PlanSchema = z.object({
 
 const ConfirmSchema = z.object({ date: DaySchema.optional(), timezone: TimeZoneSchema });
 
-const WearSchema = z.object({
-  outfitId: z.uuid(),
-  date: DaySchema.optional(),
-  slot: SlotSchema,
-  timezone: TimeZoneSchema,
-});
+/** Exactly one of: a saved look (outfitId) or the garments of an unsaved AI card (itemIds + title). */
+const WearSchema = z
+  .object({
+    outfitId: z.uuid().optional(),
+    itemIds: z.array(z.uuid()).min(1).max(20).optional(),
+    title: TitleSchema.optional(),
+    date: DaySchema.optional(),
+    slot: SlotSchema,
+    timezone: TimeZoneSchema,
+  })
+  .refine((b) => (b.outfitId === undefined) !== (b.itemIds === undefined), "Indica outfitId oppure itemIds");
 
 const CALENDAR_ERRORS: Record<calendar.CalendarError, [number, string]> = {
   entry: [404, "Voce del calendario non trovata"],
@@ -140,18 +145,21 @@ export default async function lookRoutes(app: FastifyInstance) {
   });
 
   /**
-   * "L'ho indossato" for a saved look: confirms the open plan of that day (200), is idempotent if
-   * the look is already worn that day (200), or records a new entry without a plan (201).
+   * "L'ho indossato" / "Indosso questo oggi". A saved look confirms the open plan of that day (200),
+   * is idempotent if already worn that day (200), or records a new entry without a plan (201).
+   * An unsaved AI card (itemIds) always records a new entry (201): two looks a day are two events.
    */
   app.post("/outfits/wear", async (request, reply) => {
     const body = WearSchema.safeParse(request.body);
     if (!body.success) return reply.code(400).send({ error: "Dati non validi" });
-    const { outfitId, slot, timezone } = body.data;
+    const { outfitId, itemIds, title, slot, timezone } = body.data;
     const today = dayIn(timezone);
     const day = body.data.date ?? today;
     const dayError = wearDayError(day, timezone);
     if (dayError) return reply.code(400).send({ error: dayError });
-    const result = await calendar.wearSavedOutfit(request.user.sub, { outfitId, day, slot }, today);
+    const result = outfitId
+      ? await calendar.wearSavedOutfit(request.user.sub, { outfitId, day, slot }, today)
+      : await calendar.wearItems(request.user.sub, { itemIds: itemIds!, title, day, slot }, today);
     if (isError(result)) return sendCalendarError(reply, result.error);
     return reply.code(result.outcome === "creato" ? 201 : 200).send(result);
   });

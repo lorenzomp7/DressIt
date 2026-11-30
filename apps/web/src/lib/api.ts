@@ -183,8 +183,10 @@ export const api = {
       method: "DELETE",
     }).then((r) => r.entry),
   deleteEntry: (id: string) => request<void>(`/outfits/calendar/${id}`, { method: "DELETE" }),
-  /** «L'ho indossato» per un look salvato. */
-  wearOutfit: (body: { outfitId: string; date?: string; slot?: Slot }) =>
+  /** «L'ho indossato» per un look salvato (outfitId) o per una card AI non salvata (itemIds + titolo). */
+  wearOutfit: (
+    body: ({ outfitId: string } | { itemIds: string[]; title?: string }) & { date?: string; slot?: Slot },
+  ) =>
     request<WearOutfitResult>("/outfits/wear", { method: "POST", body: json({ ...body, timezone: timeZone() }) }),
 
   weather: (lat: number, lon: number) =>

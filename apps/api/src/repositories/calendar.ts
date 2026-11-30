@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import { pool } from "../db/pool.js";
 import type { Item, Slot } from "../domain.js";
-import { ITEM_COLUMNS, toItem, type ItemRow } from "./items.js";
+import { ITEM_COLUMNS, lockOwnedItems, toItem, type ItemRow } from "./items.js";
 import { withTransaction } from "./outfits.js";
 
 export type EntryStatus = "pianificato" | "indossato" | "non indossato";
@@ -275,4 +275,31 @@ export function wearSavedOutfit(
       return { entry: await loadEntry(client, userId, entryId, today), outcome };
     }),
   );
+}
+
+/**
+ * "Indosso questo oggi" for a look that was never saved (an AI card): a new worn entry with the
+ * card's title. Two cards on the same day are two entries; each garment still counts once that day.
+ */
+export function wearItems(
+  userId: string,
+  input: { itemIds: string[]; title?: string; day: string; slot: Slot },
+  today: string,
+): Promise<CalendarResult<{ entry: CalendarEntry; outcome: WearOutcome }>> {
+  return withTransaction<CalendarResult<{ entry: CalendarEntry; outcome: WearOutcome }>>(async (client) => {
+    const owned = await lockOwnedItems(client, userId, input.itemIds);
+    if (!owned) return { rollback: { error: "items" } };
+    const { rows } = await client.query<{ id: string }>(
+      `INSERT INTO outfit_calendar (user_id, title, worn_on, slot, worn_recorded_at)
+       VALUES ($1, $2, $3, $4, now()) RETURNING id`,
+      [userId, input.title ?? null, input.day, input.slot],
+    );
+    const entryId = rows[0]!.id;
+    await client.query(
+      `INSERT INTO item_wear_history (item_id, worn_on, entry_id)
+       SELECT t.id, $2::date, $3 FROM unnest($1::uuid[]) WITH ORDINALITY AS t(id, ord) ORDER BY t.ord`,
+      [owned, input.day, entryId],
+    );
+    return { entry: await loadEntry(client, userId, entryId, today), outcome: "creato" };
+  });
 }

@@ -40,10 +40,16 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
   async function wear() {
     setState("saving");
     try {
-      const res = await api.markWorn(outfit.items.map((i) => i.id));
+      // Un evento per look: se la sera cambi abito, i due look restano distinti nella memoria.
+      const slot = new Date().getHours() >= 17 ? "sera" : "giorno";
+      const title = outfit.title.trim().slice(0, 80) || undefined;
+      const res = await api.wearOutfit(
+        savedId ? { outfitId: savedId, slot } : { itemIds: outfit.items.map((i) => i.id), title, slot },
+      );
       setState("done");
-      // Si tolgono solo i capi registrati ora: quelli già confermati oggi restano.
-      if (res.inserted.length > 0) offerUndo(() => api.unmarkWorn(res.date, res.inserted));
+      // «Annulla» disfa solo ciò che ha fatto questo tocco.
+      if (res.outcome === "creato") offerUndo(() => api.deleteEntry(res.entry.id));
+      else if (res.outcome === "confermato") offerUndo(() => api.unconfirmEntry(res.entry.id));
     } catch {
       setState("error");
     }
