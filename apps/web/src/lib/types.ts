@@ -16,8 +16,17 @@ export interface Item {
   warmth: number;
   tags: string[];
   description: string;
+  /** Ultimo giorno indossato (YYYY-MM-DD), dallo storico delle conferme. */
   lastWornAt: string | null;
   createdAt: string;
+}
+
+export interface WearConfirmation {
+  updated: number;
+  /** Giorno registrato (YYYY-MM-DD). */
+  date: string;
+  /** Capi registrati da questa conferma (non già confermati quel giorno): quelli che «Annulla» toglie. */
+  inserted: string[];
 }
 
 export interface User {

@@ -2,20 +2,60 @@
 
 import { Check, ShoppingBag } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { Outfit } from "@/lib/types";
 
+/** Per quanto resta visibile «Annulla» dopo una conferma. */
+const UNDO_MS = 6_000;
+
 export function OutfitCard({ outfit }: { outfit: Outfit }) {
   const [state, setState] = useState<"idle" | "saving" | "done" | "error">("idle");
+  /** Cosa annullare finché il pulsante è visibile (null = niente da annullare). */
+  const [undo, setUndo] = useState<(() => Promise<unknown>) | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearUndo = () => {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    undoTimer.current = null;
+    setUndo(null);
+  };
+  // Timer pulito se la card sparisce (nuova risposta dello stylist, cambio pagina).
+  useEffect(() => () => {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+  }, []);
+
+  function offerUndo(action: () => Promise<unknown>) {
+    clearUndo();
+    setUndo(() => action);
+    undoTimer.current = setTimeout(() => {
+      undoTimer.current = null;
+      setUndo(null);
+    }, UNDO_MS);
+  }
 
   async function wear() {
     setState("saving");
     try {
-      await api.markWorn(outfit.items.map((i) => i.id));
+      const res = await api.markWorn(outfit.items.map((i) => i.id));
       setState("done");
+      // Si tolgono solo i capi registrati ora: quelli già confermati oggi restano.
+      if (res.inserted.length > 0) offerUndo(() => api.unmarkWorn(res.date, res.inserted));
     } catch {
       setState("error");
+    }
+  }
+
+  async function runUndo() {
+    if (!undo) return;
+    const action = undo;
+    clearUndo();
+    setState("saving");
+    try {
+      await action();
+      setState("idle");
+    } catch {
+      setState("done");
     }
   }
 
@@ -58,6 +98,15 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
           "Indosso questo oggi"
         )}
       </button>
+      {undo && (
+        <button
+          type="button"
+          onClick={runUndo}
+          className="mt-2 w-full rounded-xl px-4 py-2 text-sm font-medium text-accent ring-1 ring-line"
+        >
+          Annulla
+        </button>
+      )}
     </article>
   );
 }

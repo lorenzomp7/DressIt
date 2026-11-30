@@ -1,7 +1,8 @@
+import type { PoolClient } from "pg";
 import { pool } from "../db/pool.js";
 import type { GarmentAttributes, Item, ItemUpdate } from "../domain.js";
 
-interface ItemRow {
+export interface ItemRow {
   id: string;
   user_id: string;
   image_url: string;
@@ -17,12 +18,19 @@ interface ItemRow {
   warmth: number;
   tags: string[];
   description: string;
-  last_worn_at: Date | null;
+  /** MAX(worn_on) dallo storico, già come testo YYYY-MM-DD (la colonna last_worn_at è deprecata). */
+  last_worn_on?: string | null;
   created_at: Date;
   updated_at: Date;
 }
 
-function toItem(r: ItemRow): Item {
+/**
+ * Columns of an item row `i` plus its last day of use from the history. Every reading of a garment
+ * goes through here: the stored last_worn_at is no longer read.
+ */
+export const ITEM_COLUMNS = `i.*, (SELECT MAX(h.worn_on)::text FROM item_wear_history h WHERE h.item_id = i.id) AS last_worn_on`;
+
+export function toItem(r: ItemRow): Item {
   return {
     id: r.id,
     userId: r.user_id,
@@ -39,7 +47,7 @@ function toItem(r: ItemRow): Item {
     warmth: r.warmth,
     tags: r.tags,
     description: r.description,
-    lastWornAt: r.last_worn_at?.toISOString() ?? null,
+    lastWornAt: r.last_worn_on ?? null,
     createdAt: r.created_at.toISOString(),
     updatedAt: r.updated_at.toISOString(),
   };
@@ -47,7 +55,7 @@ function toItem(r: ItemRow): Item {
 
 export async function listItems(userId: string): Promise<Item[]> {
   const { rows } = await pool.query<ItemRow>(
-    "SELECT * FROM items WHERE user_id = $1 ORDER BY created_at DESC",
+    `SELECT ${ITEM_COLUMNS} FROM items i WHERE i.user_id = $1 ORDER BY i.created_at DESC`,
     [userId],
   );
   return rows.map(toItem);
@@ -55,7 +63,7 @@ export async function listItems(userId: string): Promise<Item[]> {
 
 export async function getItem(userId: string, id: string): Promise<Item | null> {
   const { rows } = await pool.query<ItemRow>(
-    "SELECT * FROM items WHERE user_id = $1 AND id = $2",
+    `SELECT ${ITEM_COLUMNS} FROM items i WHERE i.user_id = $1 AND i.id = $2`,
     [userId, id],
   );
   return rows[0] ? toItem(rows[0]) : null;
@@ -121,8 +129,9 @@ export async function updateItem(
   if (sets.length === 0) return getItem(userId, id);
 
   const { rows } = await pool.query<ItemRow>(
-    `UPDATE items SET ${sets.join(", ")}, updated_at = now()
-     WHERE user_id = $1 AND id = $2 RETURNING *`,
+    `WITH i AS (UPDATE items SET ${sets.join(", ")}, updated_at = now()
+                WHERE user_id = $1 AND id = $2 RETURNING *)
+     SELECT ${ITEM_COLUMNS} FROM i`,
     values,
   );
   return rows[0] ? toItem(rows[0]) : null;
@@ -136,47 +145,82 @@ export async function deleteItem(userId: string, id: string): Promise<Item | nul
   return rows[0] ? toItem(rows[0]) : null;
 }
 
+/** Owned ids among `ids` (locked for the transaction), or null if any garment is not the user's. */
+export async function lockOwnedItems(client: PoolClient, userId: string, ids: string[]): Promise<string[] | null> {
+  const uniqueIds = [...new Set(ids)];
+  const owned = await client.query<{ id: string }>(
+    "SELECT id FROM items WHERE user_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR SHARE",
+    [userId, uniqueIds],
+  );
+  return owned.rowCount === uniqueIds.length ? uniqueIds : null;
+}
+
+export interface WearResult {
+  /** Distinct garments of the request. */
+  count: number;
+  /** Garments not yet confirmed directly that day: the ones an "Annulla" must remove. */
+  inserted: string[];
+}
+
 /**
- * Atomically record all owned garments or reject the entire outfit.
- * `wornOn` (YYYY-MM-DD, already validated by the caller) records a past day; without it, today in
- * `timezone`. last_worn_at only moves forward, so logging an older day never hides a newer use.
+ * Direct confirmation (POST /items/wear, log_wear MCP): all owned garments or none, idempotent per
+ * garment and day. `wornOn` (YYYY-MM-DD, already validated by the caller) records a past day;
+ * without it, today in `timezone`. The last day of use is computed from the history when read.
  */
 export async function markWorn(
   userId: string,
   ids: string[],
   timezone = "Europe/Rome",
   wornOn?: string,
-): Promise<number | null> {
-  const uniqueIds = [...new Set(ids)];
+): Promise<WearResult | null> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const owned = await client.query(
-      "SELECT id FROM items WHERE user_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE",
-      [userId, uniqueIds],
-    );
-    if (owned.rowCount !== uniqueIds.length) {
+    const owned = await lockOwnedItems(client, userId, ids);
+    if (!owned) {
       await client.query("ROLLBACK");
       return null;
     }
     // $4 NULL = today in the user's timezone (the app's "indossato oggi").
-    await client.query(
+    const { rows } = await client.query<{ item_id: string }>(
       `INSERT INTO item_wear_history (item_id, worn_on)
        SELECT id, COALESCE($4::date, (now() AT TIME ZONE $3)::date) FROM items
        WHERE user_id = $1 AND id = ANY($2::uuid[])
-       ON CONFLICT (item_id, worn_on) DO NOTHING`,
-      [userId, uniqueIds, timezone, wornOn ?? null],
-    );
-    await client.query(
-      `UPDATE items SET last_worn_at = GREATEST(
-         COALESCE(last_worn_at, '-infinity'::timestamptz),
-         CASE WHEN $4::date IS NULL OR $4::date = (now() AT TIME ZONE $3)::date THEN now()
-              ELSE ($4::date + time '12:00') AT TIME ZONE $3 END)
-       WHERE user_id = $1 AND id = ANY($2::uuid[])`,
-      [userId, uniqueIds, timezone, wornOn ?? null],
+       ON CONFLICT (item_id, worn_on) DO NOTHING
+       RETURNING item_id`,
+      [userId, owned, timezone, wornOn ?? null],
     );
     await client.query("COMMIT");
-    return uniqueIds.length;
+    return { count: owned.length, inserted: rows.map((r) => r.item_id).sort() };
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Undo direct confirmations of one day: only the given garments (all must be the user's, otherwise
+ * nothing is removed and the result is null) or, without ids, all the day's direct confirmations.
+ */
+export async function unmarkWorn(userId: string, wornOn: string, ids?: string[]): Promise<number | null> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const owned = ids ? await lockOwnedItems(client, userId, ids) : null;
+    if (ids && !owned) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+    const { rowCount } = await client.query(
+      `DELETE FROM item_wear_history h USING items i
+       WHERE i.id = h.item_id AND i.user_id = $1 AND h.worn_on = $2::date
+         AND ($3::uuid[] IS NULL OR h.item_id = ANY($3::uuid[]))`,
+      [userId, wornOn, owned],
+    );
+    await client.query("COMMIT");
+    return rowCount ?? 0;
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;

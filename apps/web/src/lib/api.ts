@@ -1,4 +1,13 @@
-import type { AdminItem, AdminStats, AdminUser, Item, OutfitSuggestion, User, Weather } from "./types";
+import type {
+  AdminItem,
+  AdminStats,
+  AdminUser,
+  Item,
+  OutfitSuggestion,
+  User,
+  Weather,
+  WearConfirmation,
+} from "./types";
 
 // Inlined at build time (the GitHub Pages workflow sets it). A bare host gets https:// added.
 const RAW_API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
@@ -88,6 +97,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 const json = (body: unknown) => JSON.stringify(body);
+/** Fuso orario del dispositivo: decide cosa è «oggi» per le conferme e il calendario. */
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export const api = {
   register: (email: string, password: string, displayName?: string) =>
@@ -121,8 +132,15 @@ export const api = {
   updateItem: (id: string, patch: Partial<Item>) =>
     request<{ item: Item }>(`/items/${id}`, { method: "PATCH", body: json(patch) }).then((r) => r.item),
   deleteItem: (id: string) => request<void>(`/items/${id}`, { method: "DELETE" }),
-  markWorn: (itemIds: string[]) =>
-    request<{ updated: number }>("/items/wear", { method: "POST", body: json({ itemIds, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }) }),
+  /** Conferma i capi come indossati oggi o in un giorno passato (YYYY-MM-DD, fino a 30 giorni fa). */
+  markWorn: (itemIds: string[], date?: string) =>
+    request<WearConfirmation>("/items/wear", { method: "POST", body: json({ itemIds, date, timezone: timeZone() }) }),
+  /** Annulla le conferme dirette di un giorno: solo questi capi o, senza elenco, tutte. */
+  unmarkWorn: (date: string, itemIds?: string[]) =>
+    request<{ removed: number }>(
+      `/items/wear?date=${date}${itemIds?.length ? `&itemIds=${itemIds.join(",")}` : ""}`,
+      { method: "DELETE" },
+    ),
 
   weather: (lat: number, lon: number) =>
     request<{ weather: Weather }>(`/weather?lat=${lat}&lon=${lon}`).then((r) => r.weather),

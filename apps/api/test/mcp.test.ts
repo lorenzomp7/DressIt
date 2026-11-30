@@ -196,16 +196,21 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
     await call(a, "log_wear", { item_ids: [ids.camicia, ids.jeans] });
     assert.equal(await wearRows(), 2, "ripetere lo stesso giorno non crea doppioni");
 
-    const lastBefore = (await pool.query("SELECT last_worn_at FROM items WHERE id = $1", [ids.camicia])).rows[0].last_worn_at;
+    // Ultimo utilizzo letto dall'API (calcolato dallo storico), non da /mcp: il suo limite è 30 chiamate al minuto.
+    const lastWorn = async () =>
+      (await app.inject({ method: "GET", url: `/items/${ids.camicia}`, headers: { authorization: `Bearer ${token(USER_A)}` } }))
+        .json().item.lastWornAt as string | null;
+    const lastBefore = await lastWorn();
     const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date(Date.now() - 3 * 86_400_000));
     const past = await call(a, "log_wear", { item_ids: [ids.camicia], date: day });
     assert.equal(past.data.date, day);
     const { rows } = await pool.query(
-      "SELECT worn_on::text AS d, i.last_worn_at FROM item_wear_history h JOIN items i ON i.id = h.item_id WHERE h.item_id = $1 ORDER BY d",
+      "SELECT worn_on::text AS d FROM item_wear_history WHERE item_id = $1 ORDER BY d",
       [ids.camicia],
     );
     assert.equal(rows[0].d, day);
-    assert.deepEqual(rows[0].last_worn_at, lastBefore, "un giorno passato non sposta indietro l'ultima volta indossato");
+    assert.equal(lastBefore, new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date()));
+    assert.equal(await lastWorn(), lastBefore, "un giorno passato non sposta indietro l'ultima volta indossato");
 
     const tooOld = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date(Date.now() - 40 * 86_400_000));
     assert.equal((await call(a, "log_wear", { item_ids: [ids.camicia], date: tooOld })).isError, true);

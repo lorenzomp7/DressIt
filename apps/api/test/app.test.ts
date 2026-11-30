@@ -93,6 +93,27 @@ test("'indossato oggi' richiede ID validi e un fuso orario esistente", async () 
   assert.equal(badZone.statusCode, 400);
 });
 
+test("'indossato' rifiuta giorni futuri o troppo vecchi prima di interrogare il database", async () => {
+  const { dayIn } = await import("../src/domain.js");
+  for (const date of [dayIn("Europe/Rome", -1), dayIn("Europe/Rome", 31), "2026-02-30"]) {
+    const res = await app.inject({
+      method: "POST",
+      url: "/items/wear",
+      headers: auth(),
+      payload: { itemIds: [ITEM_ID], date, timezone: "Europe/Rome" },
+    });
+    assert.equal(res.statusCode, 400, date);
+  }
+});
+
+test("annullare una conferma richiede un giorno valido e ID validi", async () => {
+  for (const url of ["/items/wear", "/items/wear?date=ieri", `/items/wear?date=2026-01-01&itemIds=${ITEM_ID},123`]) {
+    const res = await app.inject({ method: "DELETE", url, headers: auth() });
+    assert.equal(res.statusCode, 400, url);
+  }
+  assert.equal((await app.inject({ method: "DELETE", url: "/items/wear?date=2026-01-01" })).statusCode, 401);
+});
+
 test("meteo e suggerimenti validano coordinate e messaggio", async () => {
   const weather = await app.inject({ method: "GET", url: "/weather?lat=999&lon=9", headers: auth() });
   assert.equal(weather.statusCode, 400);

@@ -6,16 +6,13 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { CATEGORIES, FORMALITY, SEASONS, type Item } from "../domain.js";
+import { CATEGORIES, dayIn, FORMALITY, SEASONS, TimeZoneSchema, wearDayError, type Item } from "../domain.js";
 import * as items from "../repositories/items.js";
 import { AiError } from "../services/ai.js";
 import { suggestForUser, type StylistResult } from "../services/stylist.js";
 
 /** Same budget as POST /outfits/suggest, counted per user: each call spends Gemini tokens. */
 const STYLIST_CALLS_PER_MINUTE = 15;
-/** How far back log_wear accepts a day: the stylist only remembers the last 30 days. */
-const MAX_WEAR_DAYS_BACK = 30;
-
 const stylistCalls = new Map<string, number[]>();
 
 /** In-memory sliding window: the API runs as a single container on the VM. */
@@ -28,26 +25,6 @@ export function takeStylistCall(userId: string, now = Date.now()): boolean {
   recent.push(now);
   stylistCalls.set(userId, recent);
   return true;
-}
-
-const TimeZone = z
-  .string()
-  .max(64)
-  .refine((value) => {
-    try {
-      new Intl.DateTimeFormat("it-IT", { timeZone: value });
-      return true;
-    } catch {
-      return false;
-    }
-  }, "Fuso orario non valido")
-  .default("Europe/Rome")
-  .describe("Fuso orario IANA dell'utente, di base Europe/Rome");
-
-/** Calendar day (YYYY-MM-DD) in a timezone, `daysBack` days ago. */
-function dayIn(timezone: string, daysBack = 0): string {
-  const d = new Date(Date.now() - daysBack * 86_400_000);
-  return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 
 /** What a client may see of a garment: no owner id or storage key. */
@@ -137,7 +114,7 @@ export function buildMcpServer(userId: string): McpServer {
           .object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) })
           .optional()
           .describe("Posizione per il meteo, facoltativa"),
-        timezone: TimeZone,
+        timezone: TimeZoneSchema,
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
@@ -161,20 +138,17 @@ export function buildMcpServer(userId: string): McpServer {
       inputSchema: {
         item_ids: z.array(z.uuid()).min(1).max(20).describe("Id dei capi del look (da list_items o suggest_outfit)"),
         date: z.iso.date().optional().describe("Giorno YYYY-MM-DD, di base oggi nel fuso orario indicato"),
-        timezone: TimeZone,
+        timezone: TimeZoneSchema,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ item_ids, date, timezone }) => {
-      const today = dayIn(timezone);
-      const wornOn = date ?? today;
-      if (wornOn > today) return toolError("Non si può segnare un giorno futuro.");
-      if (wornOn < dayIn(timezone, MAX_WEAR_DAYS_BACK)) {
-        return toolError(`Si possono segnare solo gli ultimi ${MAX_WEAR_DAYS_BACK} giorni.`);
-      }
-      const updated = await items.markWorn(userId, item_ids, timezone, date ? wornOn : undefined);
-      if (updated === null) return toolError("Uno o più capi non trovati nell'armadio: non è stato registrato nulla.");
-      return json({ recorded: updated, date: wornOn });
+      const wornOn = date ?? dayIn(timezone);
+      const dayError = wearDayError(wornOn, timezone);
+      if (dayError) return toolError(dayError);
+      const result = await items.markWorn(userId, item_ids, timezone, wornOn);
+      if (result === null) return toolError("Uno o più capi non trovati nell'armadio: non è stato registrato nulla.");
+      return json({ recorded: result.count, date: wornOn });
     },
   );
 
