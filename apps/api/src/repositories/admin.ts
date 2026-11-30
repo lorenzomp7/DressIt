@@ -33,7 +33,7 @@ export async function getStats(): Promise<AdminStats> {
               round(avg(latency_ms)) AS avg,
               round(percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms)) AS p95
        FROM ai_events
-       WHERE created_at > now() - interval '7 days'
+       WHERE created_at > now() - interval '7 days' AND kind IN ('tag', 'outfit')
        GROUP BY kind`,
     ),
     pool.query<{ kind: string; status_code: number | null; error: string | null; created_at: Date }>(
@@ -95,7 +95,7 @@ export async function listUsers(): Promise<AdminUser[]> {
     `SELECT u.id, u.email, u.is_guest, u.display_name, u.created_at,
             (SELECT count(*) FROM items i WHERE i.user_id = u.id) AS item_count,
             (SELECT max(created_at) FROM items i WHERE i.user_id = u.id) AS last_item_at,
-            (SELECT count(*) FROM ai_events e WHERE e.user_id = u.id) AS ai_calls
+            (SELECT count(*) FROM ai_events e WHERE e.user_id = u.id AND e.kind <> 'outfit_skipped') AS ai_calls
      FROM users u
      ORDER BY u.created_at DESC`,
   );

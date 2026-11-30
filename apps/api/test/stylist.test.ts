@@ -126,6 +126,19 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     return res.json();
   }
 
+  /** Righe di ai_events dell'utente, aspettando fino a 1 s quelle scritte in background. */
+  async function events(userId: string, expected: number) {
+    const { pool } = await import("../src/db/pool.js");
+    for (let i = 0; ; i++) {
+      const { rows } = await pool.query(
+        "SELECT kind, ok, invented_ids, rejected_outfits, retry, detail FROM ai_events WHERE user_id = $1 ORDER BY id",
+        [userId],
+      );
+      if (rows.length >= expected || i >= 20) return rows;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+
   const BASE: Record<string, [string, number]> = {
     maglietta: ["top", 1],
     camicia: ["top", 2],
@@ -149,11 +162,25 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
 
   test("a 6 °C senza capospalla l'outfit arriva comunque, con l'avviso nella reply", async () => {
     meteo = { apparent: 6, code: 0 };
-    const { ids, token } = await wardrobe(BASE);
+    const { ids, token } = await wardrobe({ ...BASE, jeans: ["bottom", 3] });
     queue.push({ reply: "Copriti bene.", outfits: [{ title: "Inverno", item_ids: [ids.camicia!, ids.chino!, ids.sneakers!] }] });
     const res = await suggest(token);
     assert.match(res.reply, /^Copriti bene\. /);
     assert.match(res.reply, /capospalla \(6 °C\)/);
     assert.match(JSON.stringify(bodies[0]), /capospalla obbligatorio/);
+  });
+
+  test("copertura insufficiente (2 top, 1 bottom): Gemini non viene chiamato e la chiamata saltata è registrata", async () => {
+    const { userId, token } = await wardrobe({ maglietta: ["top", 1], camicia: ["top", 2], chino: ["bottom", 2] });
+    const res = await suggest(token);
+    assert.equal(bodies.length, 0, "il mock di Gemini non deve ricevere richieste");
+    assert.match(res.reply, /bottom/);
+    assert.deepEqual(res.outfits, []);
+    assert.deepEqual(res.missingCategories, ["bottom"]);
+    assert.equal(res.weather.feelsLikeC, 20);
+    const rows = await events(userId, 1);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].kind, "outfit_skipped");
+    assert.equal(rows[0].detail, "bottom");
   });
 });

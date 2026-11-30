@@ -1,9 +1,9 @@
-import type { Item } from "../domain.js";
-import { trackAi } from "../repositories/aiEvents.js";
+import type { Category, Item } from "../domain.js";
+import { recordAiSkip, trackAi } from "../repositories/aiEvents.js";
 import { listItems } from "../repositories/items.js";
 import { listWearHistory } from "../repositories/wearHistory.js";
 import { suggestOutfits } from "./ai.js";
-import { fitsWeather, layeringRules, weatherWarnings } from "./outfitRules.js";
+import { coverage } from "./outfitRules.js";
 import { getWeather, type WeatherSummary } from "./weather.js";
 
 export interface StylistRequest {
@@ -24,6 +24,8 @@ export interface StylistResult {
   reply: string;
   outfits: SuggestedOutfit[];
   weather: WeatherSummary | null;
+  /** Categorie da aggiungere quando lo stylist non ha potuto proporre nulla (copertura insufficiente). */
+  missingCategories: Category[];
 }
 
 /**
@@ -38,6 +40,7 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
       reply: "Il tuo guardaroba è ancora vuoto! Fotografa qualche capo e poi chiedimi un outfit.",
       outfits: [],
       weather: null,
+      missingCategories: [],
     };
   }
 
@@ -45,16 +48,27 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
   let history = req.history.slice(-12);
   while (history[0]?.role === "assistant") history = history.slice(1);
 
-  const wearHistory = await listWearHistory(userId);
   const weather = req.location ? await getWeather(req.location.lat, req.location.lon) : null;
 
-  // Regole di calore e capospalla nel codice: a Gemini arriva solo il guardaroba adatto a oggi.
-  const rules = layeringRules(weather);
-  const eligible = wardrobe.filter((i) => fitsWeather(i, rules));
-  const warnings = weatherWarnings(wardrobe, eligible, rules);
+  // Regole di calore e capospalla nel codice: a Gemini arriva solo il guardaroba adatto a oggi,
+  // e se non basta per un outfit si risponde subito, senza pagare una chiamata.
+  const cov = coverage(wardrobe, weather);
+  if (!cov.ok) {
+    await recordAiSkip(userId, cov.missing.join(","));
+    return { reply: cov.message!, outfits: [], weather, missingCategories: cov.missing };
+  }
 
+  const wearHistory = await listWearHistory(userId);
   const result = await trackAi(userId, "outfit", () =>
-    suggestOutfits({ message: req.message, history, wardrobe: eligible, weather, timezone: req.timezone, wearHistory, rules }),
+    suggestOutfits({
+      message: req.message,
+      history,
+      wardrobe: cov.eligible,
+      weather,
+      timezone: req.timezone,
+      wearHistory,
+      rules: cov.rules,
+    }),
   );
 
   // Never trust IDs coming back from the model: keep only items the user owns.
@@ -69,5 +83,5 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
     .filter((o) => o.items.length > 0)
     .slice(0, 3);
 
-  return { reply: [result.reply, ...warnings].join(" "), outfits, weather };
+  return { reply: [result.reply, ...cov.warnings].join(" "), outfits, weather, missingCategories: [] };
 }

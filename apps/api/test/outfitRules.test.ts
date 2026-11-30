@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Category, Item } from "../src/domain.js";
-import { fitsWeather, layeringRules, weatherWarnings } from "../src/services/outfitRules.js";
+import { coverage, fitsWeather, layeringRules, weatherWarnings } from "../src/services/outfitRules.js";
 import type { WeatherSummary } from "../src/services/weather.js";
 
 let seq = 0;
@@ -157,5 +157,68 @@ describe("weatherWarnings", () => {
     const boots = item("shoes", 5);
     assert.match(weatherWarnings([boots], [], r)[0]!, /scarpe/);
     assert.deepEqual(weatherWarnings([], [], r), [], "senza scarpe nell'armadio nessun avviso");
+  });
+});
+
+describe("coverage", () => {
+  const shoes = () => item("shoes", 2);
+
+  test("un solo bottom e nessun abito: niente AI, il messaggio nomina i bottom", () => {
+    const c = coverage([item("top", 2), item("top", 2), item("bottom", 2), shoes()], null);
+    assert.equal(c.ok, false);
+    assert.deepEqual(c.missing, ["bottom"]);
+    assert.equal(c.counts.bottom, 1);
+    assert.equal(
+      c.message,
+      "Per proporti un outfit servono almeno 2 top e 2 bottom (oppure un abito): ti mancano bottom " +
+        "(pantaloni, gonne o shorts): ne hai 1, ne servono almeno 2. Aggiungine uno, oppure un abito.",
+    );
+  });
+
+  test("a 30 °C un bottom pesante non conta: messaggio con temperatura e «leggeri»", () => {
+    const c = coverage([item("top", 1), item("top", 2), item("bottom", 2), item("bottom", 5)], weather(30));
+    assert.equal(c.ok, false);
+    assert.deepEqual(c.missing, ["bottom"]);
+    assert.equal(
+      c.message,
+      "Per 30 °C ti mancano bottom leggeri (pantaloni, gonne o shorts): ne hai 1 adatto, ne servono almeno 2. " +
+        "Aggiungine uno, oppure un abito adatto.",
+    );
+  });
+
+  test("mancano sia top sia bottom: entrambi nel messaggio", () => {
+    const c = coverage([item("top", 2)], null);
+    assert.deepEqual(c.missing, ["top", "bottom"]);
+    assert.match(c.message!, /top .*; e bottom/);
+  });
+
+  test("un solo abito adatto basta", () => {
+    const c = coverage([item("dress", 2)], weather(28));
+    assert.equal(c.ok, true);
+    assert.equal(c.message, null);
+    assert.deepEqual(c.missing, []);
+  });
+
+  test("6 °C senza capospalla: copertura ok ma avviso non bloccante", () => {
+    const c = coverage([item("top", 2), item("top", 3), item("bottom", 3), item("bottom", 4)], weather(6));
+    assert.equal(c.ok, true);
+    assert.equal(c.rules.outerwear, "obbligatorio");
+    assert.equal(c.warnings.length, 1);
+    assert.match(c.warnings[0]!, /capospalla/);
+  });
+
+  test("a 30 °C il cappotto è escluso dai capi adatti", () => {
+    const coat = item("outerwear", 5);
+    const c = coverage([item("top", 1), item("top", 1), item("bottom", 1), item("bottom", 2), coat], weather(30));
+    assert.equal(c.ok, true);
+    assert.ok(!c.eligible.includes(coat));
+    assert.equal(c.counts.outerwear, 0);
+    assert.deepEqual(c.warnings, [], "col caldo il capospalla non serve: nessun avviso");
+  });
+
+  test("a 5 °C un top leggero (warmth 1) conta: si porta sotto", () => {
+    const c = coverage([item("top", 1), item("top", 1), item("bottom", 3), item("bottom", 4)], weather(5));
+    assert.equal(c.counts.top, 2);
+    assert.equal(c.ok, true);
   });
 });

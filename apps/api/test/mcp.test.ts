@@ -161,17 +161,20 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
     await add("camicia", USER_A, "Camicia azzurra di lino", "top", ["summer"], ["azzurro"]);
     await add("jeans", USER_A, "Jeans scuri", "bottom", ["spring", "autumn"], ["blu"]);
     await add("cappotto", USER_A, "Cappotto di lana", "outerwear", ["winter"], ["grigio"]);
+    // Secondo top e bottom: sotto 2 + 2 lo stylist risponde senza chiamare Gemini (modifica 34).
+    await add("polo", USER_A, "Polo bianca", "top", ["summer"], ["bianco"]);
+    await add("gonna", USER_A, "Gonna midi", "bottom", ["summer"], ["nero"]);
     await add("altrui", USER_B, "Giacca di B", "outerwear", ["winter"], ["nero"]);
   });
 
   test("list_items restituisce solo i capi dell'utente, filtrabili", async () => {
     const a = await connect(USER_A);
     const all = await call(a, "list_items", {});
-    assert.equal(all.data.total, 3);
+    assert.equal(all.data.total, 5);
     assert.ok(all.data.items.every((i: { id: string }) => i.id !== ids.altrui));
     assert.ok(all.data.items.every((i: Record<string, unknown>) => !("userId" in i) && !("imageKey" in i)));
     assert.deepEqual((await call(a, "list_items", { category: "outerwear" })).data.items.map((i: { id: string }) => i.id), [ids.cappotto]);
-    assert.equal((await call(a, "list_items", { season: "summer" })).data.total, 1);
+    assert.equal((await call(a, "list_items", { season: "summer" })).data.total, 3);
     assert.equal((await call(a, "list_items", { search: "LINO" })).data.items[0].id, ids.camicia);
     assert.equal((await call(a, "list_items", { limit: 1 })).data.items.length, 1);
     await a.close();
