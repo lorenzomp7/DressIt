@@ -114,6 +114,25 @@ test("annullare una conferma richiede un giorno valido e ID validi", async () =>
   assert.equal((await app.inject({ method: "DELETE", url: "/items/wear?date=2026-01-01" })).statusCode, 401);
 });
 
+test("i look richiedono il token e validano titolo e capi", async () => {
+  for (const [method, url] of [["GET", "/outfits"], ["POST", "/outfits"], ["GET", `/outfits/${ITEM_ID}`], ["PATCH", `/outfits/${ITEM_ID}`], ["DELETE", `/outfits/${ITEM_ID}`]] as const) {
+    assert.equal((await app.inject({ method, url })).statusCode, 401, `${method} ${url}`);
+  }
+  for (const payload of [
+    { title: "Ufficio", itemIds: [] },
+    { title: "Ufficio", itemIds: [ITEM_ID, ITEM_ID] },
+    { title: "x".repeat(81), itemIds: [ITEM_ID] },
+    { title: "   ", itemIds: [ITEM_ID] },
+    { title: "Ufficio", itemIds: [ITEM_ID], source: "altro" },
+  ]) {
+    const res = await app.inject({ method: "POST", url: "/outfits", headers: auth(), payload });
+    assert.equal(res.statusCode, 400, JSON.stringify(payload));
+  }
+  const emptyPatch = await app.inject({ method: "PATCH", url: `/outfits/${ITEM_ID}`, headers: auth(), payload: {} });
+  assert.equal(emptyPatch.statusCode, 400);
+  assert.equal((await app.inject({ method: "GET", url: "/outfits/123", headers: auth() })).statusCode, 400);
+});
+
 test("meteo e suggerimenti validano coordinate e messaggio", async () => {
   const weather = await app.inject({ method: "GET", url: "/weather?lat=999&lon=9", headers: auth() });
   assert.equal(weather.statusCode, 400);

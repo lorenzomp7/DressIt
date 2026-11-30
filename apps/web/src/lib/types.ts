@@ -55,6 +55,19 @@ export interface Outfit {
   items: Item[];
 }
 
+/** Look salvato e riutilizzabile («I miei look»). */
+export interface SavedOutfit {
+  id: string;
+  title: string;
+  source: "ai" | "manuale";
+  favourite: boolean;
+  createdAt: string;
+  /** Capi ancora nell'armadio, nell'ordine del look. */
+  items: Item[];
+  /** Nomi dei capi eliminati dall'armadio dopo il salvataggio. */
+  missingItems: string[];
+}
+
 export interface OutfitSuggestion {
   reply: string;
   outfits: Outfit[];

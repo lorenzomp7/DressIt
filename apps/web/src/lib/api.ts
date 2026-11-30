@@ -4,6 +4,7 @@ import type {
   AdminUser,
   Item,
   OutfitSuggestion,
+  SavedOutfit,
   User,
   Weather,
   WearConfirmation,
@@ -141,6 +142,14 @@ export const api = {
       `/items/wear?date=${date}${itemIds?.length ? `&itemIds=${itemIds.join(",")}` : ""}`,
       { method: "DELETE" },
     ),
+
+  listOutfits: () => request<{ outfits: SavedOutfit[] }>("/outfits").then((r) => r.outfits),
+  getOutfit: (id: string) => request<{ outfit: SavedOutfit }>(`/outfits/${id}`).then((r) => r.outfit),
+  createOutfit: (body: { title: string; itemIds: string[]; source?: SavedOutfit["source"]; favourite?: boolean }) =>
+    request<{ outfit: SavedOutfit }>("/outfits", { method: "POST", body: json(body) }).then((r) => r.outfit),
+  updateOutfit: (id: string, patch: { title?: string; favourite?: boolean; itemIds?: string[] }) =>
+    request<{ outfit: SavedOutfit }>(`/outfits/${id}`, { method: "PATCH", body: json(patch) }).then((r) => r.outfit),
+  deleteOutfit: (id: string) => request<void>(`/outfits/${id}`, { method: "DELETE" }),
 
   weather: (lat: number, lon: number) =>
     request<{ weather: Weather }>(`/weather?lat=${lat}&lon=${lon}`).then((r) => r.weather),

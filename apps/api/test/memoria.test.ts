@@ -178,4 +178,88 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
       await (await db()).query("DELETE FROM item_wear_history");
     });
   });
+  describe("modifica 2: look salvati", () => {
+    const names = (o: { items: { name: string }[] }) => o.items.map((i) => i.name);
+    let lookId = "";
+
+    test("un capo di un altro utente → 404 e nessun look creato", async () => {
+      const res = await http(USER_A, "POST", "/outfits", { title: "Misto", itemIds: [ids.camicia, ids.altrui] });
+      assert.equal(res.status, 404);
+      assert.equal(res.body.error, "Uno o più capi non trovati");
+      assert.equal(Number((await (await db()).query("SELECT count(*) FROM outfits")).rows[0].count), 0);
+    });
+
+    test("il look rispetta l'ordine dei capi e si rilegge uguale", async () => {
+      const res = await http(USER_A, "POST", "/outfits", {
+        title: "  Ufficio  ",
+        source: "ai",
+        itemIds: [ids.scarpe, ids.jeans, ids.camicia],
+      });
+      assert.equal(res.status, 201);
+      lookId = res.body.outfit.id;
+      assert.equal(res.body.outfit.title, "Ufficio");
+      assert.equal(res.body.outfit.source, "ai");
+      assert.equal(res.body.outfit.favourite, false);
+      assert.deepEqual(names(res.body.outfit), ["scarpe", "jeans", "camicia"]);
+      assert.deepEqual(res.body.outfit.missingItems, []);
+      assert.deepEqual((await http(USER_A, "GET", `/outfits/${lookId}`)).body.outfit, res.body.outfit);
+      const list = await http(USER_A, "GET", "/outfits");
+      assert.deepEqual(list.body.outfits.map((o: { id: string }) => o.id), [lookId]);
+    });
+
+    test("PATCH rinomina, segna preferito e sostituisce i capi rinumerandoli", async () => {
+      const second = await http(USER_A, "POST", "/outfits", { title: "Secondo", itemIds: [ids.giacca] });
+      const res = await http(USER_A, "PATCH", `/outfits/${lookId}`, {
+        title: "Ufficio smart",
+        favourite: true,
+        itemIds: [ids.camicia, ids.giacca, ids.scarpe],
+      });
+      assert.equal(res.status, 200);
+      assert.equal(res.body.outfit.title, "Ufficio smart");
+      assert.equal(res.body.outfit.favourite, true);
+      assert.deepEqual(names(res.body.outfit), ["camicia", "giacca", "scarpe"]);
+      const { rows } = await (await db()).query(
+        "SELECT position, item_name FROM outfit_items WHERE outfit_id = $1 ORDER BY position",
+        [lookId],
+      );
+      assert.deepEqual(rows, [
+        { position: 0, item_name: "camicia" },
+        { position: 1, item_name: "giacca" },
+        { position: 2, item_name: "scarpe" },
+      ]);
+      // Preferiti prima, poi i più recenti.
+      const list = await http(USER_A, "GET", "/outfits");
+      assert.deepEqual(list.body.outfits.map((o: { id: string }) => o.id), [lookId, second.body.outfit.id]);
+      await http(USER_A, "DELETE", `/outfits/${second.body.outfit.id}`);
+    });
+
+    test("PATCH con un capo altrui → 404 e look invariato", async () => {
+      const before = (await http(USER_A, "GET", `/outfits/${lookId}`)).body.outfit;
+      const res = await http(USER_A, "PATCH", `/outfits/${lookId}`, { title: "No", itemIds: [ids.altrui] });
+      assert.equal(res.status, 404);
+      assert.deepEqual((await http(USER_A, "GET", `/outfits/${lookId}`)).body.outfit, before);
+    });
+
+    test("un altro utente non vede, non modifica e non elimina il look", async () => {
+      assert.deepEqual((await http(USER_B, "GET", "/outfits")).body, { outfits: [] });
+      assert.equal((await http(USER_B, "GET", `/outfits/${lookId}`)).status, 404);
+      assert.equal((await http(USER_B, "PATCH", `/outfits/${lookId}`, { title: "Mio" })).status, 404);
+      assert.equal((await http(USER_B, "DELETE", `/outfits/${lookId}`)).status, 404);
+      assert.equal((await http(USER_A, "GET", `/outfits/${lookId}`)).body.outfit.title, "Ufficio smart");
+    });
+
+    test("eliminare un capo lascia il look con i capi rimanenti e lo segnala", async () => {
+      assert.equal((await http(USER_A, "DELETE", `/items/${ids.scarpe}`)).status, 204);
+      const { outfit } = (await http(USER_A, "GET", `/outfits/${lookId}`)).body;
+      assert.deepEqual(names(outfit), ["camicia", "giacca"]);
+      assert.deepEqual(outfit.missingItems, ["scarpe"]);
+    });
+
+    test("le rotte statiche sotto /outfits non finiscono in /outfits/:id; un look eliminato sparisce", async () => {
+      assert.equal((await http(USER_A, "GET", "/outfits/non-un-id")).status, 400);
+      assert.equal((await http(USER_A, "POST", "/outfits/suggest", { message: "  " })).status, 400);
+      assert.equal((await http(USER_A, "DELETE", `/outfits/${lookId}`)).status, 204);
+      assert.equal((await http(USER_A, "GET", `/outfits/${lookId}`)).status, 404);
+    });
+  });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ShoppingBag } from "lucide-react";
+import { Bookmark, Check, ShoppingBag } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
@@ -14,6 +14,9 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
   /** Cosa annullare finché il pulsante è visibile (null = niente da annullare). */
   const [undo, setUndo] = useState<(() => Promise<unknown>) | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "error">("idle");
+  /** Id del look salvato da questa card. */
+  const [savedId, setSavedId] = useState<string | null>(null);
 
   const clearUndo = () => {
     if (undoTimer.current) clearTimeout(undoTimer.current);
@@ -43,6 +46,21 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
       if (res.inserted.length > 0) offerUndo(() => api.unmarkWorn(res.date, res.inserted));
     } catch {
       setState("error");
+    }
+  }
+
+  async function saveLook() {
+    setSaveState("saving");
+    try {
+      const saved = await api.createOutfit({
+        title: outfit.title.slice(0, 80) || "Look",
+        source: "ai",
+        itemIds: outfit.items.map((i) => i.id),
+      });
+      setSavedId(saved.id);
+      setSaveState("idle");
+    } catch {
+      setSaveState("error");
     }
   }
 
@@ -98,6 +116,24 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
           "Indosso questo oggi"
         )}
       </button>
+      {savedId ? (
+        <p className="mt-2 flex items-center justify-center gap-1.5 py-2 text-sm text-muted">
+          <Check className="size-4" aria-hidden /> Salvato ·{" "}
+          <Link href="/looks" className="font-medium text-accent">
+            I miei look
+          </Link>
+        </p>
+      ) : (
+        <button
+          type="button"
+          onClick={saveLook}
+          disabled={saveState === "saving"}
+          className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium ring-1 ring-line disabled:opacity-70"
+        >
+          <Bookmark className="size-4" aria-hidden />
+          {saveState === "error" ? "Riprova a salvare" : "Salva look"}
+        </button>
+      )}
       {undo && (
         <button
           type="button"
