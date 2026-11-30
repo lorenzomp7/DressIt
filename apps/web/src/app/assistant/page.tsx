@@ -110,6 +110,7 @@ function Assistant() {
   const [weather, setWeather] = useState<Weather | null>(null);
   const [when, setWhen] = useState<When>("auto");
   const [customWhen, setCustomWhen] = useState("");
+  const [whenError, setWhenError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const autoSent = useRef(false);
 
@@ -120,6 +121,17 @@ function Assistant() {
   async function send(text: string) {
     const message = text.trim();
     if (!message || busy) return;
+    if (useWeather && when === "scegli" && customWhen) {
+      // The browser does not enforce min/max on typed values: check before sending.
+      const problem =
+        customWhen < toLocalInput(new Date())
+          ? "L'ora scelta è già passata: scegline un'altra."
+          : customWhen > toLocalInput(latestPickable())
+            ? "Si può scegliere al massimo fino a dopodomani alle 23:00."
+            : null;
+      setWhenError(problem);
+      if (problem) return;
+    }
     const history = messages.filter((m) => !m.error).map((m) => ({ role: m.role, content: toHistoryContent(m) }));
     setMessages((prev) => [...prev, { role: "user", content: message }]);
     setInput("");
@@ -173,29 +185,32 @@ function Assistant() {
         <button
           type="button"
           onClick={() => setUseWeather(!useWeather)}
-          className={`flex max-w-[65%] flex-wrap items-center justify-end gap-x-1.5 rounded-full px-3 py-1.5 text-right text-xs font-medium ring-1 ${
+          className={`max-w-[65%] rounded-full px-3 py-1.5 text-right text-xs font-medium ring-1 ${
             useWeather ? "bg-accent/10 text-accent ring-accent/40" : "text-muted ring-line"
           }`}
           aria-pressed={useWeather}
           aria-label={weather && useWeather ? `Meteo: ${weatherChip(weather).join(", ")}` : undefined}
         >
           {weather && useWeather ? (
-            <>
-              <CloudSun className="size-4 shrink-0" aria-hidden />
-              {weatherChip(weather).map((part, i) => (
-                <span key={i} className="whitespace-nowrap">
-                  {i > 0 && "· "}
-                  {part}
+            // Each piece is unbreakable and carries its own trailing «·», so a line never starts with it;
+            // the icon travels with the first piece.
+            weatherChip(weather).map((part, i, all) => (
+              <span key={i}>
+                {i > 0 && " "}
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  {i === 0 && <CloudSun className="size-4 shrink-0" aria-hidden />}
+                  {i < all.length - 1 ? `${part} ·` : part}
                 </span>
-              ))}
-            </>
+              </span>
+            ))
           ) : (
-            <>
+            <span className="inline-flex items-center gap-1.5">
               <MapPin className="size-4" aria-hidden /> Meteo {useWeather ? "attivo" : "spento"}
-            </>
+            </span>
           )}
         </button>
       </header>
+      {useWeather && weather?.note && <p className="-mt-2 mb-4 text-right text-xs text-muted">{weather.note}</p>}
 
       {useWeather && (
         <div className="mb-4 space-y-2">
@@ -205,7 +220,10 @@ function Assistant() {
               aria-label="Quando ti serve l'outfit"
               className="input"
               value={when}
-              onChange={(e) => setWhen(e.target.value as When)}
+              onChange={(e) => {
+                setWhen(e.target.value as When);
+                setWhenError(null);
+              }}
             >
               {Object.entries(WHEN_LABELS).map(([v, l]) => (
                 <option key={v} value={v}>
@@ -222,8 +240,16 @@ function Assistant() {
               value={customWhen}
               min={toLocalInput(new Date())}
               max={toLocalInput(latestPickable())}
-              onChange={(e) => setCustomWhen(e.target.value)}
+              onChange={(e) => {
+                setCustomWhen(e.target.value);
+                setWhenError(null);
+              }}
             />
+          )}
+          {when === "scegli" && whenError && (
+            <p role="alert" className="text-xs text-danger">
+              {whenError}
+            </p>
           )}
           {when === "scegli" && !customWhen && (
             <p className="text-xs text-muted">
