@@ -47,6 +47,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Blocca la CI se le dipendenze di produzione hanno vulnerabilità note high o critical
+      # (le moderate restano visibili nel log ma non fermano il job).
+      - name: Audit dipendenze di produzione
+        if: matrix.app == 'api'
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Typecheck
         run: npm run typecheck
 
