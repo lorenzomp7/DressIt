@@ -23,10 +23,13 @@ if (TEST_DB && !/test/i.test(new URL(TEST_DB).pathname)) {
 // Gemini simulato: risponde a qualsiasi generateContent con l'outfit impostato dal test.
 let geminiOutfitIds: string[] = [];
 let geminiCalls = 0;
+let geminiLastBody = "";
 const gemini: Server = createServer((req, res) => {
-  req.resume();
+  const chunks: Buffer[] = [];
+  req.on("data", (c: Buffer) => chunks.push(c));
   req.on("end", () => {
     geminiCalls++;
+    geminiLastBody = Buffer.concat(chunks).toString("utf8");
     const text = JSON.stringify({
       reply: "Ecco una proposta.",
       outfits: [{ title: "Prova", item_ids: geminiOutfitIds, explanation: "Test", missing_piece: "" }],
@@ -111,6 +114,9 @@ test("il client MCP vede i tre strumenti con i loro schemi", async () => {
   const logWear = tools.find((t) => t.name === "log_wear");
   assert.deepEqual(logWear?.inputSchema.required, ["item_ids"]);
   assert.equal(tools.find((t) => t.name === "list_items")?.annotations?.readOnlyHint, true);
+  const suggest = tools.find((t) => t.name === "suggest_outfit");
+  assert.ok(suggest?.inputSchema.properties?.at, "suggest_outfit accetta l'ora dell'occasione");
+  assert.ok(!suggest?.inputSchema.required?.includes("at"), "at è facoltativo");
   await client.close();
 });
 
@@ -123,6 +129,11 @@ test("argomenti non validi vengono rifiutati prima di toccare il database", asyn
     arguments: { occasion: "cena", timezone: "Europe/Atlantide" },
   });
   assert.equal(badZone.isError, true);
+  const pastAt = await client.callTool({
+    name: "suggest_outfit",
+    arguments: { occasion: "cena", at: "2020-01-01T20:00:00+01:00" },
+  });
+  assert.equal(pastAt.isError, true, "ora dell'occasione già passata");
   const future = await call(client, "log_wear", { item_ids: [USER_A], date: "2999-01-01" });
   assert.equal(future.isError, true);
   assert.match(future.text, /futuro/);
@@ -236,5 +247,57 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
     });
     assert.equal(res.statusCode, 200);
     assert.deepEqual(res.json().outfits[0].items.map((i: { id: string }) => i.id), [ids.jeans]);
+  });
+
+  test("POST /outfits/suggest con at usa la previsione oraria dell'occasione nel prompt", async () => {
+    const { toLocalHourKey } = await import("../src/services/weather.js");
+    const now = Date.now();
+    const at = new Date(Math.floor(now / 3_600_000) * 3_600_000 + 26 * 3_600_000).toISOString();
+    const eventKey = toLocalHourKey(at, "Europe/Rome")!;
+    const nowKey = toLocalHourKey(new Date(now).toISOString(), "Europe/Rome")!;
+    const day0 = Date.parse(`${nowKey.slice(0, 10)}T00:00:00Z`);
+    const time = Array.from({ length: 72 }, (_, h) => `${new Date(day0 + h * 3_600_000).toISOString().slice(0, 13)}:00`);
+    const forecast = {
+      timezone: "Europe/Rome",
+      utc_offset_seconds: 3600,
+      current: { time: nowKey.slice(0, 13) + ":10", temperature_2m: 15, apparent_temperature: 15, weather_code: 0, wind_speed_10m: 3 },
+      daily: { temperature_2m_max: [18], temperature_2m_min: [9], precipitation_probability_max: [0] },
+      hourly: {
+        time,
+        temperature_2m: time.map(() => 10),
+        apparent_temperature: time.map((t) => (t === eventKey ? 1 : 10)),
+        precipitation_probability: time.map((t) => (t === eventKey ? 90 : 0)),
+        weather_code: time.map((t) => (t === eventKey ? 65 : 0)),
+        wind_speed_10m: time.map(() => 5),
+      },
+    };
+    const realFetch = globalThis.fetch;
+    const openMeteoCalls: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).startsWith("https://api.open-meteo.com/")) {
+        openMeteoCalls.push(String(input));
+        return new Response(JSON.stringify(forecast), { headers: { "content-type": "application/json" } });
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+    try {
+      geminiOutfitIds = [ids.cappotto!];
+      const res = await app.inject({
+        method: "POST",
+        url: "/outfits/suggest",
+        headers: { authorization: `Bearer ${token(USER_A)}` },
+        payload: { message: "cena fuori", location: { lat: 45.46, lon: 9.19 }, at },
+      });
+      assert.equal(res.statusCode, 200);
+      assert.equal(openMeteoCalls.length, 1);
+      const weather = res.json().weather;
+      assert.equal(weather.event.source, "selettore");
+      assert.equal(weather.event.start, eventKey);
+      assert.equal(weather.event.description, "pioggia forte");
+      assert.match(geminiLastBody, /Occasione: [^(]+\(ora del luogo, scelta dall'utente\)/);
+      assert.match(geminiLastBody, /Meteo previsto per l'occasione: pioggia forte/);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });

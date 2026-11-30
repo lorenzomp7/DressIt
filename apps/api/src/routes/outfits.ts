@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { AiError } from "../services/ai.js";
 import { suggestForUser } from "../services/stylist.js";
-import { getWeather } from "../services/weather.js";
+import { EventTimeSchema, getWeather } from "../services/weather.js";
 
 const SuggestSchema = z.object({
   message: z.string().trim().min(1).max(1000),
@@ -12,6 +12,7 @@ const SuggestSchema = z.object({
     .default([]),
   location: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }).optional(),
   timezone: z.string().max(64).default("Europe/Rome"),
+  at: EventTimeSchema.optional(),
 });
 
 export default async function outfitRoutes(app: FastifyInstance) {

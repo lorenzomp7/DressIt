@@ -104,3 +104,15 @@ test("meteo e suggerimenti validano coordinate e messaggio", async () => {
   });
   assert.equal(suggest.statusCode, 400);
 });
+
+test("l'ora dell'occasione (at) deve essere ISO con fuso e non già passata", async () => {
+  for (const at of ["2020-01-01T00:00:00Z", "domani", "2026-12-01T20:00"]) {
+    const res = await app.inject({
+      method: "POST",
+      url: "/outfits/suggest",
+      headers: auth(),
+      payload: { message: "cena elegante", at },
+    });
+    assert.equal(res.statusCode, 400, at);
+  }
+});

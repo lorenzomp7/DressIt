@@ -10,6 +10,7 @@ import { CATEGORIES, FORMALITY, SEASONS, type Item } from "../domain.js";
 import * as items from "../repositories/items.js";
 import { AiError } from "../services/ai.js";
 import { suggestForUser, type StylistResult } from "../services/stylist.js";
+import { EventTimeSchema } from "../services/weather.js";
 
 /** Same budget as POST /outfits/suggest, counted per user: each call spends Gemini tokens. */
 const STYLIST_CALLS_PER_MINUTE = 15;
@@ -138,13 +139,16 @@ export function buildMcpServer(userId: string): McpServer {
           .optional()
           .describe("Posizione per il meteo, facoltativa"),
         timezone: TimeZone,
+        at: EventTimeSchema.optional().describe(
+          "Data e ora dell'occasione in ISO 8601 con fuso, es. 2026-12-01T20:00:00+01:00: il meteo usato è la previsione per quell'ora (fino a 3 giorni). Facoltativa: senza, lo stylist la deduce dal testo («stasera», «domani mattina») o usa le prossime ore",
+        ),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async ({ occasion, location, timezone }) => {
+    async ({ occasion, location, timezone, at }) => {
       if (!takeStylistCall(userId)) return toolError("Troppe richieste allo stylist: riprova tra un minuto.");
       try {
-        const result = await suggestForUser(userId, { message: occasion, history: [], location, timezone });
+        const result = await suggestForUser(userId, { message: occasion, history: [], location, timezone, at });
         return json(stylistJson(result));
       } catch (err) {
         if (err instanceof AiError) return toolError(err.message);

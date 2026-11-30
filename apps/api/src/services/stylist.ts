@@ -10,6 +10,7 @@ export interface StylistRequest {
   history: { role: "user" | "assistant"; content: string }[];
   location?: { lat: number; lon: number };
   timezone: string;
+  at?: string;
 }
 
 export interface SuggestedOutfit {
@@ -45,7 +46,7 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
   while (history[0]?.role === "assistant") history = history.slice(1);
 
   const wearHistory = await listWearHistory(userId);
-  const weather = req.location ? await getWeather(req.location.lat, req.location.lon) : null;
+  const weather = req.location ? await getWeather(req.location.lat, req.location.lon, { at: req.at, text: req.message }) : null;
 
   const result = await trackAi(userId, "outfit", () =>
     suggestOutfits({ message: req.message, history, wardrobe, weather, timezone: req.timezone, wearHistory }),
