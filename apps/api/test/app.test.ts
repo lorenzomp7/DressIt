@@ -133,6 +133,48 @@ test("i look richiedono il token e validano titolo e capi", async () => {
   assert.equal((await app.inject({ method: "GET", url: "/outfits/123", headers: auth() })).statusCode, 400);
 });
 
+test("il calendario dei look valida giorni e intervalli prima di interrogare il database", async () => {
+  const { dayIn } = await import("../src/domain.js");
+  const tz = "Europe/Rome";
+  for (const plannedOn of [dayIn(tz, 1), dayIn(tz, -61), "domani"]) {
+    const res = await app.inject({
+      method: "POST",
+      url: "/outfits/calendar",
+      headers: auth(),
+      payload: { outfitId: ITEM_ID, plannedOn, timezone: tz },
+    });
+    assert.equal(res.statusCode, 400, plannedOn);
+  }
+  const badSlot = await app.inject({
+    method: "POST",
+    url: "/outfits/calendar",
+    headers: auth(),
+    payload: { outfitId: ITEM_ID, plannedOn: dayIn(tz), slot: "notte" },
+  });
+  assert.equal(badSlot.statusCode, 400);
+  for (const range of ["from=2026-03-02&to=2026-03-01", "from=2026-01-01&to=2026-03-05", "from=2026-01-01"]) {
+    const res = await app.inject({ method: "GET", url: `/outfits/calendar?${range}`, headers: auth() });
+    assert.equal(res.statusCode, 400, range);
+  }
+  const future = await app.inject({
+    method: "POST",
+    url: `/outfits/calendar/${ITEM_ID}/wear`,
+    headers: auth(),
+    payload: { date: dayIn(tz, -1) },
+  });
+  assert.equal(future.statusCode, 400);
+  const wearFuture = await app.inject({
+    method: "POST",
+    url: "/outfits/wear",
+    headers: auth(),
+    payload: { outfitId: ITEM_ID, date: dayIn(tz, -1) },
+  });
+  assert.equal(wearFuture.statusCode, 400);
+  for (const [method, url] of [["GET", "/outfits/calendar?from=2026-01-01&to=2026-01-02"], ["POST", "/outfits/wear"], ["DELETE", `/outfits/calendar/${ITEM_ID}`]] as const) {
+    assert.equal((await app.inject({ method, url })).statusCode, 401, url);
+  }
+});
+
 test("meteo e suggerimenti validano coordinate e messaggio", async () => {
   const weather = await app.inject({ method: "GET", url: "/weather?lat=999&lon=9", headers: auth() });
   assert.equal(weather.statusCode, 400);

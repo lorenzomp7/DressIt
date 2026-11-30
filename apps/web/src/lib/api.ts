@@ -2,12 +2,15 @@ import type {
   AdminItem,
   AdminStats,
   AdminUser,
+  CalendarEntry,
   Item,
   OutfitSuggestion,
   SavedOutfit,
+  Slot,
   User,
   Weather,
   WearConfirmation,
+  WearOutfitResult,
 } from "./types";
 
 // Inlined at build time (the GitHub Pages workflow sets it). A bare host gets https:// added.
@@ -101,6 +104,13 @@ const json = (body: unknown) => JSON.stringify(body);
 /** Fuso orario del dispositivo: decide cosa è «oggi» per le conferme e il calendario. */
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+/** Giorno YYYY-MM-DD sul dispositivo, spostato di `offsetDays` (negativo = passato). */
+export function localDay(offsetDays = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+
 export const api = {
   register: (email: string, password: string, displayName?: string) =>
     request<{ token: string; user: User }>("/auth/register", {
@@ -150,6 +160,32 @@ export const api = {
   updateOutfit: (id: string, patch: { title?: string; favourite?: boolean; itemIds?: string[] }) =>
     request<{ outfit: SavedOutfit }>(`/outfits/${id}`, { method: "PATCH", body: json(patch) }).then((r) => r.outfit),
   deleteOutfit: (id: string) => request<void>(`/outfits/${id}`, { method: "DELETE" }),
+
+  /** Look pianificati e indossati tra due giorni (al massimo 62). */
+  calendar: (from: string, to: string) =>
+    request<{ entries: CalendarEntry[] }>(`/outfits/calendar?from=${from}&to=${to}&timezone=${encodeURIComponent(timeZone())}`).then(
+      (r) => r.entries,
+    ),
+  planOutfit: (outfitId: string, plannedOn: string, slot: Slot = "giorno") =>
+    request<{ entry: CalendarEntry }>("/outfits/calendar", {
+      method: "POST",
+      body: json({ outfitId, plannedOn, slot, timezone: timeZone() }),
+    }).then((r) => r.entry),
+  /** Conferma un look pianificato come indossato (di base oggi). */
+  confirmEntry: (id: string, date?: string) =>
+    request<{ entry: CalendarEntry }>(`/outfits/calendar/${id}/wear`, {
+      method: "POST",
+      body: json({ date, timezone: timeZone() }),
+    }).then((r) => r.entry),
+  /** Annulla la conferma: torna pianificato o, se non era pianificato, la voce sparisce (null). */
+  unconfirmEntry: (id: string) =>
+    request<{ entry: CalendarEntry | null }>(`/outfits/calendar/${id}/wear?timezone=${encodeURIComponent(timeZone())}`, {
+      method: "DELETE",
+    }).then((r) => r.entry),
+  deleteEntry: (id: string) => request<void>(`/outfits/calendar/${id}`, { method: "DELETE" }),
+  /** «L'ho indossato» per un look salvato. */
+  wearOutfit: (body: { outfitId: string; date?: string; slot?: Slot }) =>
+    request<WearOutfitResult>("/outfits/wear", { method: "POST", body: json({ ...body, timezone: timeZone() }) }),
 
   weather: (lat: number, lon: number) =>
     request<{ weather: Weather }>(`/weather?lat=${lat}&lon=${lon}`).then((r) => r.weather),

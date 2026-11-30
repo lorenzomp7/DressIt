@@ -55,6 +55,30 @@ export interface Outfit {
   items: Item[];
 }
 
+/** Momento della giornata di un look nel calendario. */
+export type Slot = "giorno" | "sera" | "altro";
+
+export const SLOT_LABELS: Record<Slot, string> = { giorno: "Giorno", sera: "Sera", altro: "Altro" };
+
+/** Un look in un giorno: pianificato, indossato, o pianificato in passato e mai confermato. */
+export interface CalendarEntry {
+  id: string;
+  /** null per un look AI non salvato o un look eliminato. */
+  outfitId: string | null;
+  title: string;
+  plannedOn: string | null;
+  wornOn: string | null;
+  slot: Slot;
+  status: "pianificato" | "indossato" | "non indossato";
+  items: Item[];
+}
+
+/** Esito di «L'ho indossato»: decide cosa fa «Annulla». */
+export interface WearOutfitResult {
+  entry: CalendarEntry;
+  outcome: "creato" | "confermato" | "già indossato";
+}
+
 /** Look salvato e riutilizzabile («I miei look»). */
 export interface SavedOutfit {
   id: string;
@@ -66,6 +90,9 @@ export interface SavedOutfit {
   items: Item[];
   /** Nomi dei capi eliminati dall'armadio dopo il salvataggio. */
   missingItems: string[];
+  /** Giorni in cui il look è stato indossato e l'ultimo (YYYY-MM-DD). */
+  timesWorn: number;
+  lastWornOn: string | null;
 }
 
 export interface OutfitSuggestion {

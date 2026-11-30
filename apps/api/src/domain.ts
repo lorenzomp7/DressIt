@@ -74,6 +74,11 @@ export const TimeZoneSchema = z
 /** Giorno di calendario YYYY-MM-DD. */
 export const DaySchema = z.iso.date();
 
+/** Momento della giornata di un look: più look nello stesso giorno (es. ufficio e cena). */
+export const SLOTS = ["giorno", "sera", "altro"] as const;
+export const SlotSchema = z.enum(SLOTS).default("giorno");
+export type Slot = (typeof SLOTS)[number];
+
 /** Calendar day (YYYY-MM-DD) in a timezone, `daysBack` days ago (negative = in the future). */
 export function dayIn(timezone: string, daysBack = 0): string {
   const d = new Date(Date.now() - daysBack * 86_400_000);

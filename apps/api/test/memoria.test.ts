@@ -262,4 +262,114 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
       assert.equal((await http(USER_A, "GET", `/outfits/${lookId}`)).status, 404);
     });
   });
+  describe("modifica 3: look pianificato e look indossato", () => {
+    let look = "";
+    let planId = "";
+    const memory = async (user = USER_A) => (await import("../src/repositories/wearHistory.js")).listWearHistory(user);
+    const names = (e: { items: { name: string }[] }) => e.items.map((i) => i.name);
+    const calendarOf = async (from: string, to: string, user = USER_A) =>
+      (await http(user, "GET", `/outfits/calendar?from=${from}&to=${to}&timezone=${TZ}`)).body.entries;
+
+    test("un look pianificato non entra nella memoria e non cambia l'ultimo utilizzo", async () => {
+      look = (await http(USER_A, "POST", "/outfits", { title: "Cena", itemIds: [ids.camicia, ids.jeans] })).body.outfit.id;
+      const lastBefore = await lastWorn();
+      const plan = await http(USER_A, "POST", "/outfits/calendar", { outfitId: look, plannedOn: today, slot: "sera" });
+      assert.equal(plan.status, 201);
+      planId = plan.body.entry.id;
+      assert.equal(plan.body.entry.status, "pianificato");
+      assert.equal(plan.body.entry.plannedOn, today);
+      assert.equal(plan.body.entry.wornOn, null);
+      assert.equal(plan.body.entry.title, "Cena");
+      assert.deepEqual(names(plan.body.entry), ["camicia", "jeans"]);
+      // Stesso giorno e momento: il piano aperto viene sostituito, non duplicato.
+      const again = await http(USER_A, "POST", "/outfits/calendar", { outfitId: look, plannedOn: today, slot: "sera" });
+      assert.equal(again.body.entry.id, planId);
+      assert.deepEqual(await memory(), []);
+      assert.deepEqual(await lastWorn(), lastBefore);
+      assert.deepEqual((await calendarOf(yesterday, dayIn(TZ, -1))).map((e: { id: string }) => e.id), [planId]);
+    });
+
+    test("confermato compare una sola volta nella memoria; una seconda conferma → 409", async () => {
+      await http(USER_A, "POST", "/items/wear", { itemIds: [ids.camicia] });
+      const res = await http(USER_A, "POST", `/outfits/calendar/${planId}/wear`, { timezone: TZ });
+      assert.equal(res.status, 200);
+      assert.equal(res.body.entry.status, "indossato");
+      assert.equal(res.body.entry.wornOn, today);
+      assert.deepEqual(await memory(), [{ date: today, itemIds: [ids.camicia, ids.jeans].sort() }]);
+      assert.equal((await lastWorn()).jeans, today);
+
+      assert.equal((await http(USER_A, "POST", `/outfits/calendar/${planId}/wear`, { timezone: TZ })).status, 409);
+      const idem = await http(USER_A, "POST", "/outfits/wear", { outfitId: look, timezone: TZ });
+      assert.equal(idem.status, 200);
+      assert.equal(idem.body.outcome, "già indossato");
+      assert.equal(idem.body.entry.id, planId);
+      const saved = (await http(USER_A, "GET", `/outfits/${look}`)).body.outfit;
+      assert.equal(saved.timesWorn, 1);
+      assert.equal(saved.lastWornOn, today);
+    });
+
+    test("annullare la conferma torna a «pianificato», toglie le copie e lascia le conferme dirette", async () => {
+      const res = await http(USER_A, "DELETE", `/outfits/calendar/${planId}/wear?timezone=${TZ}`);
+      assert.equal(res.status, 200);
+      assert.equal(res.body.entry.status, "pianificato");
+      assert.equal(res.body.entry.wornOn, null);
+      assert.deepEqual(await memory(), [{ date: today, itemIds: [ids.camicia] }]);
+      assert.equal((await lastWorn()).jeans, null);
+      assert.equal((await http(USER_A, "DELETE", `/outfits/calendar/${planId}/wear`)).status, 409);
+      assert.equal((await http(USER_A, "GET", `/outfits/${look}`)).body.outfit.timesWorn, 0);
+    });
+
+    test("un piano passato non confermato resta visibile come «non indossato»", async () => {
+      const { rows } = await (await db()).query<{ id: string }>(
+        "INSERT INTO outfit_calendar (user_id, outfit_id, planned_on) VALUES ($1, $2, $3) RETURNING id",
+        [USER_A, look, yesterday],
+      );
+      const past = (await calendarOf(yesterday, today)).find((e: { id: string }) => e.id === rows[0]!.id);
+      assert.equal(past.status, "non indossato");
+      const res = await http(USER_A, "POST", `/outfits/calendar/${rows[0]!.id}/wear`, { date: yesterday, timezone: TZ });
+      assert.equal(res.body.entry.status, "indossato");
+      assert.equal(res.body.entry.wornOn, yesterday);
+    });
+
+    test("eliminare il look tiene le voci indossate con il titolo e toglie i piani aperti", async () => {
+      assert.equal((await http(USER_A, "DELETE", `/outfits/${look}`)).status, 204);
+      const entries = await calendarOf(yesterday, today);
+      assert.equal(entries.length, 1, "il piano aperto di oggi è sparito");
+      assert.equal(entries[0].outfitId, null);
+      assert.equal(entries[0].title, "Cena");
+      assert.equal(entries[0].status, "indossato");
+      assert.deepEqual(names(entries[0]), ["camicia", "jeans"]);
+      assert.ok((await memory()).some((d) => d.date === yesterday));
+      // Togliere la voce toglie anche le sue copie dalla memoria.
+      assert.equal((await http(USER_A, "DELETE", `/outfits/calendar/${entries[0].id}`)).status, 204);
+      assert.ok(!(await memory()).some((d) => d.date === yesterday));
+    });
+
+    test("look e voci di un altro utente → 404", async () => {
+      const bLook = (await http(USER_B, "POST", "/outfits", { title: "Di B", itemIds: [ids.altrui] })).body.outfit.id;
+      assert.equal((await http(USER_A, "POST", "/outfits/calendar", { outfitId: bLook, plannedOn: today })).status, 404);
+      assert.equal((await http(USER_A, "POST", "/outfits/wear", { outfitId: bLook })).status, 404);
+      const bPlan = (await http(USER_B, "POST", "/outfits/calendar", { outfitId: bLook, plannedOn: today })).body.entry.id;
+      assert.equal((await http(USER_A, "POST", `/outfits/calendar/${bPlan}/wear`, {})).status, 404);
+      assert.equal((await http(USER_A, "DELETE", `/outfits/calendar/${bPlan}/wear`)).status, 404);
+      assert.equal((await http(USER_A, "DELETE", `/outfits/calendar/${bPlan}`)).status, 404);
+      assert.deepEqual(await calendarOf(yesterday, today), []);
+      assert.equal((await http(USER_B, "DELETE", `/outfits/calendar/${bPlan}`)).status, 204);
+    });
+
+    test("un look senza più capi non si può segnare indossato (409) e non lascia voci", async () => {
+      const { rows } = await (await db()).query<{ id: string }>(
+        `INSERT INTO items (user_id, image_url, image_key, name, category)
+         VALUES ($1, 'http://localhost/uploads/x.jpg', 'x.jpg', 'cintura', 'accessory') RETURNING id`,
+        [USER_A],
+      );
+      const belt = (await http(USER_A, "POST", "/outfits", { title: "Solo cintura", itemIds: [rows[0]!.id] })).body.outfit.id;
+      await http(USER_A, "DELETE", `/items/${rows[0]!.id}`);
+      const res = await http(USER_A, "POST", "/outfits/wear", { outfitId: belt });
+      assert.equal(res.status, 409);
+      assert.equal(res.body.error, "Il look non ha più capi");
+      assert.deepEqual(await calendarOf(yesterday, today), []);
+      await http(USER_A, "DELETE", `/outfits/${belt}`);
+    });
+  });
 });

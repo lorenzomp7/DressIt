@@ -15,6 +15,9 @@ export interface SavedOutfit {
   items: Item[];
   /** Names of garments deleted from the wardrobe after the look was saved. */
   missingItems: string[];
+  /** Days on which the look was confirmed as worn, and the last one (YYYY-MM-DD). */
+  timesWorn: number;
+  lastWornOn: string | null;
 }
 
 interface OutfitRow {
@@ -23,6 +26,8 @@ interface OutfitRow {
   source: OutfitSource;
   favourite: boolean;
   created_at: Date;
+  times_worn: number;
+  last_worn_on: string | null;
 }
 
 type Queryable = Pool | PoolClient;
@@ -50,7 +55,12 @@ export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T |
 /** The user's looks (or one of them), favourites first, then the newest. */
 async function loadOutfits(q: Queryable, userId: string, outfitId?: string): Promise<SavedOutfit[]> {
   const { rows } = await q.query<OutfitRow>(
-    `SELECT o.id, o.title, o.source, o.favourite, o.created_at FROM outfits o
+    `SELECT o.id, o.title, o.source, o.favourite, o.created_at, w.times_worn, w.last_worn_on
+     FROM outfits o
+     CROSS JOIN LATERAL (
+       SELECT count(DISTINCT c.worn_on)::int AS times_worn, max(c.worn_on)::text AS last_worn_on
+       FROM outfit_calendar c WHERE c.outfit_id = o.id AND c.worn_on IS NOT NULL
+     ) w
      WHERE o.user_id = $1 AND ($2::uuid IS NULL OR o.id = $2)
      ORDER BY o.favourite DESC, o.created_at DESC`,
     [userId, outfitId ?? null],
@@ -77,6 +87,8 @@ async function loadOutfits(q: Queryable, userId: string, outfitId?: string): Pro
     source: r.source,
     favourite: r.favourite,
     createdAt: r.created_at.toISOString(),
+    timesWorn: r.times_worn,
+    lastWornOn: r.last_worn_on,
     ...byOutfit.get(r.id)!,
   }));
 }
@@ -152,7 +164,21 @@ export function updateOutfit(
   });
 }
 
-export async function deleteOutfit(userId: string, id: string): Promise<boolean> {
-  const { rowCount } = await pool.query("DELETE FROM outfits WHERE user_id = $1 AND id = $2", [userId, id]);
-  return (rowCount ?? 0) > 0;
+/**
+ * Delete a look. Its open plans go with it; the days it was worn stay in the calendar and in the
+ * history, keeping the look's title.
+ */
+export function deleteOutfit(userId: string, id: string): Promise<boolean> {
+  return withTransaction<boolean>(async (client) => {
+    const found = await client.query("SELECT id FROM outfits WHERE user_id = $1 AND id = $2 FOR UPDATE", [userId, id]);
+    if (found.rowCount === 0) return { rollback: false };
+    await client.query("DELETE FROM outfit_calendar WHERE outfit_id = $1 AND worn_on IS NULL", [id]);
+    await client.query(
+      `UPDATE outfit_calendar c SET title = COALESCE(c.title, o.title)
+       FROM outfits o WHERE o.id = c.outfit_id AND c.outfit_id = $1`,
+      [id],
+    );
+    await client.query("DELETE FROM outfits WHERE id = $1", [id]);
+    return true;
+  });
 }

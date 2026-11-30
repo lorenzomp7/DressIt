@@ -186,7 +186,7 @@ export async function markWorn(
       `INSERT INTO item_wear_history (item_id, worn_on)
        SELECT id, COALESCE($4::date, (now() AT TIME ZONE $3)::date) FROM items
        WHERE user_id = $1 AND id = ANY($2::uuid[])
-       ON CONFLICT (item_id, worn_on) DO NOTHING
+       ON CONFLICT (item_id, worn_on) WHERE entry_id IS NULL DO NOTHING
        RETURNING item_id`,
       [userId, owned, timezone, wornOn ?? null],
     );
@@ -201,7 +201,7 @@ export async function markWorn(
 }
 
 /**
- * Undo direct confirmations of one day: only the given garments (all must be the user's, otherwise
+ * Undo direct confirmations of one day (looks confirmed from the calendar are untouched): only the given garments (all must be the user's, otherwise
  * nothing is removed and the result is null) or, without ids, all the day's direct confirmations.
  */
 export async function unmarkWorn(userId: string, wornOn: string, ids?: string[]): Promise<number | null> {
@@ -215,7 +215,7 @@ export async function unmarkWorn(userId: string, wornOn: string, ids?: string[])
     }
     const { rowCount } = await client.query(
       `DELETE FROM item_wear_history h USING items i
-       WHERE i.id = h.item_id AND i.user_id = $1 AND h.worn_on = $2::date
+       WHERE i.id = h.item_id AND i.user_id = $1 AND h.worn_on = $2::date AND h.entry_id IS NULL
          AND ($3::uuid[] IS NULL OR h.item_id = ANY($3::uuid[]))`,
       [userId, wornOn, owned],
     );
