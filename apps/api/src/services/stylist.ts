@@ -2,8 +2,8 @@ import type { Category, Item } from "../domain.js";
 import { recordAiSkip, trackAi } from "../repositories/aiEvents.js";
 import { listItems } from "../repositories/items.js";
 import { listWearHistory } from "../repositories/wearHistory.js";
-import { suggestOutfits } from "./ai.js";
-import { coverage } from "./outfitRules.js";
+import { AiError, suggestOutfits, type OutfitRequest, type OutfitResponse } from "./ai.js";
+import { correctionPrompt, coverage, validateOutfit, type OutfitCheck, type ValidationContext } from "./outfitRules.js";
 import { getWeather, type WeatherSummary } from "./weather.js";
 
 export interface StylistRequest {
@@ -18,6 +18,10 @@ export interface SuggestedOutfit {
   explanation: string;
   missingPiece: string | null;
   items: Item[];
+  /** false se l'outfit non ha passato il controllo nel codice: niente «Indosso questo oggi». */
+  complete: boolean;
+  /** Problemi trovati dal controllo, in italiano. */
+  problems: string[];
 }
 
 export interface StylistResult {
@@ -30,7 +34,8 @@ export interface StylistResult {
 
 /**
  * The stylist for one user, shared by POST /outfits/suggest and the MCP tool suggest_outfit:
- * wardrobe, wear memory and weather → Gemini → outfits made only of the user's own garments.
+ * wardrobe, wear memory and weather → rules and coverage in code → Gemini → each outfit checked in code
+ * (one corrective retry if some fail) → outfits made only of the user's own garments.
  * AiError from the model propagates to the caller.
  */
 export async function suggestForUser(userId: string, req: StylistRequest): Promise<StylistResult> {
@@ -59,29 +64,70 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
   }
 
   const wearHistory = await listWearHistory(userId);
-  const result = await trackAi(userId, "outfit", () =>
-    suggestOutfits({
-      message: req.message,
-      history,
-      wardrobe: cov.eligible,
-      weather,
-      timezone: req.timezone,
-      wearHistory,
-      rules: cov.rules,
-    }),
-  );
+  const request: OutfitRequest = {
+    message: req.message,
+    history,
+    wardrobe: cov.eligible,
+    weather,
+    timezone: req.timezone,
+    wearHistory,
+    rules: cov.rules,
+  };
+  const ctx: ValidationContext = { wardrobe, eligible: cov.eligible, rules: cov.rules };
 
-  // Never trust IDs coming back from the model: keep only items the user owns.
-  const byId = new Map(wardrobe.map((i) => [i.id, i]));
-  const outfits = result.outfits
-    .map((o) => ({
+  // Never trust the model: every outfit is checked in code (existing IDs, structure, today's rules).
+  const ask = (r: OutfitRequest) => async () => checked(await suggestOutfits(r), ctx);
+  let chosen = await trackAi(userId, "outfit", ask(request), metrics);
+  const invalid = chosen.response.outfits
+    .map((o, i) => ({ title: o.title, problems: chosen.checks[i]!.problems }))
+    .filter((_, i) => !chosen.checks[i]!.ok);
+
+  if (invalid.length > 0) {
+    // Un solo secondo tentativo, con gli errori spiegati al modello; se fallisce resta il primo.
+    try {
+      const correction = { previous: chosen.response, text: correctionPrompt(invalid) };
+      const second = await trackAi(userId, "outfit", ask({ ...request, correction }), (c) => ({
+        retry: true,
+        ...metrics(c),
+      }));
+      if (second.valid >= chosen.valid) chosen = second;
+    } catch (err) {
+      if (!(err instanceof AiError)) throw err;
+    }
+  }
+
+  const outfits = chosen.response.outfits
+    .map((o, i) => ({
       title: o.title,
       explanation: o.explanation,
       missingPiece: o.missing_piece || null,
-      items: [...new Set(o.item_ids)].flatMap((id) => byId.get(id) ?? []),
+      items: chosen.checks[i]!.items,
+      complete: chosen.checks[i]!.ok,
+      problems: chosen.checks[i]!.problems.map((p) => p.message),
     }))
     .filter((o) => o.items.length > 0)
     .slice(0, 3);
 
-  return { reply: [result.reply, ...cov.warnings].join(" "), outfits, weather, missingCategories: [] };
+  return { reply: [chosen.response.reply, ...cov.warnings].join(" "), outfits, weather, missingCategories: [] };
+}
+
+interface Checked {
+  response: OutfitResponse;
+  checks: OutfitCheck[];
+  /** Outfit che hanno passato il controllo. */
+  valid: number;
+}
+
+function checked(response: OutfitResponse, ctx: ValidationContext): Checked {
+  const checks = response.outfits.map((o) => validateOutfit(o.item_ids, ctx));
+  return { response, checks, valid: checks.filter((c) => c.ok).length };
+}
+
+/** ID inventati e outfit scartati di una risposta, per ai_events e il pannello admin. */
+function metrics(c: Checked | undefined) {
+  if (!c) return {};
+  return {
+    inventedIds: c.checks.reduce((n, check) => n + check.inventedIds, 0),
+    rejectedOutfits: c.checks.length - c.valid,
+  };
 }

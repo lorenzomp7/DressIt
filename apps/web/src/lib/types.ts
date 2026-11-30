@@ -37,6 +37,8 @@ export interface Weather {
   maxC: number;
   precipitationProbability: number;
   windKmh: number;
+  /** Codice meteo WMO (≥ 61 = pioggia o peggio). */
+  weatherCode?: number;
 }
 
 export interface Outfit {
@@ -44,12 +46,18 @@ export interface Outfit {
   explanation: string;
   missingPiece: string | null;
   items: Item[];
+  /** false se l'outfit non ha passato il controllo dell'API: niente «Indosso questo oggi». */
+  complete?: boolean;
+  /** Problemi trovati dal controllo, in italiano. */
+  problems?: string[];
 }
 
 export interface OutfitSuggestion {
   reply: string;
   outfits: Outfit[];
   weather: Weather | null;
+  /** Categorie da aggiungere quando lo stylist non ha potuto proporre nulla. */
+  missingCategories?: Category[];
 }
 
 export const CATEGORY_LABELS: Record<Category, string> = {
@@ -87,6 +95,8 @@ export interface AdminStats {
     avgLatencyMs: number | null;
     p95LatencyMs: number | null;
   }[];
+  /** Regole dello stylist nel codice, ultimi 7 giorni. */
+  stylist: { skipped7d: number; inventedIds7d: number; rejectedOutfits7d: number; retries7d: number };
   recentErrors: { kind: string; statusCode: number | null; error: string | null; createdAt: string }[];
 }
 

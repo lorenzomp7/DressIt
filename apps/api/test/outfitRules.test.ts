@@ -2,7 +2,15 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Category, Item } from "../src/domain.js";
-import { coverage, fitsWeather, layeringRules, weatherWarnings } from "../src/services/outfitRules.js";
+import {
+  correctionPrompt,
+  coverage,
+  fitsWeather,
+  layeringRules,
+  validateOutfit,
+  weatherWarnings,
+  type LayeringRules,
+} from "../src/services/outfitRules.js";
 import type { WeatherSummary } from "../src/services/weather.js";
 
 let seq = 0;
@@ -220,5 +228,118 @@ describe("coverage", () => {
     const c = coverage([item("top", 1), item("top", 1), item("bottom", 3), item("bottom", 4)], weather(5));
     assert.equal(c.counts.top, 2);
     assert.equal(c.ok, true);
+  });
+});
+
+describe("validateOutfit", () => {
+  const top = item("top", 2, "Camicia");
+  const top2 = item("top", 2, "Maglione");
+  const bottom = item("bottom", 2, "Chino");
+  const bottom2 = item("bottom", 3, "Jeans");
+  const dress = item("dress", 2, "Abito");
+  const shoes = item("shoes", 2, "Sneakers");
+  const shoes2 = item("shoes", 2, "Mocassini");
+  const coat = item("outerwear", 5, "Cappotto");
+  const acc = [item("accessory", 1), item("accessory", 1), item("accessory", 1)];
+  const all = [top, top2, bottom, bottom2, dress, shoes, shoes2, coat, ...acc];
+
+  /** Contesto con tutto l'armadio e i capi adatti secondo il meteo indicato. */
+  function ctx(rules: LayeringRules = layeringRules(null), wardrobe = all) {
+    return { wardrobe, eligible: wardrobe.filter((i) => fitsWeather(i, rules)), rules };
+  }
+  const codes = (r: ReturnType<typeof validateOutfit>) => r.problems.map((p) => p.code);
+
+  test("outfit valido: top + bottom + scarpe", () => {
+    const r = validateOutfit([top.id, bottom.id, shoes.id], ctx());
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.problems, []);
+    assert.deepEqual(r.items, [top, bottom, shoes]);
+    assert.equal(r.inventedIds, 0);
+  });
+
+  test("abito con top e scarpe è valido, abito con bottom no", () => {
+    assert.equal(validateOutfit([dress.id, top.id, shoes.id], ctx()).ok, true);
+    assert.deepEqual(codes(validateOutfit([dress.id, bottom.id, shoes.id], ctx())), ["abito_con_bottom"]);
+  });
+
+  test("ID inventato: contato, segnalato e tolto dai capi", () => {
+    const r = validateOutfit([top.id, bottom.id, shoes.id, "falso"], ctx());
+    assert.equal(r.ok, false);
+    assert.equal(r.inventedIds, 1);
+    assert.deepEqual(codes(r), ["id_inventato"]);
+    assert.deepEqual(r.problems[0]!.itemIds, ["falso"]);
+    assert.equal(r.items.length, 3);
+  });
+
+  test("due paia di scarpe: doppione", () => {
+    const r = validateOutfit([top.id, bottom.id, shoes.id, shoes2.id], ctx());
+    assert.deepEqual(codes(r), ["doppione"]);
+    assert.deepEqual(r.problems[0]!.itemIds, [shoes.id, shoes2.id]);
+    assert.match(r.problems[0]!.message, /scarpe/);
+  });
+
+  test("solo top: manca la base", () => {
+    assert.deepEqual(codes(validateOutfit([top.id, shoes.id], ctx())), ["manca_base"]);
+  });
+
+  test("scarpe mancanti: errore solo se l'armadio ne ha di adatte", () => {
+    assert.deepEqual(codes(validateOutfit([top.id, bottom.id], ctx())), ["mancano_scarpe"]);
+    const noShoes = [top, bottom];
+    assert.equal(validateOutfit([top.id, bottom.id], ctx(layeringRules(null), noShoes)).ok, true);
+  });
+
+  test("cappotto a 30 °C: capospalla escluso", () => {
+    const hot = [top, bottom, shoes, coat];
+    const r = validateOutfit([top.id, bottom.id, shoes.id, coat.id], ctx(layeringRules(weather(30)), hot));
+    assert.deepEqual(codes(r), ["capospalla_escluso"]);
+    assert.match(r.problems[0]!.message, /30 °C/);
+  });
+
+  test("a 30 °C un bottom pesante non è adatto", () => {
+    const heavy = item("bottom", 5, "Pantaloni di lana");
+    const wardrobe = [top, heavy, shoes];
+    const r = validateOutfit([top.id, heavy.id, shoes.id], ctx(layeringRules(weather(30)), wardrobe));
+    assert.deepEqual(codes(r), ["capo_non_adatto"]);
+  });
+
+  test("a 6 °C manca il capospalla se l'armadio ne ha uno adatto", () => {
+    const cold = [top, bottom2, shoes, coat];
+    const rules = layeringRules(weather(6));
+    assert.deepEqual(codes(validateOutfit([top.id, bottom2.id, shoes.id], ctx(rules, cold))), ["manca_capospalla"]);
+    assert.equal(validateOutfit([top.id, bottom2.id, shoes.id, coat.id], ctx(rules, cold)).ok, true);
+    const noCoat = [top, bottom2, shoes];
+    assert.equal(validateOutfit([top.id, bottom2.id, shoes.id], ctx(rules, noCoat)).ok, true, "senza capospalla adatto: solo l'avviso");
+  });
+
+  test("due top: ammessi a 12 °C (strati), doppione a 22 °C", () => {
+    const ids = [top.id, top2.id, bottom2.id, shoes.id];
+    assert.equal(validateOutfit(ids, ctx(layeringRules(weather(12)))).ok, true);
+    assert.deepEqual(codes(validateOutfit(ids, ctx(layeringRules(weather(22))))), ["doppione"]);
+  });
+
+  test("tre accessori sono ammessi", () => {
+    const r = validateOutfit([top.id, bottom.id, shoes.id, ...acc.map((a) => a.id)], ctx());
+    assert.equal(r.ok, true);
+    assert.equal(r.items.length, 6);
+  });
+
+  test("un ID ripetuto conta una volta", () => {
+    const r = validateOutfit([top.id, bottom.id, shoes.id, shoes.id, "x", "x"], ctx());
+    assert.deepEqual(r.items, [top, bottom, shoes]);
+    assert.equal(r.inventedIds, 1);
+    assert.deepEqual(codes(r), ["id_inventato"]);
+  });
+
+  test("coppie vietate (punto 33): il controllo è già pronto", () => {
+    const r = validateOutfit([top.id, bottom.id, shoes.id], { ...ctx(), forbiddenPairs: [[top.id, bottom.id]] });
+    assert.deepEqual(codes(r), ["coppia_vietata"]);
+  });
+
+  test("correctionPrompt elenca gli outfit da correggere con i loro errori", () => {
+    const r = validateOutfit([top.id, "falso"], ctx());
+    const text = correctionPrompt([{ title: "Serata", problems: r.problems }]);
+    assert.match(text, /«Serata»: .*"falso" non esiste/);
+    assert.match(text, /Manca la base/);
+    assert.match(text, /al massimo un capo per categoria/);
   });
 });

@@ -64,6 +64,7 @@ Object.assign(process.env, {
   GEMINI_BASE_URL: `http://127.0.0.1:${(gemini.address() as AddressInfo).port}`,
   UPLOAD_DIR: mkdtempSync(join(tmpdir(), "dressit-uploads-")),
   CORS_ORIGIN: "http://localhost:3000",
+  ADMIN_EMAILS: "admin@example.test",
 });
 delete process.env.CLOUDINARY_URL;
 
@@ -126,12 +127,15 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     return res.json();
   }
 
-  /** Righe di ai_events dell'utente, aspettando fino a 1 s quelle scritte in background. */
+  /**
+   * Righe di ai_events dell'utente, aspettando fino a 1 s quelle scritte in background.
+   * Le scritture partono senza attesa e possono arrivare in ordine inverso: prima il primo tentativo.
+   */
   async function events(userId: string, expected: number) {
     const { pool } = await import("../src/db/pool.js");
     for (let i = 0; ; i++) {
       const { rows } = await pool.query(
-        "SELECT kind, ok, invented_ids, rejected_outfits, retry, detail FROM ai_events WHERE user_id = $1 ORDER BY id",
+        "SELECT kind, ok, invented_ids, rejected_outfits, retry, detail FROM ai_events WHERE user_id = $1 ORDER BY retry, id",
         [userId],
       );
       if (rows.length >= expected || i >= 20) return rows;
@@ -182,5 +186,94 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     assert.equal(rows.length, 1);
     assert.equal(rows[0].kind, "outfit_skipped");
     assert.equal(rows[0].detail, "bottom");
+  });
+
+  test("ID inventato e poi valido: secondo tentativo con l'errore spiegato, outfit completo", async () => {
+    const { userId, ids, token } = await wardrobe(BASE);
+    const first = { reply: "Prima.", outfits: [{ title: "Sbagliato", item_ids: [ids.maglietta!, ids.shorts!, ids.sneakers!, "inventato-1"] }] };
+    queue.push(first, { reply: "Corretto.", outfits: [{ title: "Giusto", item_ids: [ids.maglietta!, ids.shorts!, ids.sneakers!] }] });
+    const res = await suggest(token);
+    assert.equal(bodies.length, 2);
+    const turns = bodies[1]!.contents;
+    const model = turns.at(-2)!;
+    assert.equal(model.role, "model");
+    assert.equal(JSON.parse(model.parts[0]!.text!).outfits[0].item_ids.at(-1), "inventato-1", "la risposta precedente come turno del modello");
+    assert.equal(turns.at(-1)!.role, "user");
+    assert.match(turns.at(-1)!.parts[0]!.text!, /«Sbagliato».*"inventato-1" non esiste/);
+    assert.equal(res.reply, "Corretto.");
+    assert.equal(res.outfits[0].title, "Giusto");
+    assert.equal(res.outfits[0].complete, true);
+    assert.deepEqual(res.outfits[0].problems, []);
+    const rows = await events(userId, 2);
+    assert.deepEqual(
+      rows.map((r) => [r.kind, r.invented_ids, r.rejected_outfits, r.retry]),
+      [
+        ["outfit", 1, 1, false],
+        ["outfit", 0, 0, true],
+      ],
+    );
+  });
+
+  test("non valido due volte: esattamente 2 richieste e outfit marcato incompleto", async () => {
+    const { userId, ids, token } = await wardrobe(BASE);
+    const twoTops = { reply: "Due top.", outfits: [{ title: "Doppio", item_ids: [ids.maglietta!, ids.camicia!, ids.sneakers!] }] };
+    queue.push(twoTops, twoTops, twoTops);
+    const res = await suggest(token);
+    assert.equal(bodies.length, 2, "un solo secondo tentativo");
+    assert.equal(res.outfits[0].complete, false);
+    assert.equal(res.outfits[0].items.length, 3);
+    assert.ok(res.outfits[0].problems.some((p: string) => /bottom/.test(p)), "manca la base");
+    assert.ok(res.outfits[0].problems.some((p: string) => /stessa categoria \(top\)/.test(p)), "due top senza strati");
+    const rows = await events(userId, 2);
+    assert.deepEqual(rows.map((r) => [r.rejected_outfits, r.retry]), [[1, false], [1, true]]);
+  });
+
+  test("se il secondo tentativo fallisce (500) resta il primo, marcato incompleto", async () => {
+    const { userId, ids, token } = await wardrobe(BASE);
+    queue.push({ reply: "Senza scarpe.", outfits: [{ title: "Scalzo", item_ids: [ids.camicia!, ids.chino!] }] }, { status: 500 });
+    const res = await suggest(token);
+    assert.equal(bodies.length, 2);
+    assert.equal(res.reply, "Senza scarpe.");
+    assert.equal(res.outfits[0].complete, false);
+    assert.match(res.outfits[0].problems.join(" "), /scarpe/);
+    const rows = await events(userId, 2);
+    assert.deepEqual(
+      rows.map((r) => [r.ok, r.retry]),
+      [
+        [true, false],
+        [false, true],
+      ],
+    );
+  });
+
+  test("il pannello admin conta chiamate saltate, ID inventati, outfit scartati e secondi tentativi", async () => {
+    const { pool } = await import("../src/db/pool.js");
+    const expected = (
+      await pool.query(
+        `SELECT count(*) FILTER (WHERE kind = 'outfit_skipped')::int AS skipped,
+                coalesce(sum(invented_ids), 0)::int AS invented,
+                coalesce(sum(rejected_outfits), 0)::int AS rejected,
+                count(*) FILTER (WHERE retry)::int AS retries
+         FROM ai_events`,
+      )
+    ).rows[0];
+    assert.ok(expected.skipped >= 1 && expected.invented >= 1 && expected.retries >= 3);
+    const token = app.jwt.sign({ sub: "00000000-0000-4000-8000-0000000000ad", email: "admin@example.test" });
+    const stats = await app.inject({ method: "GET", url: "/admin/stats", headers: { authorization: `Bearer ${token}` } });
+    assert.equal(stats.statusCode, 200);
+    assert.deepEqual(stats.json().stylist, {
+      skipped7d: expected.skipped,
+      inventedIds7d: expected.invented,
+      rejectedOutfits7d: expected.rejected,
+      retries7d: expected.retries,
+    });
+    assert.deepEqual(stats.json().ai.map((a: { kind: string }) => a.kind), ["tag", "outfit"]);
+
+    const users = await app.inject({ method: "GET", url: "/admin/users", headers: { authorization: `Bearer ${token}` } });
+    const skippedUser = (
+      await pool.query("SELECT user_id FROM ai_events WHERE kind = 'outfit_skipped' LIMIT 1")
+    ).rows[0].user_id;
+    const row = users.json().users.find((u: { id: string }) => u.id === skippedUser);
+    assert.equal(row.aiCalls, 0, "una chiamata saltata non è una chiamata AI");
   });
 });

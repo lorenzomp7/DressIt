@@ -1,18 +1,21 @@
 "use client";
 
-import { CloudSun, MapPin, Send, Sparkles } from "lucide-react";
+import { Camera, CloudSun, MapPin, Send, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Spinner } from "@/components/AuthProvider";
 import { OutfitCard } from "@/components/OutfitCard";
 import { api, ApiError } from "@/lib/api";
 import { getLocation, type Coords } from "@/lib/location";
-import type { Outfit, Weather } from "@/lib/types";
+import type { Category, Outfit, Weather } from "@/lib/types";
 
 interface Message {
   role: "user" | "assistant";
   content: string;
   outfits?: Outfit[];
+  /** Categorie da aggiungere quando lo stylist non ha potuto proporre nulla. */
+  missingCategories?: Category[];
   error?: boolean;
 }
 
@@ -27,7 +30,10 @@ const SUGGESTIONS = [
 function toHistoryContent(m: Message): string {
   if (!m.outfits?.length) return m.content;
   const outfits = m.outfits
-    .map((o) => `- ${o.title}: ${o.items.map((i) => `${i.name} [${i.id}]`).join(", ")}`)
+    .map(
+      (o) =>
+        `- ${o.title}${o.complete === false ? " (incompleto)" : ""}: ${o.items.map((i) => `${i.name} [${i.id}]`).join(", ")}`,
+    )
     .join("\n");
   return `${m.content}\n\nOutfit proposti:\n${outfits}`;
 }
@@ -69,7 +75,10 @@ function Assistant() {
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
       if (res.weather) setWeather(res.weather);
-      setMessages((prev) => [...prev, { role: "assistant", content: res.reply, outfits: res.outfits }]);
+      setMessages((prev) => [
+        ...prev,
+        { role: "assistant", content: res.reply, outfits: res.outfits, missingCategories: res.missingCategories },
+      ]);
     } catch (err) {
       setMessages((prev) => [
         ...prev,
@@ -157,6 +166,14 @@ function Assistant() {
               >
                 {m.content}
               </p>
+              {m.missingCategories && m.missingCategories.length > 0 && (
+                <Link
+                  href="/add"
+                  className="flex w-fit items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent"
+                >
+                  <Camera className="size-4" aria-hidden /> Aggiungi un capo
+                </Link>
+              )}
               {m.outfits?.map((o, j) => <OutfitCard key={j} outfit={o} />)}
             </div>
           ),

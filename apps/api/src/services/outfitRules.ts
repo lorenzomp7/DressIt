@@ -203,3 +203,143 @@ export function coverage(wardrobe: Item[], weather: WeatherSummary | null, rules
 
   return { ok, rules, eligible, counts, missing, message, warnings };
 }
+
+// ---------------------------------------------------------------------------
+// Controllo di ogni outfit restituito dall'AI
+// ---------------------------------------------------------------------------
+
+export type ProblemCode =
+  | "id_inventato"
+  | "capo_non_adatto"
+  | "capospalla_escluso"
+  | "manca_base"
+  | "abito_con_bottom"
+  | "doppione"
+  | "mancano_scarpe"
+  | "manca_capospalla"
+  | "coppia_vietata";
+
+export interface OutfitProblem {
+  code: ProblemCode;
+  message: string;
+  itemIds?: string[];
+  severity: "errore" | "avviso";
+}
+
+export interface ValidationContext {
+  /** Tutto il guardaroba dell'utente. */
+  wardrobe: Item[];
+  /** I capi adatti a oggi (quelli passati a Gemini). */
+  eligible: Item[];
+  rules: LayeringRules;
+  /** Coppie di ID da non abbinare (riservato al punto 33). */
+  forbiddenPairs?: [string, string][];
+}
+
+export interface OutfitCheck {
+  /** Nessun problema di gravità «errore». */
+  ok: boolean;
+  /** Solo capi dell'utente, senza doppioni, nell'ordine proposto. */
+  items: Item[];
+  problems: OutfitProblem[];
+  /** Quanti ID non appartengono al guardaroba dell'utente. */
+  inventedIds: number;
+}
+
+const CATEGORY_NAMES: Record<Category, string> = {
+  top: "top",
+  bottom: "bottom",
+  dress: "abiti",
+  outerwear: "capispalla",
+  shoes: "scarpe",
+  accessory: "accessori",
+  bag: "borse",
+};
+
+/** Quanti capi della stessa categoria può avere un outfit. */
+function categoryLimit(category: Category, rules: LayeringRules): number {
+  if (category === "accessory") return Infinity;
+  if (category === "top") return rules.strati ? 2 : 1;
+  return 1;
+}
+
+/**
+ * Struttura dell'outfit (riferimento: Shimmer Strip): abito oppure top + bottom, al massimo un capo per
+ * categoria (accessori liberi, 2 top se servono strati), scarpe se l'armadio ne ha di adatte, capospalla
+ * quando è obbligatorio e ce n'è uno adatto; ogni capo deve esistere ed essere adatto al meteo di oggi.
+ */
+export function validateOutfit(itemIds: string[], ctx: ValidationContext): OutfitCheck {
+  const byId = new Map(ctx.wardrobe.map((i) => [i.id, i]));
+  const eligibleIds = new Set(ctx.eligible.map((i) => i.id));
+  const problems: OutfitProblem[] = [];
+  const error = (code: ProblemCode, message: string, itemIds?: string[]) =>
+    problems.push({ code, message, severity: "errore", ...(itemIds ? { itemIds } : {}) });
+
+  const items: Item[] = [];
+  let inventedIds = 0;
+  for (const id of new Set(itemIds)) {
+    const item = byId.get(id);
+    if (!item) {
+      inventedIds++;
+      error("id_inventato", `L'ID "${id}" non esiste nel guardaroba dell'utente.`, [id]);
+      continue;
+    }
+    items.push(item);
+    if (eligibleIds.has(id)) continue;
+    if (item.category === "outerwear" && ctx.rules.outerwear === "escluso") {
+      error("capospalla_escluso", `"${item.name}" è un capospalla: oggi con ${formatTemp(ctx.rules)} va escluso.`, [id]);
+    } else {
+      error("capo_non_adatto", `"${item.name}" (calore ${item.warmth}) non è adatto al meteo di oggi.`, [id]);
+    }
+  }
+
+  const of = (category: Category) => items.filter((i) => i.category === category);
+  const has = (list: Item[], category: Category) => list.some((i) => i.category === category);
+
+  if (!has(items, "dress") && !(has(items, "top") && has(items, "bottom"))) {
+    error("manca_base", "Manca la base dell'outfit: serve un abito oppure un top e un bottom.");
+  }
+  if (has(items, "dress") && has(items, "bottom")) {
+    error("abito_con_bottom", "Un abito non va con un bottom: usa l'abito da solo (al più con un top).", of("bottom").map((i) => i.id));
+  }
+  for (const category of Object.keys(CATEGORY_NAMES) as Category[]) {
+    const list = of(category);
+    const limit = categoryLimit(category, ctx.rules);
+    if (list.length > limit) {
+      error(
+        "doppione",
+        `Troppi capi della stessa categoria (${CATEGORY_NAMES[category]}): ${list.map((i) => `"${i.name}"`).join(", ")}; ` +
+          `al massimo ${limit}.`,
+        list.map((i) => i.id),
+      );
+    }
+  }
+  if (!has(items, "shoes") && has(ctx.eligible, "shoes")) {
+    error("mancano_scarpe", "Mancano le scarpe: nel guardaroba ce ne sono di adatte.");
+  }
+  if (ctx.rules.outerwear === "obbligatorio" && !has(items, "outerwear") && has(ctx.eligible, "outerwear")) {
+    error("manca_capospalla", "Oggi serve un capospalla e nel guardaroba ce n'è uno adatto.");
+  }
+  const ids = new Set(items.map((i) => i.id));
+  for (const [a, b] of ctx.forbiddenPairs ?? []) {
+    if (ids.has(a) && ids.has(b)) {
+      error("coppia_vietata", `"${byId.get(a)?.name}" e "${byId.get(b)?.name}" non vanno abbinati.`, [a, b]);
+    }
+  }
+
+  return { ok: !problems.some((p) => p.severity === "errore"), items, problems, inventedIds };
+}
+
+/** Testo per il secondo tentativo: gli errori di ogni outfit da correggere, spiegati al modello. */
+export function correctionPrompt(invalid: { title: string; problems: OutfitProblem[] }[]): string {
+  const lines = invalid.map(
+    (o) => `- «${o.title}»: ${o.problems.filter((p) => p.severity === "errore").map((p) => p.message).join(" ")}`,
+  );
+  return (
+    "Alcuni outfit della tua risposta precedente non rispettano le regole:\n" +
+    `${lines.join("\n")}\n\n` +
+    "Restituisci di nuovo la risposta completa correggendo questi outfit: usa solo ID presenti nel guardaroba, " +
+    "un abito oppure top + bottom, al massimo un capo per categoria (tranne gli accessori; 2 top solo se servono " +
+    "strati), le scarpe se ce ne sono e le regole di oggi nel contesto."
+  );
+}

@@ -10,11 +10,13 @@ export interface AdminStats {
     avgLatencyMs: number | null;
     p95LatencyMs: number | null;
   }[];
+  /** Regole dello stylist nel codice (modifiche 1 e 34), ultimi 7 giorni. */
+  stylist: { skipped7d: number; inventedIds7d: number; rejectedOutfits7d: number; retries7d: number };
   recentErrors: { kind: string; statusCode: number | null; error: string | null; createdAt: string }[];
 }
 
 export async function getStats(): Promise<AdminStats> {
-  const [users, items, categories, ai, errors] = await Promise.all([
+  const [users, items, categories, ai, errors, stylist] = await Promise.all([
     pool.query<{ total: string; last7d: string }>(
       `SELECT count(*) AS total, count(*) FILTER (WHERE created_at > now() - interval '7 days') AS last7d
        FROM users`,
@@ -40,6 +42,14 @@ export async function getStats(): Promise<AdminStats> {
       `SELECT kind, status_code, error, created_at FROM ai_events
        WHERE NOT ok ORDER BY created_at DESC LIMIT 10`,
     ),
+    pool.query<{ skipped: string; invented: string; rejected: string; retries: string }>(
+      `SELECT count(*) FILTER (WHERE kind = 'outfit_skipped') AS skipped,
+              coalesce(sum(invented_ids) FILTER (WHERE kind = 'outfit'), 0) AS invented,
+              coalesce(sum(rejected_outfits) FILTER (WHERE kind = 'outfit'), 0) AS rejected,
+              count(*) FILTER (WHERE kind = 'outfit' AND retry) AS retries
+       FROM ai_events
+       WHERE created_at > now() - interval '7 days'`,
+    ),
   ]);
 
   const byKind = new Map(ai.rows.map((r) => [r.kind, r]));
@@ -60,6 +70,12 @@ export async function getStats(): Promise<AdminStats> {
         p95LatencyMs: r?.p95 != null ? Number(r.p95) : null,
       };
     }),
+    stylist: {
+      skipped7d: Number(stylist.rows[0]!.skipped),
+      inventedIds7d: Number(stylist.rows[0]!.invented),
+      rejectedOutfits7d: Number(stylist.rows[0]!.rejected),
+      retries7d: Number(stylist.rows[0]!.retries),
+    },
     recentErrors: errors.rows.map((r) => ({
       kind: r.kind,
       statusCode: r.status_code,
