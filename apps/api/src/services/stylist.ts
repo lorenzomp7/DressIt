@@ -46,7 +46,8 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
   while (history[0]?.role === "assistant") history = history.slice(1);
 
   const wearHistory = await listWearHistory(userId);
-  const weather = req.location ? await getWeather(req.location.lat, req.location.lon, { at: req.at, text: req.message }) : null;
+  const previousText = req.history.findLast((m) => m.role === "user")?.content;
+  const weather = req.location ? await getWeather(req.location.lat, req.location.lon, { at: req.at, text: req.message, previousText }) : null;
 
   const result = await trackAi(userId, "outfit", () =>
     suggestOutfits({ message: req.message, history, wardrobe, weather, timezone: req.timezone, wearHistory }),

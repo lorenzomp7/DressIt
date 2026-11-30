@@ -105,14 +105,27 @@ test("meteo e suggerimenti validano coordinate e messaggio", async () => {
   assert.equal(suggest.statusCode, 400);
 });
 
-test("l'ora dell'occasione (at) deve essere ISO con fuso e non già passata", async () => {
-  for (const at of ["2020-01-01T00:00:00Z", "domani", "2026-12-01T20:00"]) {
-    const res = await app.inject({
-      method: "POST",
-      url: "/outfits/suggest",
-      headers: auth(),
-      payload: { message: "cena elegante", at },
-    });
+test("l'ora dell'occasione (at) deve essere ISO con fuso, non passata e entro 7 giorni", async () => {
+  const suggest = (at: string) =>
+    app.inject({ method: "POST", url: "/outfits/suggest", headers: auth(), payload: { message: "cena elegante", at } });
+  for (const at of ["domani", "2026-12-01T20:00", "2026-12-01T20:00+0100"]) {
+    const res = await suggest(at);
     assert.equal(res.statusCode, 400, at);
+    assert.match(res.json().error, /ISO 8601 con fuso/, at);
   }
+  const past = await suggest("2020-01-01T00:00:00Z");
+  assert.equal(past.statusCode, 400);
+  assert.equal(past.json().error, "L'ora dell'occasione è già passata");
+  const far = await suggest(new Date(Date.now() + 8 * 86_400_000).toISOString());
+  assert.equal(far.statusCode, 400);
+  assert.match(far.json().error, /troppo lontana/);
+  const other = await app.inject({ method: "POST", url: "/outfits/suggest", headers: auth(), payload: { message: "" } });
+  assert.equal(other.json().error, "Richiesta non valida", "gli altri errori restano generici");
+
+  const { EventTimeSchema } = await import("../src/services/weather.js");
+  const inOneDay = new Date(Date.now() + 86_400_000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const noSeconds = `${inOneDay.getUTCFullYear()}-${pad(inOneDay.getUTCMonth() + 1)}-${pad(inOneDay.getUTCDate())}T${pad(inOneDay.getUTCHours())}:00+00:00`;
+  assert.equal(EventTimeSchema.safeParse(noSeconds).success, true, "senza secondi ma con fuso");
+  assert.equal(EventTimeSchema.safeParse(inOneDay.toISOString()).success, true, "con millisecondi e Z");
 });

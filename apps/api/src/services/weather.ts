@@ -15,7 +15,7 @@ export interface WeatherSummary {
   timezone?: string;
   /** Three-hour window of the occasion, from the hourly forecast. */
   event?: WeatherWindow;
-  /** Feels-like range from the start of the window until the likely return home. */
+  /** From the start of the window until the likely return home. */
   swing?: WeatherSwing;
   /** Why the hourly forecast was not used. */
   note?: string;
@@ -46,16 +46,29 @@ export interface WeatherSwing {
   minApparentC: number;
   maxApparentC: number;
   rangeC: number;
-}
-
-/** What the outfit rules (layering) need to know about the weather. */
-export interface WeatherForRules {
-  scope: "evento" | "attuale";
-  apparentMinC: number;
-  apparentMaxC: number;
+  /** Highest over the whole outing. */
   precipitationProbability: number;
   weatherCode: number;
+}
+
+/**
+ * The weather the outfit rules (layeringRules) dress for. Suggested use:
+ * - warmth band of the garments from eventApparentMinC/eventApparentMaxC (the occasion itself);
+ * - outerwear required if swingMinC < 10, or rain (weatherCode >= 61 or precipitationProbability >= 50);
+ *   outerwear excluded only if swingMinC >= 25;
+ * - a removable layer (cardigan, light jacket) if rangeC >= 8 and swingMinC < 15.
+ * `source` is "attuale" when no hourly forecast covers the occasion: the values are then today's.
+ */
+export interface WeatherForRules {
+  source: "selettore" | "testo" | "adesso" | "attuale";
+  eventApparentMinC: number;
+  eventApparentMaxC: number;
+  swingMinC: number;
+  swingMaxC: number;
+  /** swingMaxC − swingMinC. */
   rangeC: number;
+  precipitationProbability: number;
+  weatherCode: number;
 }
 
 const WMO_CODES: Record<number, string> = {
@@ -87,46 +100,64 @@ const MONTHS = [
   "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre",
 ];
 
+const HOUR_MS = 3_600_000;
 /** Length of the occasion window and how far ahead the return home is assumed. */
 const WINDOW_HOURS = 3;
 const SWING_HOURS = 12;
+/** How far ahead `at` is accepted (the forecast itself covers 3 days: beyond, the current weather is used). */
+const MAX_DAYS_AHEAD = 7;
 
-interface OpenMeteoResponse {
-  timezone?: string;
-  utc_offset_seconds?: number;
-  current: {
-    time?: string;
-    temperature_2m: number;
-    apparent_temperature: number;
-    weather_code: number;
-    wind_speed_10m: number;
+/**
+ * Open-Meteo answer with timeformat=unixtime (times in seconds, UTC). Typed loosely on purpose:
+ * every field is checked before use, and a malformed field is ignored instead of dropping the weather.
+ */
+export interface OpenMeteoResponse {
+  timezone?: unknown;
+  utc_offset_seconds?: unknown;
+  current?: {
+    time?: unknown;
+    temperature_2m?: unknown;
+    apparent_temperature?: unknown;
+    weather_code?: unknown;
+    wind_speed_10m?: unknown;
   };
-  daily: {
-    temperature_2m_max: number[];
-    temperature_2m_min: number[];
-    precipitation_probability_max: (number | null)[];
+  daily?: {
+    temperature_2m_max?: unknown;
+    temperature_2m_min?: unknown;
+    precipitation_probability_max?: unknown;
   };
   hourly?: {
-    time: string[];
-    temperature_2m: (number | null)[];
-    apparent_temperature: (number | null)[];
-    precipitation_probability: (number | null)[];
-    weather_code: (number | null)[];
-    wind_speed_10m: (number | null)[];
+    time?: unknown;
+    temperature_2m?: unknown;
+    apparent_temperature?: unknown;
+    precipitation_probability?: unknown;
+    weather_code?: unknown;
+    wind_speed_10m?: unknown;
   };
 }
 
 export interface WeatherOptions {
-  /** Moment of the occasion (ISO 8601 with offset), chosen by the user: wins over `text`. */
+  /** Moment of the occasion (ISO 8601 with offset), chosen by the user: wins over the text. */
   at?: string;
   /** User message, scanned for «stasera», «domani mattina»… */
   text?: string;
+  /** Previous user message, used when `text` gives no hint at all. */
+  previousText?: string;
 }
 
-/** The ISO-8601 date-time of the occasion: with a timezone, not in the past (one hour of tolerance). */
-export const EventTimeSchema = z.iso
-  .datetime({ offset: true })
-  .refine((v) => Date.parse(v) >= Date.now() - 3_600_000, "L'ora dell'occasione è già passata");
+const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
+
+/** Date-time of the occasion: ISO 8601 with a timezone, from one hour ago up to 7 days ahead. */
+export const EventTimeSchema = z.string().superRefine((value, ctx) => {
+  const ms = Date.parse(value);
+  if (!ISO_WITH_ZONE.test(value) || Number.isNaN(ms)) {
+    ctx.addIssue({ code: "custom", message: "Ora dell'occasione non valida: serve data e ora ISO 8601 con fuso orario" });
+  } else if (ms < Date.now() - HOUR_MS) {
+    ctx.addIssue({ code: "custom", message: "L'ora dell'occasione è già passata" });
+  } else if (ms > Date.now() + MAX_DAYS_AHEAD * 24 * HOUR_MS) {
+    ctx.addIssue({ code: "custom", message: `L'ora dell'occasione è troppo lontana: al massimo ${MAX_DAYS_AHEAD} giorni da adesso` });
+  }
+});
 
 export async function fetchForecast(lat: number, lon: number): Promise<OpenMeteoResponse | null> {
   const url = new URL("https://api.open-meteo.com/v1/forecast");
@@ -137,7 +168,8 @@ export async function fetchForecast(lat: number, lon: number): Promise<OpenMeteo
     daily: "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
     hourly: "temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m",
     timezone: "auto",
-    timeformat: "iso8601",
+    // Instants, not local clock strings: hours repeated or skipped by daylight saving stay distinct.
+    timeformat: "unixtime",
     forecast_days: "3",
   }).toString();
   const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
@@ -155,7 +187,10 @@ export async function getWeather(lat: number, lon: number, opts: WeatherOptions 
   }
 }
 
-/** Naive local hour arithmetic on "YYYY-MM-DDTHH:MM" strings (UTC used as a plain calendar). */
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const firstNum = (v: unknown): number | null => (Array.isArray(v) ? num(v[0]) : null);
+
+/** Naive local calendar arithmetic on "YYYY-MM-DDTHH[:MM]" strings (UTC used as a plain calendar). */
 function parseLocal(key: string): number {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2})(?::(\d{2}))?/.exec(key);
   if (!m) return NaN;
@@ -166,11 +201,43 @@ function formatLocalHour(ms: number): string {
   return `${new Date(ms).toISOString().slice(0, 13)}:00`;
 }
 
-function addHours(key: string, hours: number): string {
-  return formatLocalHour(parseLocal(key) + hours * 3_600_000);
+const hourOf = (key: string) => `${key.slice(11, 13)}:00`;
+
+interface Zone {
+  timeZone?: string;
+  offsetSec: number;
 }
 
-const hourOf = (key: string) => `${key.slice(11, 13)}:00`;
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** Local "YYYY-MM-DDTHH:MM" of an instant: Intl with the place's timezone, else the fixed UTC offset. */
+function localKey(ms: number, zone: Zone): string {
+  if (zone.timeZone) {
+    try {
+      let f = formatters.get(zone.timeZone);
+      if (!f) {
+        f = new Intl.DateTimeFormat("en-CA", {
+          timeZone: zone.timeZone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hourCycle: "h23",
+        });
+        formatters.set(zone.timeZone, f);
+      }
+      const parts = f.formatToParts(new Date(ms));
+      const get = (type: string) => (parts.find((p) => p.type === type)?.value ?? "").padStart(2, "0");
+      return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
+    } catch {
+      // Timezone unknown to this runtime: use the offset Open-Meteo gave.
+    }
+  }
+  return new Date(ms + zone.offsetSec * 1000).toISOString().slice(0, 16);
+}
+
+const localHour = (ms: number, zone: Zone) => `${localKey(ms, zone).slice(0, 13)}:00`;
 
 /** "oggi", "domani", "dopodomani" or "5 dicembre", counted from the local now. */
 function dayLabel(key: string, nowLocal: string): string {
@@ -188,159 +255,245 @@ function dayLabel(key: string, nowLocal: string): string {
 export function toLocalHourKey(iso: string, timeZone: string, fallbackOffsetSec = 0): string | null {
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return null;
-  try {
-    const parts = new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      hourCycle: "h23",
-    }).formatToParts(new Date(ms));
-    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-    return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:00`;
-  } catch {
-    return formatLocalHour(ms + fallbackOffsetSec * 1000);
-  }
+  return localHour(ms, { timeZone, offsetSec: fallbackOffsetSec });
 }
 
+/** Words that may follow «alle N» when N is a time: otherwise «stasera alle 3 amiche» would mean 03:00. */
+const AFTER_CLOCK = new Set([
+  "di", "del", "della", "dell", "e", "in", "circa", "precise", "precisa", "con", "per", "a", "al", "alla",
+  "o", "ma", "poi", "che", "ho", "devo", "c", "ci", "mi", "ti", "si", "da", "dal", "dalla", "fuori", "cosa", "come",
+]);
+
 /**
- * Local hour of the occasion deduced from the message («stasera», «domani mattina», «domani alle 18»…),
- * relative to `nowLocal` (the place's current time, "YYYY-MM-DDTHH:MM"). Null when nothing is said.
+ * Hour said with «alle N[:MM]». N counts only when followed by minutes, the end of the sentence,
+ * punctuation or a linking word («alle 8 con…», «alle 8 di sera»): a noun after it («alle 3 amiche»)
+ * makes it a quantity, and then it is ignored (limit: «domani alle 18 colloquio» is ignored too).
  */
-export function inferEventTime(text: string, nowLocal: string): string | null {
+function readClock(t: string): { hour: number; evening: boolean; night: boolean } | null {
+  const m = /\balle (?:ore )?(\d{1,2})(?:[:.](\d{2}))?(?!\d)/.exec(t);
+  if (!m) return null;
+  const hour = Number(m[1]);
+  if (hour > 23) return null;
+  const rest = t.slice(m.index + m[0].length);
+  const next = /^\s*([a-z]+)/.exec(rest)?.[1];
+  const plausible = m[2] !== undefined || !next || /^\s*[^\sa-z]/.test(rest) || AFTER_CLOCK.has(next);
+  if (!plausible) return null;
+  return {
+    hour,
+    evening: /^\s*(?:di|della) sera\b|^\s*del pomeriggio\b/.test(rest),
+    night: /^\s*(?:di|della) notte\b/.test(rest),
+  };
+}
+
+/** Like inferEventTime, but tells apart «now» (adesso, ora, subito) from «no hint». */
+function readEventTime(text: string, nowLocal: string): string | "adesso" | null {
   const t = text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const has = (re: RegExp) => re.test(t);
-  const partOfDay = (fallback: number) =>
-    has(/\bmattina\b/) ? 8 : has(/\bpomeriggio\b/) ? 15 : has(/\bsera\b/) ? 20 : fallback;
+  if (has(/\b(adesso|ora|subito)\b/)) return "adesso";
 
-  let days: number;
-  let hour: number;
-  if (has(/\bdopodomani\b/)) {
+  const partOfDay = (): number | null =>
+    has(/\b(mattina|mattino|mattinata)\b/)
+      ? 8
+      : has(/\b(a|per) pranzo\b/)
+        ? 13
+        : has(/\bpomeriggio\b/)
+          ? 15
+          : has(/\b(sera|serata)\b|\b(a|per) cena\b/)
+            ? 20
+            : has(/\bnotte\b/)
+              ? 22
+              : null;
+
+  let days = 0;
+  let hour: number | null;
+  let dayWord = true;
+  if (has(/\bdopo ?domani\b/)) {
     days = 2;
-    hour = partOfDay(9);
+    hour = partOfDay() ?? 9;
   } else if (has(/\bdomattina\b/)) {
     days = 1;
     hour = 8;
   } else if (has(/\bdomani\b/)) {
     days = 1;
-    hour = has(/\bdomani mattina\b/) ? 8 : has(/\bdomani pomeriggio\b/) ? 15 : has(/\bdomani sera\b/) ? 20 : 9;
+    hour = partOfDay() ?? 9;
   } else if (has(/\b(stamattina|stamani)\b/)) {
-    days = 0;
     hour = 8;
-  } else if (has(/\boggi pomeriggio\b/)) {
-    days = 0;
-    hour = 15;
   } else if (has(/\b(stasera|questa sera)\b/)) {
-    days = 0;
     hour = 20;
   } else if (has(/\bstanotte\b/)) {
-    days = 0;
     hour = 22;
+  } else if (has(/\boggi\b/)) {
+    hour = partOfDay(); // «oggi» alone: no hint, unless «oggi pomeriggio», «oggi alle 21»…
   } else {
-    return null;
+    hour = null;
+    dayWord = false;
   }
 
-  const at = /\balle (?:ore )?(\d{1,2})(?:[:.]\d{2})?\b/.exec(t);
-  if (at && Number(at[1]) <= 23) hour = Number(at[1]);
+  const clock = readClock(t);
+  if (hour === null && !clock) return null;
 
   const now = parseLocal(nowLocal);
   if (Number.isNaN(now)) return null;
   const d = new Date(now);
+  const nowHour = d.getUTCHours();
+
+  if (clock) {
+    const night = clock.night || hour === 22;
+    const evening = clock.evening || hour === 15 || hour === 20;
+    let h = clock.hour;
+    if (night && h < 6) days += 1; // «stanotte alle 2»: after midnight
+    else if ((night || evening) && h <= 11) h += 12; // «stasera alle 7» = 19:00
+    if (!dayWord && h < nowHour) days = 1; // «alle 9» said at 14:00 = tomorrow
+    hour = h;
+  }
+  hour ??= nowHour;
   // Today's hour already gone: dress for now.
-  if (days === 0 && hour < d.getUTCHours()) hour = d.getUTCHours();
+  if (days === 0 && hour < nowHour) hour = nowHour;
   return formatLocalHour(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + days, hour));
 }
 
-const nums = (values: (number | null | undefined)[]) => values.filter((v): v is number => typeof v === "number");
+/**
+ * Local hour of the occasion deduced from the message («stasera», «domani mattina», «domani alle 18»…),
+ * relative to `nowLocal` (the place's current time, "YYYY-MM-DDTHH:MM"). Null when nothing is said
+ * or when the message speaks of now («adesso», «ora», «subito»).
+ */
+export function inferEventTime(text: string, nowLocal: string): string | null {
+  const r = readEventTime(text, nowLocal);
+  return r === "adesso" ? null : r;
+}
+
 const minOf = (values: number[], fallback: number) => (values.length ? Math.min(...values) : fallback);
 const maxOf = (values: number[], fallback: number) => (values.length ? Math.max(...values) : fallback);
 
-/** Pure: Open-Meteo response → summary. Target hour precedence: `at` > hint in `text` > now. */
-export function summarizeForecast(data: OpenMeteoResponse, opts: WeatherOptions = {}): WeatherSummary {
+/** Pure: Open-Meteo response → summary; null if even the current weather is missing. */
+export function summarizeForecast(data: OpenMeteoResponse, opts: WeatherOptions = {}): WeatherSummary | null {
+  const current = data.current ?? {};
+  const temperature = num(current.temperature_2m);
+  const apparent = num(current.apparent_temperature);
+  if (temperature === null || apparent === null) return null;
+  const currentCode = num(current.weather_code);
+  const currentWind = num(current.wind_speed_10m) ?? 0;
+
   const summary: WeatherSummary = {
-    description: WMO_CODES[data.current.weather_code] ?? "variabile",
-    temperatureC: Math.round(data.current.temperature_2m),
-    feelsLikeC: Math.round(data.current.apparent_temperature),
-    minC: Math.round(data.daily.temperature_2m_min[0] ?? data.current.temperature_2m),
-    maxC: Math.round(data.daily.temperature_2m_max[0] ?? data.current.temperature_2m),
-    precipitationProbability: data.daily.precipitation_probability_max[0] ?? 0,
-    windKmh: Math.round(data.current.wind_speed_10m),
-    weatherCode: data.current.weather_code,
+    description: (currentCode !== null && WMO_CODES[currentCode]) || "variabile",
+    temperatureC: Math.round(temperature),
+    feelsLikeC: Math.round(apparent),
+    minC: Math.round(firstNum(data.daily?.temperature_2m_min) ?? temperature),
+    maxC: Math.round(firstNum(data.daily?.temperature_2m_max) ?? temperature),
+    precipitationProbability: firstNum(data.daily?.precipitation_probability_max) ?? 0,
+    windKmh: Math.round(currentWind),
   };
-  if (data.timezone) summary.timezone = data.timezone;
+  if (currentCode !== null) summary.weatherCode = currentCode;
+  const timeZone = typeof data.timezone === "string" && data.timezone ? data.timezone : undefined;
+  if (timeZone) summary.timezone = timeZone;
+  const zone: Zone = { timeZone, offsetSec: num(data.utc_offset_seconds) ?? 0 };
 
-  const hourly = data.hourly;
-  const nowLocal = data.current.time;
-  if (!hourly?.time?.length || !nowLocal) return summary;
+  const nowSec = num(current.time);
+  const times = data.hourly?.time;
+  if (!Array.isArray(times) || times.length === 0 || nowSec === null) return summary;
+  const nowMs = nowSec * 1000;
+  const nowLocal = localKey(nowMs, zone);
 
-  let start: string | null;
+  // Target: `at` > hint in the message > hint in the previous message > now.
   let source: WeatherWindow["source"];
-  const fromText = opts.text ? inferEventTime(opts.text, nowLocal) : null;
+  let targetMs = NaN;
+  let targetKey: string | null = null;
   if (opts.at) {
-    start = toLocalHourKey(opts.at, data.timezone ?? "UTC", data.utc_offset_seconds ?? 0);
     source = "selettore";
-  } else if (fromText) {
-    start = fromText;
-    source = "testo";
+    targetMs = Date.parse(opts.at);
   } else {
-    start = `${nowLocal.slice(0, 13)}:00`;
-    source = "adesso";
-  }
-
-  const first = start ? hourly.time.indexOf(start) : -1;
-  if (!start || first < 0) {
-    if (source !== "adesso") {
-      const when = start ? `${dayLabel(start, nowLocal)} ${hourOf(start)}` : "l'ora indicata";
-      summary.note = `Previsione oraria non disponibile per ${when}: uso il meteo attuale.`;
+    const hint = readEventTime(opts.text ?? "", nowLocal) ?? readEventTime(opts.previousText ?? "", nowLocal);
+    if (hint && hint !== "adesso") {
+      source = "testo";
+      targetKey = hint;
+    } else {
+      source = "adesso";
+      targetMs = nowMs;
     }
-    return summary;
   }
+  const requested = targetKey ?? (Number.isNaN(targetMs) ? null : localHour(targetMs, zone));
+  const unavailable = () => {
+    const when = requested ? `${dayLabel(requested, nowLocal)} ${hourOf(requested)}` : "l'ora indicata";
+    summary.note = `Previsione oraria non disponibile per ${when}: uso il meteo attuale.`;
+    return summary;
+  };
 
-  const last = Math.min(first + WINDOW_HOURS, hourly.time.length) - 1;
-  const slice = <T>(values: T[] | undefined, from: number, to: number) => (values ?? []).slice(from, to + 1);
-  const temps = nums(slice(hourly.temperature_2m, first, last));
-  const apparent = nums(slice(hourly.apparent_temperature, first, last));
-  const code = maxOf(nums(slice(hourly.weather_code, first, last)), data.current.weather_code);
-  const end = addHours(hourly.time[last] ?? start, 1);
+  const epochs = times.map((t) => (num(t) ?? NaN) * 1000);
+  const n = epochs.length;
+  if (epochs.some(Number.isNaN)) return unavailable();
+  // A field of the wrong type is ignored; a series shorter than the hours means a broken answer.
+  const series = (v: unknown): (number | null)[] | null => (Array.isArray(v) ? v.map(num) : null);
+  const temps = series(data.hourly?.temperature_2m);
+  const apparents = series(data.hourly?.apparent_temperature);
+  const precips = series(data.hourly?.precipitation_probability);
+  const codes = series(data.hourly?.weather_code);
+  const winds = series(data.hourly?.wind_speed_10m);
+  if ([temps, apparents, precips, codes, winds].some((s) => s !== null && s.length < n)) return unavailable();
 
+  // Hours are compared as instants; a hint from the text as the hours' own local clock (computed with Intl).
+  let first = -1;
+  if (targetKey !== null) {
+    first = epochs.findIndex((ms) => localHour(ms, zone) >= targetKey);
+  } else {
+    first = epochs.findLastIndex((ms) => ms <= targetMs && targetMs < ms + HOUR_MS);
+  }
+  if (first < 0) return unavailable();
+
+  const last = Math.min(first + WINDOW_HOURS, n) - 1;
+  const pick = (s: (number | null)[] | null, to: number) =>
+    (s ?? []).slice(first, to + 1).filter((v): v is number => v !== null);
+  const windowTemps = pick(temps, last);
+  const windowApparent = pick(apparents, last);
+  if (!windowTemps.length || !windowApparent.length) return unavailable();
+
+  const code = maxOf(pick(codes, last), currentCode ?? 0);
+  const startKey = localHour(epochs[first]!, zone);
+  const endKey = localHour(epochs[last]! + HOUR_MS, zone);
   summary.event = {
-    start,
-    end,
-    label: `${dayLabel(start, nowLocal)} ${hourOf(start)}–${hourOf(end)}`,
+    start: startKey,
+    end: endKey,
+    label: `${dayLabel(startKey, nowLocal)} ${hourOf(startKey)}–${hourOf(endKey)}`,
     source,
     description: WMO_CODES[code] ?? "variabile",
     weatherCode: code,
-    minC: Math.round(minOf(temps, data.current.temperature_2m)),
-    maxC: Math.round(maxOf(temps, data.current.temperature_2m)),
-    minApparentC: Math.round(minOf(apparent, data.current.apparent_temperature)),
-    maxApparentC: Math.round(maxOf(apparent, data.current.apparent_temperature)),
-    precipitationProbability: maxOf(slice(hourly.precipitation_probability, first, last).map((p) => p ?? 0), 0),
-    windKmh: Math.round(maxOf(nums(slice(hourly.wind_speed_10m, first, last)), data.current.wind_speed_10m)),
+    minC: Math.round(Math.min(...windowTemps)),
+    maxC: Math.round(Math.max(...windowTemps)),
+    minApparentC: Math.round(Math.min(...windowApparent)),
+    maxApparentC: Math.round(Math.max(...windowApparent)),
+    precipitationProbability: maxOf(pick(precips, last), 0),
+    windKmh: Math.round(maxOf(pick(winds, last), currentWind)),
   };
 
-  // From going out to coming back: up to 12 hours, not past 23:00 of the same day, but at least the window.
-  const sameDayEnd = `${start.slice(0, 10)}T23:00`;
-  const twelve = addHours(start, SWING_HOURS);
-  const capped = twelve < sameDayEnd ? twelve : sameDayEnd;
-  const windowLast = hourly.time[last] ?? start;
-  const swingTo = capped > windowLast ? capped : windowLast;
+  // From going out to coming back: up to 12 hours, not past 02:00 of the next day, at least the window.
+  const latest = formatLocalHour(parseLocal(`${startKey.slice(0, 10)}T02`) + 24 * HOUR_MS);
   let swingLast = last;
-  while (swingLast + 1 < hourly.time.length && (hourly.time[swingLast + 1] ?? "") <= swingTo) swingLast++;
-  const swingApparent = nums(slice(hourly.apparent_temperature, first, swingLast));
-  const minApparentC = Math.round(minOf(swingApparent, data.current.apparent_temperature));
-  const maxApparentC = Math.round(maxOf(swingApparent, data.current.apparent_temperature));
+  while (
+    swingLast + 1 < n &&
+    epochs[swingLast + 1]! <= epochs[first]! + SWING_HOURS * HOUR_MS &&
+    localHour(epochs[swingLast + 1]!, zone) <= latest
+  ) {
+    swingLast++;
+  }
+  const swingApparent = pick(apparents, swingLast);
+  const minApparentC = Math.round(Math.min(...swingApparent));
+  const maxApparentC = Math.round(Math.max(...swingApparent));
   summary.swing = {
-    from: start,
-    to: hourly.time[swingLast] ?? start,
+    from: startKey,
+    to: localHour(epochs[swingLast]!, zone),
     minApparentC,
     maxApparentC,
     rangeC: maxApparentC - minApparentC,
+    precipitationProbability: maxOf(pick(precips, swingLast), 0),
+    weatherCode: maxOf(pick(codes, swingLast), code),
   };
   return summary;
 }
 
-const range = (a: number, b: number) => (a === b ? `${a}°C` : `${a}–${b}°C`);
+/** "9°C", "2–4°C", "da -4 a -2°C". */
+function range(a: number, b: number): string {
+  if (a === b) return `${a}°C`;
+  return a < 0 || b < 0 ? `da ${a} a ${b}°C` : `${a}–${b}°C`;
+}
 
 function describeWindow(w: WeatherWindow): string {
   return (
@@ -352,13 +505,14 @@ function describeWindow(w: WeatherWindow): string {
 /** Weather lines for the stylist's context. */
 export function describeWeather(weather: WeatherSummary | null): string[] {
   if (!weather) return ["Meteo: non disponibile (considera la stagione in base alla data)"];
+  const event = weather.event;
+  const occasion = event && event.source !== "adesso";
   const lines = [
-    `Meteo: ${weather.description}, ${weather.temperatureC}°C (percepiti ${weather.feelsLikeC}°C), ` +
+    `${occasion ? "Meteo adesso" : "Meteo"}: ${weather.description}, ${weather.temperatureC}°C (percepiti ${weather.feelsLikeC}°C), ` +
       `min ${weather.minC}°C / max ${weather.maxC}°C, probabilità pioggia ${weather.precipitationProbability}%, ` +
       `vento ${weather.windKmh} km/h`,
   ];
-  const event = weather.event;
-  if (event && event.source !== "adesso") {
+  if (event && occasion) {
     const how = event.source === "selettore" ? "scelta dall'utente" : "dedotta dal messaggio";
     lines.push(`Occasione: ${event.label} (ora del luogo, ${how})`);
     lines.push(`Meteo previsto per l'occasione: ${describeWindow(event)}`);
@@ -367,36 +521,46 @@ export function describeWeather(weather: WeatherSummary | null): string[] {
     lines.push(`Prossime 3 ore (${hourOf(event.start)}–${hourOf(event.end)}): ${describeWindow(event)}`);
   }
   const swing = weather.swing;
-  if (swing) {
+  if (swing && swing.from !== swing.to) {
     lines.push(
       `Escursione tra uscita e rientro (${hourOf(swing.from)}–${hourOf(swing.to)}): ` +
-        `percepiti da ${swing.minApparentC}°C a ${swing.maxApparentC}°C (${swing.rangeC} gradi)`,
+        `percepiti da ${swing.minApparentC}°C a ${swing.maxApparentC}°C ` +
+        `(${swing.rangeC} ${swing.rangeC === 1 ? "grado" : "gradi"})`,
     );
   }
   if (weather.note) lines.push(weather.note);
   return lines;
 }
 
-/** The weather the layering rules should dress for: the occasion if known, otherwise now. */
-export function weatherForRules(weather: WeatherSummary): WeatherForRules {
+/** The weather the layering rules should dress for: the occasion if known, otherwise today's. */
+export function weatherForRules(weather: WeatherSummary | null): WeatherForRules | null {
+  if (!weather) return null;
   const event = weather.event;
   if (event) {
     const swing = weather.swing;
+    const swingMinC = swing?.minApparentC ?? event.minApparentC;
+    const swingMaxC = swing?.maxApparentC ?? event.maxApparentC;
     return {
-      scope: "evento",
-      apparentMinC: swing?.minApparentC ?? event.minApparentC,
-      apparentMaxC: swing?.maxApparentC ?? event.maxApparentC,
-      precipitationProbability: event.precipitationProbability,
-      weatherCode: event.weatherCode,
-      rangeC: swing?.rangeC ?? event.maxApparentC - event.minApparentC,
+      source: event.source,
+      eventApparentMinC: event.minApparentC,
+      eventApparentMaxC: event.maxApparentC,
+      swingMinC,
+      swingMaxC,
+      rangeC: swingMaxC - swingMinC,
+      precipitationProbability: swing?.precipitationProbability ?? event.precipitationProbability,
+      weatherCode: swing?.weatherCode ?? event.weatherCode,
     };
   }
+  const swingMinC = Math.min(weather.feelsLikeC, weather.minC);
+  const swingMaxC = Math.max(weather.feelsLikeC, weather.maxC);
   return {
-    scope: "attuale",
-    apparentMinC: weather.feelsLikeC,
-    apparentMaxC: weather.feelsLikeC,
+    source: "attuale",
+    eventApparentMinC: weather.feelsLikeC,
+    eventApparentMaxC: weather.feelsLikeC,
+    swingMinC,
+    swingMaxC,
+    rangeC: swingMaxC - swingMinC,
     precipitationProbability: weather.precipitationProbability,
     weatherCode: weather.weatherCode ?? 0,
-    rangeC: weather.maxC - weather.minC,
   };
 }

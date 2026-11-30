@@ -32,7 +32,7 @@ export default async function outfitRoutes(app: FastifyInstance) {
     { config: { rateLimit: { max: 15, timeWindow: "1 minute" } } },
     async (request, reply) => {
       const body = SuggestSchema.safeParse(request.body);
-      if (!body.success) return reply.code(400).send({ error: "Richiesta non valida" });
+      if (!body.success) return reply.code(400).send({ error: body.error.issues.find((i) => i.path[0] === "at")?.message ?? "Richiesta non valida" });
       try {
         return await suggestForUser(request.user.sub, body.data);
       } catch (err) {

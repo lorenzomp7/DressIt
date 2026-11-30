@@ -140,7 +140,7 @@ export function buildMcpServer(userId: string): McpServer {
           .describe("Posizione per il meteo, facoltativa"),
         timezone: TimeZone,
         at: EventTimeSchema.optional().describe(
-          "Data e ora dell'occasione in ISO 8601 con fuso, es. 2026-12-01T20:00:00+01:00: il meteo usato è la previsione per quell'ora (fino a 3 giorni). Facoltativa: senza, lo stylist la deduce dal testo («stasera», «domani mattina») o usa le prossime ore",
+          "Data e ora dell'occasione in ISO 8601 con fuso, es. 2026-12-01T20:00+01:00 (al massimo 7 giorni da adesso). La previsione oraria copre oggi, domani e dopodomani: oltre si usa il meteo attuale. Facoltativa: senza, lo stylist la deduce dal testo («stasera», «domani alle 20») o usa le prossime 3 ore",
         ),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },

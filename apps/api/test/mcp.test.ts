@@ -254,20 +254,21 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
     const now = Date.now();
     const at = new Date(Math.floor(now / 3_600_000) * 3_600_000 + 26 * 3_600_000).toISOString();
     const eventKey = toLocalHourKey(at, "Europe/Rome")!;
-    const nowKey = toLocalHourKey(new Date(now).toISOString(), "Europe/Rome")!;
-    const day0 = Date.parse(`${nowKey.slice(0, 10)}T00:00:00Z`);
-    const time = Array.from({ length: 72 }, (_, h) => `${new Date(day0 + h * 3_600_000).toISOString().slice(0, 13)}:00`);
+    // Open-Meteo con timeformat=unixtime: 72 ore a partire dall'ora corrente meno 2.
+    const hour0 = Math.floor(now / 3_600_000) * 3_600_000 - 2 * 3_600_000;
+    const time = Array.from({ length: 72 }, (_, h) => (hour0 + h * 3_600_000) / 1000);
+    const isEvent = (sec: number) => toLocalHourKey(new Date(sec * 1000).toISOString(), "Europe/Rome") === eventKey;
     const forecast = {
       timezone: "Europe/Rome",
       utc_offset_seconds: 3600,
-      current: { time: nowKey.slice(0, 13) + ":10", temperature_2m: 15, apparent_temperature: 15, weather_code: 0, wind_speed_10m: 3 },
+      current: { time: Math.floor(now / 1000), temperature_2m: 15, apparent_temperature: 15, weather_code: 0, wind_speed_10m: 3 },
       daily: { temperature_2m_max: [18], temperature_2m_min: [9], precipitation_probability_max: [0] },
       hourly: {
         time,
         temperature_2m: time.map(() => 10),
-        apparent_temperature: time.map((t) => (t === eventKey ? 1 : 10)),
-        precipitation_probability: time.map((t) => (t === eventKey ? 90 : 0)),
-        weather_code: time.map((t) => (t === eventKey ? 65 : 0)),
+        apparent_temperature: time.map((t) => (isEvent(t) ? 1 : 10)),
+        precipitation_probability: time.map((t) => (isEvent(t) ? 90 : 0)),
+        weather_code: time.map((t) => (isEvent(t) ? 65 : 0)),
         wind_speed_10m: time.map(() => 5),
       },
     };
@@ -296,6 +297,24 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
       assert.equal(weather.event.description, "pioggia forte");
       assert.match(geminiLastBody, /Occasione: [^(]+\(ora del luogo, scelta dall'utente\)/);
       assert.match(geminiLastBody, /Meteo previsto per l'occasione: pioggia forte/);
+
+      // Senza at e senza indizi nel messaggio: l'ora viene dall'ultimo messaggio utente della history.
+      const followUp = await app.inject({
+        method: "POST",
+        url: "/outfits/suggest",
+        headers: { authorization: `Bearer ${token(USER_A)}` },
+        payload: {
+          message: "qualcosa di più comodo?",
+          history: [
+            { role: "user", content: "cena domani sera" },
+            { role: "assistant", content: "Ecco una proposta." },
+          ],
+          location: { lat: 45.46, lon: 9.19 },
+        },
+      });
+      assert.equal(followUp.statusCode, 200);
+      assert.equal(followUp.json().weather.event.source, "testo");
+      assert.match(followUp.json().weather.event.label, /^domani 20:00/);
     } finally {
       globalThis.fetch = realFetch;
     }
