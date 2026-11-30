@@ -18,6 +18,7 @@ import {
   type Item,
 } from "../domain.js";
 import type { WearDay } from "../repositories/wearHistory.js";
+import type { LayeringRules } from "./outfitRules.js";
 import type { WeatherSummary } from "./weather.js";
 
 const ai = new GoogleGenAI({
@@ -204,6 +205,8 @@ export interface OutfitRequest {
   weather: WeatherSummary | null;
   timezone: string;
   wearHistory: WearDay[];
+  /** Regole di oggi calcolate nel codice: il guardaroba passato è già filtrato con queste. */
+  rules: LayeringRules;
 }
 
 const STYLIST_SYSTEM = `Sei DressIt, lo stylist personale dell'utente. Il tuo compito è proporre outfit
@@ -213,7 +216,7 @@ Regole:
 - Ogni outfit usa solo ID presenti nel guardaroba, copiati esattamente. Mai inventare capi.
 - Un outfit completo ha di norma: (top + bottom) oppure (dress), più shoes. Aggiungi outerwear se
   fa freddo o piove, e accessori/borse solo se valorizzano il look.
-- Adatta il calore dei capi (warmth 1-5) a temperatura percepita e precipitazioni.
+- Il guardaroba è già filtrato per il meteo: rispetta le regole di oggi nel contesto.
 - Rispetta l'occasione (ufficio → smart_casual/business, palestra → sport, cena elegante → formal).
 - Cura l'armonia dei colori e dei pattern; evita più fantasie in conflitto.
 - Usa la memoria degli utilizzi confermati (date e ID) e last_worn per variare: privilegia
@@ -246,7 +249,7 @@ function serializeWardrobe(items: Item[]): string {
   return JSON.stringify(compact);
 }
 
-function describeContext(weather: WeatherSummary | null, timezone: string): string {
+function describeContext(weather: WeatherSummary | null, timezone: string, rules: LayeringRules): string {
   const now = new Date();
   let date: string;
   try {
@@ -271,6 +274,10 @@ function describeContext(weather: WeatherSummary | null, timezone: string): stri
   } else {
     lines.push("Meteo: non disponibile (considera la stagione in base alla data)");
   }
+  lines.push(
+    `Regole di oggi (applicate dal codice): capospalla ${rules.outerwear}; calore capi tra ${rules.warmthMin} e ${rules.warmthMax}; ` +
+      `strati ${rules.strati ? "sì" : "no"}; pioggia ${rules.pioggia ? "sì" : "no"}`,
+  );
   return lines.join("\n");
 }
 
@@ -287,7 +294,7 @@ export async function suggestOutfits(req: OutfitRequest): Promise<OutfitResponse
     {
       role: "user",
       parts: [
-        { text: `<contesto>\n${describeContext(req.weather, req.timezone)}\nMemoria degli ultimi 30 giorni registrati (utilizzi confermati):\n${JSON.stringify(req.wearHistory)}\n</contesto>\n\n${req.message}` },
+        { text: `<contesto>\n${describeContext(req.weather, req.timezone, req.rules)}\nMemoria degli ultimi 30 giorni registrati (utilizzi confermati):\n${JSON.stringify(req.wearHistory)}\n</contesto>\n\n${req.message}` },
       ],
     },
   ];

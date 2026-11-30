@@ -3,6 +3,7 @@ import { trackAi } from "../repositories/aiEvents.js";
 import { listItems } from "../repositories/items.js";
 import { listWearHistory } from "../repositories/wearHistory.js";
 import { suggestOutfits } from "./ai.js";
+import { fitsWeather, layeringRules, weatherWarnings } from "./outfitRules.js";
 import { getWeather, type WeatherSummary } from "./weather.js";
 
 export interface StylistRequest {
@@ -47,8 +48,13 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
   const wearHistory = await listWearHistory(userId);
   const weather = req.location ? await getWeather(req.location.lat, req.location.lon) : null;
 
+  // Regole di calore e capospalla nel codice: a Gemini arriva solo il guardaroba adatto a oggi.
+  const rules = layeringRules(weather);
+  const eligible = wardrobe.filter((i) => fitsWeather(i, rules));
+  const warnings = weatherWarnings(wardrobe, eligible, rules);
+
   const result = await trackAi(userId, "outfit", () =>
-    suggestOutfits({ message: req.message, history, wardrobe, weather, timezone: req.timezone, wearHistory }),
+    suggestOutfits({ message: req.message, history, wardrobe: eligible, weather, timezone: req.timezone, wearHistory, rules }),
   );
 
   // Never trust IDs coming back from the model: keep only items the user owns.
@@ -63,5 +69,5 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
     .filter((o) => o.items.length > 0)
     .slice(0, 3);
 
-  return { reply: result.reply, outfits, weather };
+  return { reply: [result.reply, ...warnings].join(" "), outfits, weather };
 }

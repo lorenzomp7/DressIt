@@ -7,6 +7,8 @@ export interface WeatherSummary {
   maxC: number;
   precipitationProbability: number;
   windKmh: number;
+  /** Codice WMO attuale di Open-Meteo (≥ 61 = pioggia o peggio): lo usano le regole dello stylist. */
+  weatherCode?: number;
 }
 
 const WMO_CODES: Record<number, string> = {
@@ -70,6 +72,7 @@ export async function getWeather(lat: number, lon: number): Promise<WeatherSumma
       maxC: Math.round(data.daily.temperature_2m_max[0] ?? data.current.temperature_2m),
       precipitationProbability: data.daily.precipitation_probability_max[0] ?? 0,
       windKmh: Math.round(data.current.wind_speed_10m),
+      weatherCode: data.current.weather_code,
     };
   } catch {
     // Weather is a nice-to-have: never fail the outfit request because of it.

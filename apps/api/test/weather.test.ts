@@ -32,6 +32,7 @@ test("converte la risposta Open-Meteo in un riepilogo arrotondato", async () => 
     maxC: 21,
     precipitationProbability: 40,
     windKmh: 11,
+    weatherCode: 61,
   });
   const url = new URL(calls[0]!);
   assert.equal(url.hostname, "api.open-meteo.com");
@@ -44,6 +45,7 @@ test("codice meteo sconosciuto = 'variabile', probabilità mancante = 0", async 
   const w = await getWeather(0, 0);
   assert.equal(w?.description, "variabile");
   assert.equal(w?.precipitationProbability, 0);
+  assert.equal(w?.weatherCode, 42, "il codice grezzo resta disponibile per le regole dello stylist");
 });
 
 test("se Open-Meteo risponde con errore restituisce null", async () => {
