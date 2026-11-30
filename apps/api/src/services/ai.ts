@@ -18,7 +18,7 @@ import {
   type Item,
 } from "../domain.js";
 import type { WearDay } from "../repositories/wearHistory.js";
-import type { WeatherSummary } from "./weather.js";
+import { describeWeather, type WeatherSummary } from "./weather.js";
 
 const ai = new GoogleGenAI({
   apiKey: config.GEMINI_API_KEY,
@@ -262,15 +262,7 @@ function describeContext(weather: WeatherSummary | null, timezone: string): stri
     date = now.toLocaleString("it-IT", { timeZone: "Europe/Rome" });
   }
   const lines = [`Data e ora: ${date}`];
-  if (weather) {
-    lines.push(
-      `Meteo: ${weather.description}, ${weather.temperatureC}°C (percepiti ${weather.feelsLikeC}°C), ` +
-        `min ${weather.minC}°C / max ${weather.maxC}°C, probabilità pioggia ${weather.precipitationProbability}%, ` +
-        `vento ${weather.windKmh} km/h`,
-    );
-  } else {
-    lines.push("Meteo: non disponibile (considera la stagione in base alla data)");
-  }
+  lines.push(...describeWeather(weather));
   return lines.join("\n");
 }
 
