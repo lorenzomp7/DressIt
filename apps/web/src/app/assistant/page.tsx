@@ -23,6 +23,51 @@ const SUGGESTIONS = [
   "Look comodo per viaggiare",
 ];
 
+type When = "auto" | "adesso" | "stasera" | "domattina" | "domanisera" | "scegli";
+
+const WHEN_LABELS: Record<When, string> = {
+  auto: "Automatico",
+  adesso: "Adesso",
+  stasera: "Stasera",
+  domattina: "Domani mattina",
+  domanisera: "Domani sera",
+  scegli: "Scegli…",
+};
+
+/** "YYYY-MM-DDTHH:MM" in the device's local time, as <input type="datetime-local"> wants it. */
+function toLocalInput(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** When the occasion is, for the API; undefined lets the stylist deduce it from the message. */
+function eventTime(when: When, custom: string): string | undefined {
+  const now = new Date();
+  const day = (days: number, hour: number) => {
+    const d = new Date(now);
+    d.setDate(d.getDate() + days);
+    d.setHours(hour, 0, 0, 0);
+    return d;
+  };
+  const notPast = (d: Date) => (d < now ? now : d).toISOString();
+  switch (when) {
+    case "auto":
+      return undefined;
+    case "adesso":
+      return now.toISOString();
+    case "stasera":
+      return notPast(day(0, 20));
+    case "domattina":
+      return day(1, 8).toISOString();
+    case "domanisera":
+      return day(1, 20).toISOString();
+    case "scegli": {
+      const d = new Date(custom);
+      return custom && !Number.isNaN(d.getTime()) ? notPast(d) : undefined;
+    }
+  }
+}
+
 /** What the model sees of its own past turns: the reply plus the outfits it proposed. */
 function toHistoryContent(m: Message): string {
   if (!m.outfits?.length) return m.content;
@@ -40,6 +85,8 @@ function Assistant() {
   const [useWeather, setUseWeather] = useState(true);
   const [coords, setCoords] = useState<Coords | null>(null);
   const [weather, setWeather] = useState<Weather | null>(null);
+  const [when, setWhen] = useState<When>("auto");
+  const [customWhen, setCustomWhen] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
   const autoSent = useRef(false);
 
@@ -67,6 +114,7 @@ function Assistant() {
         history,
         location: useWeather && location ? location : undefined,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        at: useWeather && location ? eventTime(when, customWhen) : undefined,
       });
       if (res.weather) setWeather(res.weather);
       setMessages((prev) => [...prev, { role: "assistant", content: res.reply, outfits: res.outfits }]);
@@ -109,7 +157,10 @@ function Assistant() {
         >
           {weather && useWeather ? (
             <>
-              <CloudSun className="size-4" aria-hidden /> {weather.temperatureC}°C · {weather.description}
+              <CloudSun className="size-4" aria-hidden />{" "}
+              {weather.event && weather.event.source !== "adesso"
+                ? `${weather.event.label} · ${weather.event.minApparentC}–${weather.event.maxApparentC}°C`
+                : `${weather.temperatureC}°C · ${weather.description}`}
             </>
           ) : (
             <>
@@ -118,6 +169,37 @@ function Assistant() {
           )}
         </button>
       </header>
+
+      {useWeather && (
+        <div className="mb-4 space-y-2">
+          <label className="flex items-center gap-2 text-sm text-muted">
+            <span className="shrink-0">Quando</span>
+            <select
+              aria-label="Quando ti serve l'outfit"
+              className="input"
+              value={when}
+              onChange={(e) => setWhen(e.target.value as When)}
+            >
+              {Object.entries(WHEN_LABELS).map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </label>
+          {when === "scegli" && (
+            <input
+              type="datetime-local"
+              aria-label="Data e ora dell'occasione"
+              className="input"
+              value={customWhen}
+              min={toLocalInput(new Date())}
+              max={toLocalInput(new Date(Date.now() + 3 * 86_400_000))}
+              onChange={(e) => setCustomWhen(e.target.value)}
+            />
+          )}
+        </div>
+      )}
 
       <div className="flex-1 space-y-4">
         {messages.length === 0 && (

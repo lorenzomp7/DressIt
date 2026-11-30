@@ -37,6 +37,25 @@ export interface Weather {
   maxC: number;
   precipitationProbability: number;
   windKmh: number;
+  weatherCode?: number;
+  timezone?: string;
+  /** Three-hour window of the occasion (local hours of the place). */
+  event?: {
+    start: string;
+    end: string;
+    label: string;
+    source: "selettore" | "testo" | "adesso";
+    description: string;
+    weatherCode: number;
+    minC: number;
+    maxC: number;
+    minApparentC: number;
+    maxApparentC: number;
+    precipitationProbability: number;
+    windKmh: number;
+  };
+  swing?: { from: string; to: string; minApparentC: number; maxApparentC: number; rangeC: number };
+  note?: string;
 }
 
 export interface Outfit {
