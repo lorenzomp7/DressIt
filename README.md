@@ -38,6 +38,9 @@ dispositivo. Una conferma si annulla per qualche secondo con «Annulla», e da �
 registrano anche i giorni passati (fino a 30). Più look nello stesso giorno (giorno, sera) sono
 eventi distinti, ma un capo conta una volta al giorno. L'ultimo utilizzo di un capo (`lastWornAt`,
 `YYYY-MM-DD`) si calcola sempre dallo storico.
+Per un'occasione di un altro giorno (meteo dell'occasione con un giorno diverso da oggi) la card dello
+stylist propone «Pianifica per domani» (o il giorno) invece di «Indosso questo oggi»: salva il look, se
+non lo è già, e lo mette nel calendario di quel giorno (sera dalle 17).
 La migrazione conserva l’ultimo utilizzo già noto; non ricostruisce lo storico precedente.
 La varietà è controllata anche nel codice, dopo la risposta del modello (capi sopra, sotto e abiti):
 - un capo indossato ieri, se c’è un’alternativa adatta della stessa categoria (non di ieri, di stile

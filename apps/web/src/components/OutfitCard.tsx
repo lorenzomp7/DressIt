@@ -1,15 +1,20 @@
 "use client";
 
-import { Bookmark, Check, ShoppingBag, TriangleAlert } from "lucide-react";
+import { Bookmark, CalendarPlus, Check, ShoppingBag, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import type { FutureOccasion } from "@/lib/occasion";
 import type { Outfit } from "@/lib/types";
 
 /** Per quanto resta visibile «Annulla» dopo una conferma. */
 const UNDO_MS = 6_000;
 
-export function OutfitCard({ outfit }: { outfit: Outfit }) {
+/**
+ * `occasion`: l'outfit è per un altro giorno (modifiche 3/7). Al posto di «Indosso questo oggi» la card
+ * propone «Pianifica per <giorno>», che salva il look (se non lo è già) e lo mette nel calendario.
+ */
+export function OutfitCard({ outfit, occasion }: { outfit: Outfit; occasion?: FutureOccasion | null }) {
   const [state, setState] = useState<"idle" | "saving" | "done" | "error">("idle");
   /** Cosa annullare finché il pulsante è visibile (null = niente da annullare). */
   const [undo, setUndo] = useState<(() => Promise<unknown>) | null>(null);
@@ -81,6 +86,30 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
     }
   }
 
+  async function plan(when: FutureOccasion) {
+    setState("saving");
+    try {
+      let outfitId = savedId;
+      if (!outfitId) {
+        const saved = await api.createOutfit({
+          title: outfit.title.slice(0, 80) || "Look",
+          source: "ai",
+          itemIds: outfit.items.map((i) => i.id),
+        });
+        outfitId = saved.id;
+        setSavedId(outfitId);
+      }
+      const entry = await api.planOutfit(outfitId, when.day, when.slot);
+      setState("done");
+      // «Annulla» toglie solo il piano: il look resta salvato.
+      offerUndo(() => api.deleteEntry(entry.id));
+      say(`Pianificato per ${when.label} in «I miei look». Puoi annullare per ${UNDO_MS / 1000} secondi.`, false);
+    } catch {
+      setState("error");
+      say("Pianificazione non riuscita: riprova.");
+    }
+  }
+
   async function saveLook() {
     setSaveState("saving");
     try {
@@ -107,10 +136,14 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
     try {
       await action();
       setState("idle");
-      say("Annullato: tolto dalla memoria di oggi.");
+      say(occasion ? "Annullato: tolto dal calendario." : "Annullato: tolto dalla memoria di oggi.");
     } catch {
       setState("done");
-      say("Annullamento non riuscito: il look resta nella memoria di oggi.");
+      say(
+        occasion
+          ? "Annullamento non riuscito: il look resta nel calendario."
+          : "Annullamento non riuscito: il look resta nella memoria di oggi.",
+      );
     }
   }
 
@@ -158,22 +191,43 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
         </div>
       ) : (
         <>
-          <button
-            type="button"
-            onClick={wear}
-            disabled={state === "saving" || state === "done"}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent disabled:opacity-70"
-          >
-            {state === "done" ? (
-              <>
-                <Check className="size-4" aria-hidden /> Salvato nella memoria di oggi
-              </>
-            ) : state === "error" ? (
-              "Riprova"
-            ) : (
-              "Indosso questo oggi"
-            )}
-          </button>
+          {occasion ? (
+            <button
+              type="button"
+              onClick={() => plan(occasion)}
+              disabled={state === "saving" || state === "done"}
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent disabled:opacity-70"
+            >
+              {state === "done" ? (
+                <>
+                  <Check className="size-4" aria-hidden /> Pianificato per {occasion.label}
+                </>
+              ) : state === "error" ? (
+                "Riprova"
+              ) : (
+                <>
+                  <CalendarPlus className="size-4" aria-hidden /> Pianifica per {occasion.label}
+                </>
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={wear}
+              disabled={state === "saving" || state === "done"}
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent disabled:opacity-70"
+            >
+              {state === "done" ? (
+                <>
+                  <Check className="size-4" aria-hidden /> Salvato nella memoria di oggi
+                </>
+              ) : state === "error" ? (
+                "Riprova"
+              ) : (
+                "Indosso questo oggi"
+              )}
+            </button>
+          )}
           {savedId ? (
             <p className="mt-2 flex items-center justify-center gap-1.5 py-2 text-sm text-muted">
               <Check className="size-4" aria-hidden /> Salvato ·{" "}

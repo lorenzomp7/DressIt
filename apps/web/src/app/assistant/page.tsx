@@ -8,6 +8,7 @@ import { Spinner } from "@/components/AuthProvider";
 import { OutfitCard } from "@/components/OutfitCard";
 import { api, ApiError } from "@/lib/api";
 import { getLocation, type Coords } from "@/lib/location";
+import { futureOccasion, type FutureOccasion } from "@/lib/occasion";
 import type { Category, Outfit, Weather } from "@/lib/types";
 
 interface Message {
@@ -18,6 +19,8 @@ interface Message {
   missingCategories?: Category[];
   /** Le regole «Non abbinare» hanno impedito ogni proposta. */
   rulesBlocked?: boolean;
+  /** Occasione di un altro giorno: le card propongono di pianificare il look invece di «Indosso questo oggi». */
+  occasion?: FutureOccasion | null;
   error?: boolean;
 }
 
@@ -168,6 +171,7 @@ function Assistant() {
           outfits: res.outfits,
           missingCategories: res.missingCategories,
           rulesBlocked: res.rulesBlocked,
+          occasion: futureOccasion(res.weather),
         },
       ]);
     } catch (err) {
@@ -338,7 +342,7 @@ function Assistant() {
                   <Ban className="size-4" aria-hidden /> Controlla le regole
                 </Link>
               )}
-              {m.outfits?.map((o, j) => <OutfitCard key={j} outfit={o} />)}
+              {m.outfits?.map((o, j) => <OutfitCard key={j} outfit={o} occasion={m.occasion} />)}
             </div>
           ),
         )}
