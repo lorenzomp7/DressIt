@@ -85,13 +85,13 @@ export type Slot = "giorno" | "sera" | "altro";
 
 export const SLOT_LABELS: Record<Slot, string> = { giorno: "Giorno", sera: "Sera", altro: "Altro" };
 
-/** Un look in un giorno: pianificato, indossato, o pianificato in passato e mai confermato. */
 /** Il look del piano aperto sostituito da una nuova pianificazione nello stesso giorno e momento. */
 export interface ReplacedPlan {
   outfitId: string;
   title: string;
 }
 
+/** Un look in un giorno: pianificato, indossato, o pianificato in passato e mai confermato. */
 export interface CalendarEntry {
   id: string;
   /** null per un look AI non salvato o un look eliminato. */

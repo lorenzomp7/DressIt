@@ -236,7 +236,7 @@ export function OutfitCard({ outfit, occasion }: { outfit: Outfit; occasion?: Fu
                 )}
               </button>
               {state === "done" && replaced && (
-                <p className="mt-1.5 text-center text-xs text-muted">
+                <p className="mt-1.5 text-balance text-center text-xs text-muted">
                   Sostituisce «{replaced.title}» per {replaced.when}
                 </p>
               )}
