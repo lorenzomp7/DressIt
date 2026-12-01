@@ -9,7 +9,8 @@ import {
   weatherForRules,
   type WeatherSummary,
 } from "../src/services/weather.js";
-import { layeringRules } from "../src/services/outfitRules.js";
+import { layeringRules, selectEligible, validateOutfit } from "../src/services/outfitRules.js";
+import type { Item } from "../src/domain.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -535,4 +536,28 @@ test("regole: at domani 20:00 con pioggia → capospalla obbligatorio anche se a
   assert.equal(evening.outerwear, "obbligatorio");
   assert.equal(evening.capospallaPerFreddo, false);
   assert.equal(evening.band, "tiepido");
+});
+
+test("regole per un'occasione di domani: i testi per l'utente non dicono «Oggi»", () => {
+  const data = hourlyFixture({ override: () => ({ apparent: 18, temp: 19, precip: 80, code: 63 }) });
+  const rules = layeringRules(summarizeForecast(data, { at: "2026-12-01T20:00:00+01:00" }));
+  assert.equal(rules.perOccasione, true);
+  assert.equal(rules.occasione, "domani 20:00–23:00");
+  const coat = { id: "c", category: "outerwear", warmth: 5, name: "Piumino" } as Item;
+  const top = { id: "t", category: "top", warmth: 2, name: "Camicia" } as Item;
+  const bottom = { id: "b", category: "bottom", warmth: 2, name: "Chino" } as Item;
+  const { warnings, eligible, rules: r } = selectEligible([coat], { ...rules, band: "caldo", warmthMax: 3, temperatureC: 30 });
+  assert.deepEqual(eligible, []);
+  assert.deepEqual(warnings, ["Per domani 20:00–23:00 piove: nessun tuo capospalla è adatto a 30 °C, porta un ombrello."]);
+  assert.equal(r.outerwear, "facoltativo");
+  const light = { ...coat, id: "l", warmth: 2, name: "Impermeabile" };
+  const check = validateOutfit(["t", "b"], { wardrobe: [top, bottom, light], eligible: [top, bottom, light], rules });
+  assert.deepEqual(check.problems.map((p) => p.message), ["Per l'occasione serve un capospalla."]);
+});
+
+test("occasione di oggi: «Regole per l'occasione» ma i testi possono dire «Oggi»", () => {
+  const rules = layeringRules(summarizeForecast(hourlyFixture(), { at: "2026-11-30T20:00:00+01:00" }));
+  assert.equal(rules.perOccasione, true);
+  assert.equal(rules.occasione, null);
+  assert.equal(layeringRules(summarizeForecast(hourlyFixture())).perOccasione, false, "senza at né testo: adesso");
 });

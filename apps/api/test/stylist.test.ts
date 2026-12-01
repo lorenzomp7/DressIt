@@ -42,18 +42,37 @@ await new Promise<void>((resolve) => gemini.listen(0, "127.0.0.1", resolve));
 
 // Open-Meteo simulato: @google/genai legge la fetch globale a ogni chiamata, quindi basta avvolgerla
 // e lasciar passare tutto ciò che non va verso api.open-meteo.com.
-let meteo: { apparent: number; code: number; min?: number; max?: number } = { apparent: 20, code: 0 };
+// Con `hourly` la risposta ha anche la previsione oraria (72 ore, fuso UTC per non dipendere dall'ora legale)
+// con quei valori costanti.
+type Meteo = { apparent: number; code: number; min?: number; max?: number; hourly?: { precip: number } };
+let meteo: Meteo = { apparent: 20, code: 0 };
+const HOUR = 3_600_000;
+function hourly(m: Meteo) {
+  const start = Math.floor(Date.now() / HOUR) * HOUR - 2 * HOUR;
+  const time = Array.from({ length: 72 }, (_, h) => (start + h * HOUR) / 1000);
+  const all = <T,>(v: T) => time.map(() => v);
+  return {
+    time,
+    temperature_2m: all(m.apparent),
+    apparent_temperature: all(m.apparent),
+    precipitation_probability: all(m.hourly!.precip),
+    weather_code: all(m.code),
+    wind_speed_10m: all(5),
+  };
+}
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   if (url.hostname !== "api.open-meteo.com") return realFetch(input, init);
   return new Response(
     JSON.stringify({
-      current: { temperature_2m: meteo.apparent, apparent_temperature: meteo.apparent, weather_code: meteo.code, wind_speed_10m: 5 },
-      // Minima del giorno uguale alla percepita: senza previsione oraria le regole usano anche la minima.
+      timezone: "UTC",
+      utc_offset_seconds: 0,
+      ...(meteo.hourly ? { hourly: hourly(meteo) } : {}),
+      current: { time: Math.floor(Date.now() / 1000), temperature_2m: meteo.apparent, apparent_temperature: meteo.apparent, weather_code: meteo.code, wind_speed_10m: 5 },
       daily: {
         temperature_2m_max: [meteo.max ?? meteo.apparent + 3],
-        temperature_2m_min: [meteo.min ?? meteo.apparent],
+        temperature_2m_min: [meteo.min ?? meteo.apparent - 3],
         precipitation_probability_max: [0],
       },
     }),
@@ -121,17 +140,17 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     return { userId, ids, token: app.jwt.sign({ sub: userId, email: `s${userSeq}@example.test` }) };
   }
 
-  function post(token: string) {
+  function post(token: string, at?: string) {
     return app.inject({
       method: "POST",
       url: "/outfits/suggest",
       headers: { authorization: `Bearer ${token}` },
-      payload: { message: "cosa mi metto?", location: { lat: 45.46, lon: 9.19 } },
+      payload: { message: "cosa mi metto?", location: { lat: 45.46, lon: 9.19 }, ...(at ? { at } : {}) },
     });
   }
 
-  async function suggest(token: string) {
-    const res = await post(token);
+  async function suggest(token: string, at?: string) {
+    const res = await post(token, at);
     assert.equal(res.statusCode, 200, res.body);
     return res.json();
   }
@@ -356,7 +375,21 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     const res = await suggest(token);
     const sent = JSON.stringify(bodies[0]);
     assert.match(sent, /Escursione 12 gradi: prevedi uno strato da togliere/);
-    assert.match(sent, /capospalla obbligatorio/);
+    assert.match(sent, /Regole di oggi \(applicate dal codice\): capospalla facoltativo/, "la minima del giorno conta solo per gli strati");
+    assert.match(sent, /strati sì/);
+    assert.equal(res.outfits[0].complete, true);
+  });
+
+  test("occasione domani sera con temporale: i testi parlano dell'occasione, non di «oggi»", async () => {
+    meteo = { apparent: 35, code: 95, hourly: { precip: 90 } };
+    const { ids, token } = await wardrobe({ ...BASE, sneakers: ["shoes", 1], piumino: ["outerwear", 5] });
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    queue.push({ reply: "Leggero.", outfits: [{ title: "Sera", item_ids: [ids.maglietta!, ids.shorts!, ids.sneakers!] }] });
+    const res = await suggest(token, `${tomorrow}T20:00:00Z`);
+    const sent = JSON.stringify(bodies[0]);
+    assert.match(sent, /Regole per l'occasione \(applicate dal codice\)/);
+    assert.match(res.reply, /Per domani 20:00–23:00 piove: nessun tuo capospalla è adatto a 35 °C, porta un ombrello\./);
+    assert.doesNotMatch(res.reply, /Oggi/);
     assert.equal(res.outfits[0].complete, true);
   });
 

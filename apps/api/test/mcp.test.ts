@@ -134,6 +134,7 @@ test("argomenti non validi vengono rifiutati prima di toccare il database", asyn
     arguments: { occasion: "cena", at: "2020-01-01T20:00:00+01:00" },
   });
   assert.equal(pastAt.isError, true, "ora dell'occasione già passata");
+  assert.equal((pastAt.content as { text: string }[])[0]?.text, "L'ora dell'occasione è già passata", "senza « at at»");
   const future = await call(client, "log_wear", { item_ids: [USER_A], date: "2999-01-01" });
   assert.equal(future.isError, true);
   assert.match(future.text, /futuro/);

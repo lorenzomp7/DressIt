@@ -221,7 +221,7 @@ Regole:
 - Un outfit completo ha di norma: (top + bottom) oppure (dress), più shoes. Aggiungi outerwear se
   fa freddo o piove, e accessori/borse solo se valorizzano il look.
 - Al massimo un capo per categoria (tranne accessori; 2 top solo se servono strati).
-- Il guardaroba è già filtrato per il meteo: rispetta le regole di oggi nel contesto.
+- Il guardaroba è già filtrato per il meteo: rispetta le regole nel contesto.
 - Rispetta l'occasione (ufficio → smart_casual/business, palestra → sport, cena elegante → formal).
 - Cura l'armonia dei colori e dei pattern; evita più fantasie in conflitto.
 - Usa la memoria degli utilizzi confermati (date e ID) e last_worn per variare: privilegia
@@ -277,7 +277,7 @@ function describeContext(
   const lines = [`Data e ora: ${date}`];
   lines.push(...describeWeather(weather));
   lines.push(
-    `Regole di oggi (applicate dal codice): capospalla ${rules.outerwear}; calore capi tra ${rules.warmthMin} e ${rules.warmthMax}; ` +
+    `${rules.perOccasione ? "Regole per l'occasione" : "Regole di oggi"} (applicate dal codice): capospalla ${rules.outerwear}; calore capi tra ${rules.warmthMin} e ${rules.warmthMax}; ` +
       `strati ${rules.strati ? "sì" : "no"}; pioggia ${rules.pioggia ? (rules.neve ? "sì (neve)" : "sì") : "no"}`,
   );
   if (rules.stratoRimovibile) {

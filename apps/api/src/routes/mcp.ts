@@ -143,13 +143,19 @@ export function buildMcpServer(userId: string): McpServer {
           .optional()
           .describe("Posizione per il meteo, facoltativa"),
         timezone: TimeZone,
-        at: EventTimeSchema.optional().describe(
+        // Validata nel gestore con EventTimeSchema: così l'errore è solo il nostro messaggio, senza il
+        // « at at» che l'SDK aggiunge col nome del campo.
+        at: z.string().max(64).optional().describe(
           "Data e ora dell'occasione in ISO 8601 con fuso, es. 2026-12-01T20:00+01:00 (al massimo 7 giorni da adesso). La previsione oraria copre oggi, domani e dopodomani: oltre si usa il meteo attuale. Facoltativa: senza, lo stylist la deduce dal testo («stasera», «domani alle 20») o usa le prossime 3 ore",
         ),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     async ({ occasion, location, timezone, at }) => {
+      if (at !== undefined) {
+        const checked = EventTimeSchema.safeParse(at);
+        if (!checked.success) return toolError(checked.error.issues[0]?.message ?? "Ora dell'occasione non valida");
+      }
       if (!takeStylistCall(userId)) return toolError("Troppe richieste allo stylist: riprova tra un minuto.");
       try {
         const result = await suggestForUser(userId, { message: occasion, history: [], location, timezone, at });

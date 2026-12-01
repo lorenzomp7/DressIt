@@ -45,8 +45,11 @@ export interface LayeringRules {
   band: Band | null;
   /** Temperatura percepita dell'occasione (media della finestra) da cui viene la fascia. */
   temperatureC: number | null;
-  /** Percepita più bassa tra uscita e rientro. */
-  swingMinC: number | null;
+  /**
+   * Percepita più bassa per decidere il capospalla: tra uscita e rientro con la previsione oraria,
+   * quella di adesso senza (la minima del giorno, spesso già passata, vale solo per gli strati).
+   */
+  minCapospallaC: number | null;
   /** Escursione tra uscita e rientro, in gradi. */
   escursioneC: number | null;
   warmthMin: number;
@@ -61,6 +64,10 @@ export interface LayeringRules {
   capospallaPerFreddo: boolean;
   /** Escursione ampia partendo col fresco: serve uno strato da togliere (cardigan, giacca leggera). */
   stratoRimovibile: boolean;
+  /** Le regole sono per un'occasione indicata (selettore o testo), non per adesso. */
+  perOccasione: boolean;
+  /** Etichetta dell'occasione se è in un altro giorno (es. «domani 20:00–23:00»): i testi non dicono «Oggi». */
+  occasione: string | null;
 }
 
 /**
@@ -70,6 +77,8 @@ export interface LayeringRules {
  * - capospalla obbligatorio se la minima tra uscita e rientro è sotto i 10 °C o se piove (codice WMO ≥ 61
  *   o probabilità ≥ 50%); escluso solo se anche la minima è da caldo (≥ 25 °C);
  * - strati se la minima è sotto i 15 °C; uno strato da togliere se in più l'escursione è di almeno 8 gradi.
+ * Senza previsione oraria (source "attuale") capospalla ed esclusione guardano solo la percepita di adesso:
+ * la minima del giorno è dell'aria e spesso già passata, quindi conta solo per gli strati.
  */
 export function layeringRules(weather: WeatherSummary | null, t: Thresholds = DEFAULT_THRESHOLDS): LayeringRules {
   const w = weatherForRules(weather);
@@ -77,7 +86,7 @@ export function layeringRules(weather: WeatherSummary | null, t: Thresholds = DE
     return {
       band: null,
       temperatureC: null,
-      swingMinC: null,
+      minCapospallaC: null,
       escursioneC: null,
       warmthMin: 1,
       warmthMax: 5,
@@ -87,6 +96,8 @@ export function layeringRules(weather: WeatherSummary | null, t: Thresholds = DE
       strati: false,
       capospallaPerFreddo: false,
       stratoRimovibile: false,
+      perOccasione: false,
+      occasione: null,
     };
   }
 
@@ -109,18 +120,23 @@ export function layeringRules(weather: WeatherSummary | null, t: Thresholds = DE
   }
 
   const strati = w.swingMinC < t.layers;
-  const capospallaPerFreddo = w.swingMinC < t.coat;
+  const minCapospallaC = w.source === "attuale" ? w.eventApparentMinC : w.swingMinC;
+  const capospallaPerFreddo = minCapospallaC < t.coat;
   // Con la pioggia il capospalla serve anche col caldo; il limite di calore resta (un impermeabile leggero).
   const pioggia = w.weatherCode >= t.rainCode || w.precipitationProbability >= t.rainProbability;
   const neve = SNOW_CODES.has(w.weatherCode);
   let outerwear: OuterwearRule = "facoltativo";
   if (capospallaPerFreddo || pioggia) outerwear = "obbligatorio";
-  else if (w.swingMinC >= t.hot) outerwear = "escluso";
+  else if (minCapospallaC >= t.hot) outerwear = "escluso";
+
+  const perOccasione = w.source === "selettore" || w.source === "testo";
+  const label = weather?.event?.label ?? null;
+  const occasione = perOccasione && label && !label.startsWith("oggi") ? label : null;
 
   return {
     band,
     temperatureC: temp,
-    swingMinC: w.swingMinC,
+    minCapospallaC,
     escursioneC: w.rangeC,
     warmthMin,
     warmthMax,
@@ -130,6 +146,8 @@ export function layeringRules(weather: WeatherSummary | null, t: Thresholds = DE
     strati,
     capospallaPerFreddo,
     stratoRimovibile: strati && w.rangeC >= t.swingRange,
+    perOccasione,
+    occasione,
   };
 }
 
@@ -176,10 +194,20 @@ function closestWarmth(items: Item[], rules: LayeringRules): Item {
   return [...items].sort((a, b) => warmthDistance(a, rules) - warmthDistance(b, rules) || a.warmth - b.warmth)[0]!;
 }
 
-/** Perché oggi serve il capospalla: «6 °C», «pioggia», «neve» o insieme. */
+/** «Oggi» o «Per domani 20:00–23:00», all'inizio di una frase per l'utente. */
+function when(rules: LayeringRules): string {
+  return rules.occasione ? `Per ${rules.occasione}` : "Oggi";
+}
+
+/** «a oggi» o «all'occasione», in fondo a una frase per l'utente. */
+function forWhen(rules: LayeringRules): string {
+  return rules.occasione ? "all'occasione" : "a oggi";
+}
+
+/** Perché serve il capospalla: «6 °C», «pioggia», «neve» o insieme. */
 function outerwearReasons(rules: LayeringRules): string {
   const reasons: string[] = [];
-  if (rules.capospallaPerFreddo) reasons.push(`${rules.swingMinC} °C`);
+  if (rules.capospallaPerFreddo) reasons.push(`${rules.minCapospallaC} °C`);
   if (rules.pioggia) reasons.push(rules.neve ? "neve" : "pioggia");
   return reasons.join(" e ");
 }
@@ -227,20 +255,20 @@ export function selectEligible(wardrobe: Item[], rules: LayeringRules): Eligibil
       // La temperatura è già tra i motivi quando il capospalla serve per il freddo.
       const where = rules.capospallaPerFreddo ? "" : ` a ${formatTemp(rules)}`;
       warnings.push(
-        `Oggi serve un capospalla (${outerwearReasons(rules)}) e nessuno dei tuoi è davvero adatto${where}: ` +
+        `${when(rules)} serve un capospalla (${outerwearReasons(rules)}) e nessuno dei tuoi è davvero adatto${where}: ` +
           `il più vicino è «${best.name}».`,
       );
     } else if (best) {
       rules = { ...rules, outerwear: "facoltativo" };
       warnings.push(
         rules.neve
-          ? `Oggi nevica: nessun tuo capospalla è adatto a ${formatTemp(rules)}, copriti con quello che hai.`
+          ? `${when(rules)} nevica: nessun tuo capospalla è adatto a ${formatTemp(rules)}, copriti con quello che hai.`
           : rules.pioggia
-            ? `Oggi piove: nessun tuo capospalla è adatto a ${formatTemp(rules)}, porta un ombrello.`
-            : `Oggi servirebbe un capospalla (${outerwearReasons(rules)}), ma nessuno dei tuoi è adatto.`,
+            ? `${when(rules)} piove: nessun tuo capospalla è adatto a ${formatTemp(rules)}, porta un ombrello.`
+            : `${when(rules)} servirebbe un capospalla (${outerwearReasons(rules)}), ma nessuno dei tuoi è adatto.`,
       );
     } else {
-      warnings.push(`Oggi servirebbe un capospalla (${outerwearReasons(rules)}), ma non ne trovo nel tuo armadio.`);
+      warnings.push(`${when(rules)} servirebbe un capospalla (${outerwearReasons(rules)}), ma non ne trovo nel tuo armadio.`);
     }
   }
   return { eligible, warnings, rescuedIds, rules };
@@ -476,14 +504,14 @@ export function validateOutfit(itemIds: string[], ctx: ValidationContext): Outfi
       error(
         "capospalla_escluso",
         `«${item.name}» è un capospalla: con ${formatTemp(ctx.rules)} non serve.`,
-        `${withIds([item])} è un capospalla: oggi con ${formatTemp(ctx.rules)} va escluso.`,
+        `${withIds([item])} è un capospalla: con ${formatTemp(ctx.rules)} va escluso.`,
         [id],
       );
     } else {
       error(
         "capo_non_adatto",
-        `«${item.name}» non è adatto al meteo di oggi.`,
-        `${withIds([item])} (calore ${item.warmth}) non rispetta le regole di oggi ` +
+        `«${item.name}» non è adatto al meteo ${ctx.rules.occasione ? "dell'occasione" : "di oggi"}.`,
+        `${withIds([item])} (calore ${item.warmth}) non rispetta le regole del contesto ` +
           `(calore tra ${ctx.rules.warmthMin} e ${ctx.rules.warmthMax}).`,
         [id],
       );
@@ -523,7 +551,7 @@ export function validateOutfit(itemIds: string[], ctx: ValidationContext): Outfi
     if (onlyRescued("shoes")) {
       warning(
         "mancano_scarpe",
-        "Senza scarpe: nessuna delle tue è adatta a oggi.",
+        `Senza scarpe: nessuna delle tue è adatta ${forWhen(ctx.rules)}.`,
         "Mancano le scarpe: quelle del guardaroba sono ammesse solo in deroga.",
       );
     } else {
@@ -534,11 +562,15 @@ export function validateOutfit(itemIds: string[], ctx: ValidationContext): Outfi
     if (onlyRescued("outerwear")) {
       warning(
         "manca_capospalla",
-        "Senza capospalla: nessuno dei tuoi è adatto a oggi.",
+        `Senza capospalla: nessuno dei tuoi è adatto ${forWhen(ctx.rules)}.`,
         "Manca il capospalla: quello del guardaroba è ammesso solo in deroga.",
       );
     } else {
-      error("manca_capospalla", "Oggi serve un capospalla.", "Oggi serve un capospalla e nel guardaroba ce n'è uno adatto.");
+      error(
+        "manca_capospalla",
+        ctx.rules.occasione ? "Per l'occasione serve un capospalla." : "Oggi serve un capospalla.",
+        "Serve un capospalla e nel guardaroba ce n'è uno adatto.",
+      );
     }
   }
   const ids = new Set(items.map((i) => i.id));
@@ -562,7 +594,7 @@ export function correctionPrompt(invalid: { title: string; problems: OutfitProbl
     `${lines.join("\n")}\n\n` +
     "Restituisci di nuovo la risposta completa correggendo questi outfit: usa solo ID presenti nel guardaroba, " +
     "un abito oppure top + bottom, al massimo un capo per categoria (tranne gli accessori; 2 top solo se servono " +
-    "strati), le scarpe se ce ne sono e le regole di oggi nel contesto. " +
+    "strati), le scarpe se ce ne sono e le regole nel contesto. " +
     "Scrivi la reply come prima risposta all'utente, senza citare questa correzione."
   );
 }

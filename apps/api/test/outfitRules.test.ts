@@ -57,7 +57,7 @@ describe("layeringRules", () => {
     assert.deepEqual(layeringRules(null), {
       band: null,
       temperatureC: null,
-      swingMinC: null,
+      minCapospallaC: null,
       escursioneC: null,
       warmthMin: 1,
       warmthMax: 5,
@@ -67,6 +67,8 @@ describe("layeringRules", () => {
       strati: false,
       capospallaPerFreddo: false,
       stratoRimovibile: false,
+      perOccasione: false,
+      occasione: null,
     });
   });
 
@@ -126,12 +128,21 @@ describe("layeringRules", () => {
     assert.equal(layeringRules({ ...weather(20), precipitationProbability: 49 }).pioggia, false);
   });
 
-  test("senza previsione oraria conta anche la minima del giorno: 27 °C ora ma 18 °C di minima", () => {
+  test("senza previsione oraria l'esclusione guarda solo la percepita di adesso: 27 °C ora, 18 °C di minima", () => {
     const r = layeringRules({ ...weather(27), minC: 18 });
     assert.equal(r.band, "caldo", "la fascia resta quella di adesso");
-    assert.equal(r.outerwear, "facoltativo", "escluso solo se anche la minima è da caldo");
+    assert.equal(r.outerwear, "escluso");
     assert.equal(r.escursioneC, 9);
     assert.equal(r.stratoRimovibile, false, "con la minima a 18 °C niente strati");
+  });
+
+  test("senza previsione oraria la minima del giorno (5 °C) con 20 °C percepiti: capospalla facoltativo, strati sì", () => {
+    const r = layeringRules({ ...weather(20), minC: 5 });
+    assert.equal(r.outerwear, "facoltativo");
+    assert.equal(r.capospallaPerFreddo, false);
+    assert.equal(r.strati, true);
+    assert.equal(r.stratoRimovibile, true);
+    assert.equal(r.escursioneC, 15);
   });
 
   test("28 °C con pioggia (63): capospalla obbligatorio ma sempre leggero", () => {
