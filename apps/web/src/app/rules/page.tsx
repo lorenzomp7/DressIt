@@ -135,7 +135,7 @@ export default function RulesPage() {
             {rules.length}/{limit}
           </span>
           <span className="sr-only">
-            {rules.length} regole su {limit}
+            {rules.length === 1 ? "1 regola" : `${rules.length} regole`} su {limit}
           </span>
         </p>
       </div>
