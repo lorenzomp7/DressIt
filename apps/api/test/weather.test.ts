@@ -304,6 +304,7 @@ test("inferEventTime: parole del messaggio → ora locale dell'occasione", () =>
     ["per ora niente, domani sera cena", "2026-12-01T20:00"],
     ["domani a quest'ora", "2026-12-01T14:00"],
     ["ora che fa freddo cosa metto stasera?", null],
+    ["a che ora chiude? stasera", "2026-11-30T20:00"],
     ["tra un'ora esco, stasera cena", "2026-11-30T20:00"],
     ["l'ora di cena stasera", "2026-11-30T20:00"],
     ["adesso piove ma domani mattina ho un colloquio", "2026-12-01T08:00"],

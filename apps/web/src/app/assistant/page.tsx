@@ -192,17 +192,24 @@ function Assistant() {
           aria-label={weather && useWeather ? `Meteo: ${weatherChip(weather).join(", ")}` : undefined}
         >
           {weather && useWeather ? (
-            // Each piece is unbreakable and carries its own trailing «·», so a line never starts with it;
-            // the icon travels with the first piece.
-            weatherChip(weather).map((part, i, all) => (
-              <span key={i}>
-                {i > 0 && " "}
-                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                  {i === 0 && <CloudSun className="size-4 shrink-0" aria-hidden />}
-                  {i < all.length - 1 ? `${part} ·` : part}
+            // Each chunk is unbreakable and a piece carries its own trailing «·», so a line never starts
+            // with it; the first piece («dopodomani 20:00–23:00») may wrap after the day, and the icon
+            // travels with the first chunk.
+            weatherChip(weather)
+              .flatMap((part, i, all) => {
+                const text = i < all.length - 1 ? `${part} ·` : part;
+                const chunks = i === 0 ? text.split(/ (.*)/s).filter(Boolean) : [text];
+                return chunks.map((chunk, j) => ({ chunk, icon: i === 0 && j === 0 }));
+              })
+              .map(({ chunk, icon }, k) => (
+                <span key={k}>
+                  {k > 0 && " "}
+                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap align-middle">
+                    {icon && <CloudSun className="size-4 shrink-0" aria-hidden />}
+                    {chunk}
+                  </span>
                 </span>
-              </span>
-            ))
+              ))
           ) : (
             <span className="inline-flex items-center gap-1.5">
               <MapPin className="size-4" aria-hidden /> Meteo {useWeather ? "attivo" : "spento"}

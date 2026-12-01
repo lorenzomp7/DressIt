@@ -292,8 +292,8 @@ function readClock(t: string): { hour: number; evening: boolean; night: boolean 
   };
 }
 
-/** «ora» that is not «now»: «un'ora», «all'ora di pranzo», «per ora», «quest'ora», «ora di»… */
-const ORA_NOT_NOW = /\b(?:un|all|quest|l|dell)['’]ora\b|\bper ora\b|\bora di\b/g;
+/** «ora» that is not «now»: «un'ora», «all'ora di pranzo», «per ora», «quest'ora», «ora di», «che ora»… */
+const ORA_NOT_NOW = /\b(?:un|all|quest|l|dell)['’]ora\b|\b(?:per|che) ora\b|\bora di\b/g;
 
 /**
  * Like inferEventTime, but tells apart «now» from «no hint». Another day (domani, domattina,
