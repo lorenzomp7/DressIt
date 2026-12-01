@@ -2,6 +2,7 @@
 // chiusa, quindi qui si verificano autenticazione e validazione degli input, che
 // avvengono prima di qualsiasi query.
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,6 +51,38 @@ test("le rotte protette rispondono 401 senza token o con token non valido", asyn
   }
   const forged = await app.inject({ method: "GET", url: "/items", headers: auth("token.non.valido") });
   assert.equal(forged.statusCode, 401);
+});
+
+/** JWT HS256 firmato a mano con il segreto del test, senza passare da @fastify/jwt. */
+function handmadeJwt(payload: Record<string, unknown>): string {
+  const b64 = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const body = `${b64({ alg: "HS256", typ: "JWT" })}.${b64(payload)}`;
+  const signature = createHmac("sha256", process.env.JWT_SECRET!).update(body).digest("base64url");
+  return `${body}.${signature}`;
+}
+
+// Contesto: GHSA-x937-hj6v-793p (fast-jwt <=6.3.3 poteva accettare dalla cache del verificatore
+// un token scaduto senza iat). In DressIt la cache dei token di fast-jwt non è attiva, quindi questo
+// test non dimostra la correzione: verifica che un token scaduto senza iat sia rifiutato anche a
+// richieste ripetute, così una futura attivazione della cache o un cambio di default non passa inosservato.
+test("un token scaduto senza iat è rifiutato anche a richieste ripetute", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const sub = "00000000-0000-4000-8000-000000000002";
+  // Controllo: lo stesso token costruito a mano ma non scaduto supera l'autenticazione
+  // e arriva alla validazione delle coordinate (400), quindi la firma è corretta.
+  const valid = await app.inject({
+    method: "GET",
+    url: "/weather?lat=999&lon=9",
+    headers: auth(handmadeJwt({ sub, exp: now + 600 })),
+  });
+  assert.equal(valid.statusCode, 400);
+  // Scaduto da un minuto e senza iat. Coordinate non valide: se l'autenticazione lo lasciasse
+  // passare, la risposta sarebbe un 400 netto, senza richieste al servizio meteo.
+  const expired = handmadeJwt({ sub, exp: now - 60 });
+  for (const attempt of [1, 2]) {
+    const res = await app.inject({ method: "GET", url: "/weather?lat=999&lon=9", headers: auth(expired) });
+    assert.equal(res.statusCode, 401, `tentativo ${attempt}`);
+  }
 });
 
 test("le rotte admin rispondono 403 a un utente normale", async () => {

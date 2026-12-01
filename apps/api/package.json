@@ -12,19 +12,19 @@
   },
   "dependencies": {
     "@fastify/cors": "^11.3.0",
-    "@fastify/jwt": "^10.2.2",
+    "@fastify/jwt": "^10.2.9",
     "@fastify/multipart": "^10.1.2",
     "@fastify/rate-limit": "^11.2.0",
-    "@fastify/static": "^10.1.5",
+    "@fastify/static": "^10.1.12",
     "@google/genai": "^2.27.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "bcryptjs": "^3.0.3",
     "cloudinary": "^2.11.0",
-    "fastify": "^5.12.5",
+    "fastify": "^5.12.8",
     "fastify-plugin": "^6.0.0",
     "pg": "^8.23.1",
     "sharp": "^0.35.5",
-    "zod": "^4.6.5"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
