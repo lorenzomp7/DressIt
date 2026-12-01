@@ -638,6 +638,28 @@ export const VARIETY_CATEGORIES: ReadonlySet<Category> = new Set(["top", "bottom
 /** Giorni indietro in cui una combinazione già indossata viene segnalata. */
 export const RECENT_COMBINATION_DAYS = 14;
 
+/** Un giorno della memoria degli utilizzi: tutti i capi del giorno e, se registrati, i look interi (modifica 4). */
+export interface VarietyDay {
+  date: string;
+  itemIds: string[];
+  looks?: { itemIds: string[] }[];
+}
+
+/**
+ * Le combinazioni indossate in un giorno, per le combinazioni recenti (modifica 8 con i look salvati).
+ * Senza look è l'insieme dei capi del giorno. Con i look è ogni look intero, più i capi confermati a
+ * parte (fuori da ogni look) come un'altra combinazione: così un look di giorno e uno di sera non
+ * formano una combinazione mista che non è mai stata indossata. Un capo confermato a parte e anche in
+ * un look conta solo nel look (lo storico del giorno non distingue le due conferme).
+ */
+export function wornCombinations(day: VarietyDay): string[][] {
+  const looks = (day.looks ?? []).map((l) => l.itemIds).filter((ids) => ids.length > 0);
+  if (looks.length === 0) return [day.itemIds];
+  const inLooks = new Set(looks.flat());
+  const direct = day.itemIds.filter((id) => !inLooks.has(id));
+  return direct.length > 0 ? [...looks, direct] : looks;
+}
+
 /** Giorno YYYY-MM-DD più `days` giorni. */
 export function addDays(day: string, days: number): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
@@ -721,7 +743,7 @@ export interface ValidationContext {
    * Memoria degli utilizzi per i controlli di varietà: oggi (giorno locale), il giorno dell'occasione
    * (`day`, se non è oggi: «ieri» diventa il giorno prima dell'occasione) e i giorni registrati.
    */
-  variety?: { today: string; day?: string; history: { date: string; itemIds: string[] }[] };
+  variety?: { today: string; day?: string; history: VarietyDay[] };
 }
 
 export interface OutfitCheck {
@@ -911,12 +933,14 @@ export function validateOutfit(itemIds: string[], ctx: ValidationContext): Outfi
       );
     }
 
-    // La stessa base (almeno 2 capi) già indossata nei 14 giorni fino all'occasione: si segnala il giorno più recente.
+    // La stessa base (almeno 2 capi) già indossata nei 14 giorni fino all'occasione, tutta nello stesso look
+    // (o tra i capi del giorno, se quel giorno non ha look): si segnala il giorno più recente.
     const base = items.filter((i) => VARIETY_CATEGORIES.has(i.category));
     if (base.length >= 2) {
       const from = addDays(day, -RECENT_COMBINATION_DAYS);
+      const sameBase = (d: VarietyDay) => wornCombinations(d).some((ids) => base.every((i) => ids.includes(i.id)));
       const worn = history
-        .filter((d) => d.date >= from && d.date <= day && base.every((i) => d.itemIds.includes(i.id)))
+        .filter((d) => d.date >= from && d.date <= day && sameBase(d))
         .sort((a, b) => b.date.localeCompare(a.date))[0];
       if (worn) {
         const when = dayLabel(worn.date, today);

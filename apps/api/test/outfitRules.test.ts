@@ -19,8 +19,10 @@ import {
   selectEligible,
   subcategoryKey,
   validateOutfit,
+  wornCombinations,
   type LayeringRules,
   type MismatchRule,
+  type VarietyDay,
 } from "../src/services/outfitRules.js";
 import type { WeatherSummary } from "../src/services/weather.js";
 
@@ -658,7 +660,7 @@ describe("varietà (modifica 8)", () => {
   function check(
     ids: Item[],
     wardrobe: Item[],
-    history: { date: string; itemIds: string[] }[],
+    history: VarietyDay[],
     extra: { rules?: LayeringRules; forbiddenPairs?: [string, string][]; rescuedIds?: string[] } = {},
   ) {
     return validateOutfit(
@@ -733,6 +735,33 @@ describe("varietà (modifica 8)", () => {
     const alone = check([dress, sneakers], [dress, sneakers], [day(addDays(TODAY, -3), dress, sneakers)]);
     assert.deepEqual(variety(alone), [], "un solo capo della base non è una combinazione");
     assert.equal(variety(check([camicia, chino], wardrobe, [day(addDays(TODAY, -2), camicia)])).length, 0, "serve tutta la base");
+  });
+
+  test("combinazione recente con i look salvati: confronto con i look interi del giorno, non con l'unione", () => {
+    const maglietta = named("top", "Maglietta");
+    const wardrobe = [camicia, maglietta, jeans, chino, sneakers];
+    const ids = (...items: Item[]) => items.map((i) => i.id);
+    const date = addDays(TODAY, -3);
+    // Giorno: camicia + chino; sera: maglietta + jeans. L'unione dei capi del giorno li contiene tutti.
+    const twoLooks: VarietyDay = {
+      date,
+      itemIds: ids(camicia, maglietta, jeans, chino, sneakers),
+      looks: [{ itemIds: ids(camicia, chino, sneakers) }, { itemIds: ids(maglietta, jeans) }],
+    };
+    const varietyMessages = (outfit: Item[], history: VarietyDay[]) => variety(check(outfit, wardrobe, history)).map((p) => p.message);
+    assert.deepEqual(varietyMessages([camicia, jeans, sneakers], [twoLooks]), [], "camicia del giorno + jeans della sera: mai indossati insieme");
+    assert.deepEqual(varietyMessages([camicia, chino, sneakers], [twoLooks]), ["Questa combinazione l'hai già indossata il 28 novembre."]);
+    assert.deepEqual(varietyMessages([maglietta, jeans], [twoLooks]), ["Questa combinazione l'hai già indossata il 28 novembre."]);
+    // Senza look resta l'insieme dei capi del giorno (anche con looks vuoto).
+    const plain = { date, itemIds: twoLooks.itemIds };
+    assert.equal(varietyMessages([camicia, jeans, sneakers], [plain]).length, 1);
+    assert.equal(varietyMessages([camicia, jeans, sneakers], [{ ...plain, looks: [] }]).length, 1);
+    // Capi confermati a parte nello stesso giorno di un look: sono un'altra combinazione.
+    const mixed: VarietyDay = { date, itemIds: ids(camicia, chino, maglietta, jeans), looks: [{ itemIds: ids(camicia, chino) }] };
+    assert.deepEqual(wornCombinations(mixed), [ids(camicia, chino), ids(maglietta, jeans)]);
+    assert.equal(varietyMessages([maglietta, jeans], [mixed]).length, 1, "conferma diretta di maglietta + jeans");
+    assert.deepEqual(varietyMessages([camicia, jeans], [mixed]), [], "il look e la conferma diretta non si mescolano");
+    assert.deepEqual(wornCombinations(plain), [plain.itemIds]);
   });
 
   test("correctionPrompt include i capi di ieri sostituibili, non le combinazioni recenti", () => {

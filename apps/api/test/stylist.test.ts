@@ -558,6 +558,44 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     assert.deepEqual(res.outfits[0].warnings, [`Questa combinazione l'hai già indossata il ${label}.`]);
   });
 
+  test("varietà con i look salvati: la combinazione recente si confronta con i look interi del giorno", async () => {
+    const { ids, token } = await wardrobe(BASE);
+    const { localDay } = await import("../src/services/outfitRules.js");
+    const date = localDay("Europe/Rome", -3);
+    const label = new Date(`${date}T00:00:00Z`).toLocaleDateString("it-IT", { day: "numeric", month: "long", timeZone: "UTC" });
+    // Due look nello stesso giorno: giorno (camicia, chino, sneakers) e sera (maglietta, shorts).
+    for (const [slot, itemIds] of [
+      ["giorno", [ids.camicia!, ids.chino!, ids.sneakers!]],
+      ["sera", [ids.maglietta!, ids.shorts!]],
+    ] as const) {
+      const res = await app.inject({
+        method: "POST",
+        url: "/outfits/wear",
+        remoteAddress: `127.0.2.${userSeq}`,
+        headers: { authorization: `Bearer ${token}` },
+        payload: { itemIds, title: `Look ${slot}`, slot, date, timezone: "Europe/Rome" },
+      });
+      assert.equal(res.statusCode, 201, res.body);
+    }
+    queue.push({
+      reply: "Ecco.",
+      outfits: [
+        { title: "Misto", item_ids: [ids.camicia!, ids.shorts!, ids.sneakers!] },
+        { title: "Di nuovo", item_ids: [ids.camicia!, ids.chino!, ids.sneakers!] },
+      ],
+    });
+    const res = await suggest(token);
+    assert.equal(bodies.length, 1);
+    assert.deepEqual(
+      res.outfits.map((o: { title: string; warnings: string[] }) => [o.title, o.warnings]),
+      [
+        ["Misto", []],
+        ["Di nuovo", [`Questa combinazione l'hai già indossata il ${label}.`]],
+      ],
+      "camicia del giorno + shorts della sera non sono mai stati indossati insieme",
+    );
+  });
+
   test("varietà nel ramo composto: sceglie l'altro top senza chiamate e spiega il bottom di ieri", async () => {
     const { userId, ids, token } = await wardrobe({ maglietta: ["top", 1], camicia: ["top", 2], chino: ["bottom", 2], sneakers: ["shoes", 2] });
     await wornOn(userId, [ids.camicia!], 10);

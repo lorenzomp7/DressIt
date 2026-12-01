@@ -46,7 +46,9 @@ La varietà è controllata anche nel codice, dopo la risposta del modello (capi 
   una volta al modello di sostituirlo;
 - senza alternative il capo resta, con la spiegazione («è l’unico capo «Sotto» adatto a oggi», «anche
   gli altri li hai messi ieri», «hanno uno stile troppo diverso»);
-- una combinazione già indossata negli ultimi 14 giorni viene solo segnalata, con la data.
+- una combinazione già indossata negli ultimi 14 giorni viene solo segnalata, con la data; nei giorni con
+  look registrati il confronto è con ciascun look intero (un look di giorno e uno di sera non formano una
+  combinazione mista), negli altri con tutti i capi del giorno.
 Per un’occasione futura (selettore «Quando» o ora nel messaggio) i giorni contano da quella: per domani
 il capo «di ieri» è quello messo oggi.
 Non è un divieto assoluto: sono avvisi sull’outfit e una richiesta esplicita dell’utente ha priorità.
