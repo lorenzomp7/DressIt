@@ -7,6 +7,7 @@ import type {
   Item,
   MismatchRule,
   OutfitSuggestion,
+  ReplacedPlan,
   SavedOutfit,
   Slot,
   User,
@@ -175,11 +176,12 @@ export const api = {
     request<{ entries: CalendarEntry[] }>(`/outfits/calendar?from=${from}&to=${to}&timezone=${encodeURIComponent(timeZone())}`).then(
       (r) => r.entries,
     ),
+  /** Sostituisce il piano aperto dello stesso giorno e momento: `replaced` dice quale look era (o null). */
   planOutfit: (outfitId: string, plannedOn: string, slot: Slot = "giorno") =>
-    request<{ entry: CalendarEntry }>("/outfits/calendar", {
+    request<{ entry: CalendarEntry; replaced: ReplacedPlan | null }>("/outfits/calendar", {
       method: "POST",
       body: json({ outfitId, plannedOn, slot, timezone: timeZone() }),
-    }).then((r) => r.entry),
+    }),
   /** Conferma un look pianificato come indossato (di base oggi). */
   confirmEntry: (id: string, date?: string) =>
     request<{ entry: CalendarEntry }>(`/outfits/calendar/${id}/wear`, {

@@ -666,4 +666,43 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
       assert.equal((await deleteItem(USER_A, rows[0]!.id))?.lastWornAt, yesterday);
     });
   });
+  describe("modifiche 3/7: pianificare dall'outfit restituisce il piano sostituito", () => {
+    test("replaced: null se il giorno e il momento erano liberi o il look è lo stesso, altrimenti il look precedente", async () => {
+      const tomorrow = dayIn(TZ, -1);
+      const look = async (title: string, itemIds: string[]) =>
+        (await http(USER_A, "POST", "/outfits", { title, itemIds })).body.outfit.id as string;
+      const a = await look("Cena A", [ids.camicia!, ids.jeans!]);
+      const b = await look("Cena B", [ids.jeans!, ids.giacca!]);
+      const plan = (outfitId: string, slot = "sera") =>
+        http(USER_A, "POST", "/outfits/calendar", { outfitId, plannedOn: tomorrow, slot, timezone: TZ });
+
+      const first = await plan(a);
+      assert.equal(first.status, 201);
+      assert.equal(first.body.replaced, null);
+      assert.equal((await plan(a)).body.replaced, null, "lo stesso look ripianificato non sostituisce niente");
+
+      const second = await plan(b);
+      assert.equal(second.status, 201);
+      assert.deepEqual(second.body.replaced, { outfitId: a, title: "Cena A" });
+      assert.equal(second.body.entry.id, first.body.entry.id, "il piano aperto del momento è uno solo");
+      assert.equal(second.body.entry.title, "Cena B");
+
+      // «Annulla» nella PWA: ripianifica il look sostituito.
+      const undo = await plan(a);
+      assert.deepEqual(undo.body.replaced, { outfitId: b, title: "Cena B" });
+      assert.equal(undo.body.entry.title, "Cena A");
+
+      const day = await plan(b, "giorno");
+      assert.equal(day.body.replaced, null, "un altro momento dello stesso giorno è libero");
+
+      // Un look di un altro utente non si pianifica e non rivela il piano.
+      assert.equal((await http(USER_B, "POST", "/outfits/calendar", { outfitId: a, plannedOn: tomorrow, slot: "sera" })).status, 404);
+
+      for (const entry of [first.body.entry.id, day.body.entry.id]) {
+        assert.equal((await http(USER_A, "DELETE", `/outfits/calendar/${entry}`)).status, 204);
+      }
+      await http(USER_A, "DELETE", `/outfits/${a}`);
+      await http(USER_A, "DELETE", `/outfits/${b}`);
+    });
+  });
 });

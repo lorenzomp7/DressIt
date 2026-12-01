@@ -106,7 +106,7 @@ export default async function lookRoutes(app: FastifyInstance) {
     return { entries: await calendar.listCalendar(request.user.sub, from, to, dayIn(timezone)) };
   });
 
-  /** Plan a saved look from today up to 60 days ahead; replaces the open plan of that day and moment. */
+  /** Plan a saved look from today up to 60 days ahead; replaces the open plan of that day and moment → { entry, replaced }. */
   app.post("/outfits/calendar", async (request, reply) => {
     const body = PlanSchema.safeParse(request.body);
     if (!body.success) return reply.code(400).send({ error: "Dati non validi" });
@@ -117,7 +117,8 @@ export default async function lookRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: `Si può pianificare al massimo ${MAX_PLAN_DAYS_AHEAD} giorni avanti.` });
     }
     const result = await calendar.planOutfit(request.user.sub, { outfitId, plannedOn, slot }, today);
-    return isError(result) ? sendCalendarError(reply, result.error) : reply.code(201).send({ entry: result });
+    // replaced: the look of the open plan this one took the place of (for «Annulla» in the PWA), or null.
+    return isError(result) ? sendCalendarError(reply, result.error) : reply.code(201).send(result);
   });
 
   /** Confirm a planned look as worn (today or a past day): only now it enters the memory. */

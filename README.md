@@ -40,7 +40,9 @@ eventi distinti, ma un capo conta una volta al giorno. L'ultimo utilizzo di un c
 `YYYY-MM-DD`) si calcola sempre dallo storico.
 Per un'occasione di un altro giorno (meteo dell'occasione con un giorno diverso da oggi) la card dello
 stylist propone «Pianifica per domani» (o il giorno) invece di «Indosso questo oggi»: salva il look, se
-non lo è già, e lo mette nel calendario di quel giorno (sera dalle 17).
+non lo è già, e lo mette nel calendario di quel giorno (sera dalle 17). Se prende il posto di un altro
+look pianificato per lo stesso momento lo dice («Sostituisce «Cena» per domani sera») e «Annulla» rimette
+quel look; se nel frattempo il piano è cambiato (per esempio da un'altra scheda) «Annulla» non tocca nulla.
 La migrazione conserva l’ultimo utilizzo già noto; non ricostruisce lo storico precedente.
 La varietà è controllata anche nel codice, dopo la risposta del modello (capi sopra, sotto e abiti):
 - un capo indossato ieri, se c’è un’alternativa adatta della stessa categoria (non di ieri, di stile
@@ -160,7 +162,7 @@ DressIt/
 | `DELETE` | `/items/wear?date&itemIds=a,b` | annulla le conferme dirette di quel giorno (senza `itemIds`: tutte) → `{ removed }` |
 | `GET` · `POST` | `/outfits` | look salvati · `{ title, itemIds, source?, favourite?, fromEntryId? }` (201, o 200 se la card AI è già salvata) |
 | `GET` · `PATCH` · `DELETE` | `/outfits/:id` | un look: rinomina, preferito, capi (`itemIds` nel nuovo ordine) |
-| `GET` · `POST` | `/outfits/calendar` | `?from&to&timezone` (massimo 62 giorni) → `{ entries }` · `{ outfitId, plannedOn, slot?, timezone? }` pianifica |
+| `GET` · `POST` | `/outfits/calendar` | `?from&to&timezone` (massimo 62 giorni) → `{ entries }` · `{ outfitId, plannedOn, slot?, timezone? }` pianifica → `{ entry, replaced }` (`replaced`: `{ outfitId, title }` del piano aperto sostituito nello stesso giorno e momento, o `null`) |
 | `POST` · `DELETE` | `/outfits/calendar/:id/wear` | conferma un look pianificato come indossato (`{ date?, timezone? }`) · annulla la conferma |
 | `DELETE` | `/outfits/calendar/:id` | toglie una voce del calendario (e i suoi utilizzi) |
 | `POST` | `/outfits/wear` | `{ outfitId }` oppure `{ itemIds, title? }`, più `date?`, `slot?` (giorno, sera, altro), `timezone?` → `{ entry, outcome }` |

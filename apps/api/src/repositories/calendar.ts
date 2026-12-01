@@ -144,21 +144,43 @@ async function sameDayOnConflict<T>(run: () => Promise<CalendarResult<T>>): Prom
   }
 }
 
-/** Plan a saved look for a day and moment; replaces the open plan already there. */
+/** The look whose open plan was replaced by a new plan of the same day and moment. */
+export interface ReplacedPlan {
+  outfitId: string;
+  title: string;
+}
+
+/**
+ * Plan a saved look for a day and moment; replaces the open plan already there and says which look it
+ * was (`replaced`, null if there was none or it was the same look), so the PWA can undo by planning it again.
+ */
 export function planOutfit(
   userId: string,
   input: { outfitId: string; plannedOn: string; slot: Slot },
   today: string,
-): Promise<CalendarResult<CalendarEntry>> {
-  return withTransaction<CalendarResult<CalendarEntry>>(async (client) => {
+): Promise<CalendarResult<{ entry: CalendarEntry; replaced: ReplacedPlan | null }>> {
+  return withTransaction<CalendarResult<{ entry: CalendarEntry; replaced: ReplacedPlan | null }>>(async (client) => {
+    // Two plans of the same day at once: the second waits and reads the first as the one it replaces.
+    // Lock order shared with confirmEntry: the day first, then the look.
+    await lockWearDay(client, userId, input.plannedOn);
     if (!(await lockOutfit(client, userId, input.outfitId))) return { rollback: { error: "outfit" } };
+    const previous = await client.query<{ outfit_id: string | null; title: string }>(
+      `SELECT c.outfit_id, COALESCE(c.title, o.title, 'Look') AS title
+       FROM outfit_calendar c LEFT JOIN outfits o ON o.id = c.outfit_id
+       WHERE c.user_id = $1 AND c.planned_on = $2 AND c.slot = $3 AND c.worn_on IS NULL
+       FOR UPDATE OF c`,
+      [userId, input.plannedOn, input.slot],
+    );
+    const old = previous.rows[0];
+    const replaced =
+      old?.outfit_id && old.outfit_id !== input.outfitId ? { outfitId: old.outfit_id, title: old.title } : null;
     const { rows } = await client.query<{ id: string }>(
       `INSERT INTO outfit_calendar (user_id, outfit_id, planned_on, slot) VALUES ($1, $2, $3, $4)
        ON CONFLICT (user_id, planned_on, slot) WHERE worn_on IS NULL DO UPDATE SET outfit_id = EXCLUDED.outfit_id
        RETURNING id`,
       [userId, input.outfitId, input.plannedOn, input.slot],
     );
-    return loadEntry(client, userId, rows[0]!.id, today);
+    return { entry: await loadEntry(client, userId, rows[0]!.id, today), replaced };
   });
 }
 

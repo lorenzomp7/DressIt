@@ -35,13 +35,13 @@ export default function WardrobePage() {
           <h1 className="text-2xl font-bold tracking-tight">Il tuo armadio</h1>
         </div>
         <div className="flex items-center gap-1">
-          {/* Area di tocco di 44 px. */}
+          {/* Regole e pannello admin: area di tocco di 44 px. */}
           <Link href="/rules" aria-label="Regole di abbinamento" className="grid size-11 place-items-center rounded-full text-muted">
             <Ban className="size-5" aria-hidden />
           </Link>
           {user?.isAdmin && (
-            <Link href="/admin" aria-label="Pannello admin" className="rounded-full p-2 text-accent">
-              <ShieldCheck className="size-5" />
+            <Link href="/admin" aria-label="Pannello admin" className="grid size-11 place-items-center rounded-full text-accent">
+              <ShieldCheck className="size-5" aria-hidden />
             </Link>
           )}
           <button type="button" onClick={signOut} aria-label="Esci" className="rounded-full p-2 text-muted">

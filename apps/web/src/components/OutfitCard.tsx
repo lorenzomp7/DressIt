@@ -24,6 +24,8 @@ export function OutfitCard({ outfit, occasion }: { outfit: Outfit; occasion?: Fu
   const [savedId, setSavedId] = useState<string | null>(null);
   /** Voce del calendario registrata da questa card prima di salvarla: conta per il look salvato. */
   const [wornEntryId, setWornEntryId] = useState<string | null>(null);
+  /** Look del piano sostituito da «Pianifica per…» (titolo e quando), mostrato accanto al pulsante. */
+  const [replaced, setReplaced] = useState<{ title: string; when: string } | null>(null);
   /** Messaggio letto dagli screen reader (regione aria-live) e mostrato sotto i pulsanti. */
   const [notice, setNotice] = useState<{ text: string; visible: boolean } | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -88,22 +90,42 @@ export function OutfitCard({ outfit, occasion }: { outfit: Outfit; occasion?: Fu
 
   async function plan(when: FutureOccasion) {
     setState("saving");
+    setReplaced(null);
     try {
       let outfitId = savedId;
       if (!outfitId) {
         const saved = await api.createOutfit({
-          title: outfit.title.slice(0, 80) || "Look",
+          title: outfit.title.trim().slice(0, 80) || "Look",
           source: "ai",
           itemIds: outfit.items.map((i) => i.id),
         });
         outfitId = saved.id;
         setSavedId(outfitId);
       }
-      const entry = await api.planOutfit(outfitId, when.day, when.slot);
+      const ours = outfitId;
+      const { entry, replaced: previous } = await api.planOutfit(ours, when.day, when.slot);
+      const whenText = `${when.label}${when.slot === "sera" ? " sera" : ""}`;
       setState("done");
-      // «Annulla» toglie solo il piano: il look resta salvato.
-      offerUndo(() => api.deleteEntry(entry.id));
-      say(`Pianificato per ${when.label} in «I miei look». Puoi annullare per ${UNDO_MS / 1000} secondi.`, false);
+      if (previous) setReplaced({ title: previous.title, when: whenText });
+      // «Annulla» disfa solo il piano (il look resta salvato): rimette il look sostituito o toglie la voce,
+      // ma solo se il piano è ancora questo look (un'altra scheda può averlo cambiato nel frattempo).
+      offerUndo(async () => {
+        const current = (await api.calendar(when.day, when.day)).find((e) => e.id === entry.id);
+        if (current?.status !== "pianificato" || current.outfitId !== ours) {
+          return `Il piano per ${whenText} è cambiato nel frattempo: non ho annullato nulla.`;
+        }
+        if (previous) {
+          await api.planOutfit(previous.outfitId, when.day, when.slot);
+          return `Annullato: per ${whenText} torna «${previous.title}».`;
+        }
+        await api.deleteEntry(entry.id);
+        return "Annullato: tolto dal calendario.";
+      });
+      say(
+        `Pianificato per ${whenText} in «I miei look»${previous ? `, al posto di «${previous.title}»` : ""}. ` +
+          `Puoi annullare per ${UNDO_MS / 1000} secondi.`,
+        false,
+      );
     } catch {
       setState("error");
       say("Pianificazione non riuscita: riprova.");
@@ -134,9 +156,11 @@ export function OutfitCard({ outfit, occasion }: { outfit: Outfit; occasion?: Fu
     clearUndo();
     setState("saving");
     try {
-      await action();
+      const result = await action();
       setState("idle");
-      say(occasion ? "Annullato: tolto dal calendario." : "Annullato: tolto dalla memoria di oggi.");
+      setReplaced(null);
+      // Le azioni di «Pianifica» dicono loro com'è andata.
+      say(typeof result === "string" ? result : "Annullato: tolto dalla memoria di oggi.");
     } catch {
       setState("done");
       say(
@@ -192,24 +216,31 @@ export function OutfitCard({ outfit, occasion }: { outfit: Outfit; occasion?: Fu
       ) : (
         <>
           {occasion ? (
-            <button
-              type="button"
-              onClick={() => plan(occasion)}
-              disabled={state === "saving" || state === "done"}
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent disabled:opacity-70"
-            >
-              {state === "done" ? (
-                <>
-                  <Check className="size-4" aria-hidden /> Pianificato per {occasion.label}
-                </>
-              ) : state === "error" ? (
-                "Riprova"
-              ) : (
-                <>
-                  <CalendarPlus className="size-4" aria-hidden /> Pianifica per {occasion.label}
-                </>
+            <>
+              <button
+                type="button"
+                onClick={() => plan(occasion)}
+                disabled={state === "saving" || state === "done"}
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent disabled:opacity-70"
+              >
+                {state === "done" ? (
+                  <>
+                    <Check className="size-4" aria-hidden /> Pianificato per {occasion.label}
+                  </>
+                ) : state === "error" ? (
+                  "Riprova"
+                ) : (
+                  <>
+                    <CalendarPlus className="size-4" aria-hidden /> Pianifica per {occasion.label}
+                  </>
+                )}
+              </button>
+              {state === "done" && replaced && (
+                <p className="mt-1.5 text-center text-xs text-muted">
+                  Sostituisce «{replaced.title}» per {replaced.when}
+                </p>
               )}
-            </button>
+            </>
           ) : (
             <button
               type="button"
