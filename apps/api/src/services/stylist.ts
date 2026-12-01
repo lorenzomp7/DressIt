@@ -19,6 +19,7 @@ export interface StylistRequest {
   history: { role: "user" | "assistant"; content: string }[];
   location?: { lat: number; lon: number };
   timezone: string;
+  at?: string;
 }
 
 export interface SuggestedOutfit {
@@ -64,7 +65,10 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
   let history = req.history.slice(-12);
   while (history[0]?.role === "assistant") history = history.slice(1);
 
-  const weather = req.location ? await getWeather(req.location.lat, req.location.lon) : null;
+  const previousText = req.history.findLast((m) => m.role === "user")?.content;
+  const weather = req.location
+    ? await getWeather(req.location.lat, req.location.lon, { at: req.at, text: req.message, previousText })
+    : null;
 
   // Regole di calore e capospalla nel codice: a Gemini arriva solo il guardaroba adatto a oggi.
   // Sotto 2 top e 2 bottom (e nessun abito) non si paga una chiamata: con almeno un top e un bottom

@@ -131,6 +131,8 @@ export const api = {
     history: { role: "user" | "assistant"; content: string }[];
     location?: { lat: number; lon: number };
     timezone: string;
+    /** When the occasion is (ISO 8601): the stylist uses the forecast for that hour. */
+    at?: string;
   }) => request<OutfitSuggestion>("/outfits/suggest", { method: "POST", body: json(body) }),
 
   admin: {
