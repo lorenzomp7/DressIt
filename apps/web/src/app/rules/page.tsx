@@ -235,7 +235,7 @@ function RemoveButton({ label, busy, onClick }: { label: string; busy: boolean; 
       aria-busy={busy}
       className="flex size-10 shrink-0 items-center justify-center rounded-full text-muted disabled:opacity-50"
     >
-      {busy ? <Spinner className="size-4" /> : <X className="size-4" aria-hidden />}
+      {busy ? <Spinner className="size-4" decorative /> : <X className="size-4" aria-hidden />}
     </button>
   );
 }

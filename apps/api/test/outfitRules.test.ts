@@ -4,6 +4,7 @@ import { describe, test } from "node:test";
 import type { Category, Item } from "../src/domain.js";
 import {
   addDays,
+  afterForbiddenOnly,
   composeOutfit,
   correctionPrompt,
   coverage,
@@ -814,6 +815,14 @@ describe("correzioni dopo revisione e QA (modifiche 33 e 8)", () => {
     assert.equal(c.rulesBlocked, false);
     assert.deepEqual(composeOutfit(c.eligible, c.rules, big.forbidden, c.rescuedIds), []);
     assert.ok(performance.now() - started < 2000, "senza bloccare a lungo");
+  });
+
+  test("dopo proposte con sole coppie vietate: componi, regole o (ricerca fermata al tetto) messaggio generico", () => {
+    const small = oddCycle(10);
+    const rules = layeringRules(null);
+    assert.equal(afterForbiddenOnly(findCombination(small.wardrobe, rules, small.forbidden)), "regole");
+    assert.equal(afterForbiddenOnly(findCombination(small.wardrobe, rules, small.forbidden, [], 20)), "generico");
+    assert.equal(afterForbiddenOnly(findCombination(small.wardrobe, rules, small.forbidden.slice(1))), "componi");
   });
 
   test("tipo più lungo di 40 caratteri: la regola col tipo troncato vale per il capo", () => {

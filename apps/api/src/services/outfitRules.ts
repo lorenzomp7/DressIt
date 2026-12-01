@@ -523,6 +523,16 @@ function search(slots: Item[][], banned: Map<string, Set<string>>, budget: { nod
 }
 
 /**
+ * Il modello ha proposto solo outfit con coppie vietate: «componi» se c'è una combinazione che rispetta le
+ * regole, «regole» se la ricerca completa dice che non ce n'è (sono le regole a bloccare), «generico» se si
+ * è fermata al tetto senza trovarne (non si può dire che sia colpa delle regole).
+ */
+export function afterForbiddenOnly(combo: Combination): "componi" | "regole" | "generico" {
+  if (combo.items) return "componi";
+  return combo.truncated ? "generico" : "regole";
+}
+
+/**
  * L'outfit composto dal codice quando i capi adatti sono pochi: un top e un bottom, le scarpe se ci sono,
  * il capospalla se oggi è obbligatorio; per ogni ruolo il capo usato meno di recente che rispetta le regole
  * «Non abbinare» (vedi findCombination). Vuoto se nessuna combinazione le rispetta o se la ricerca si è

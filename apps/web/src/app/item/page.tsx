@@ -342,7 +342,7 @@ function MismatchSection({ item }: { item: Item }) {
                 aria-label={`Togli la regola con ${other.name}`}
                 className="flex size-10 items-center justify-center rounded-full text-muted disabled:opacity-50"
               >
-                {removing.has(rule.id) ? <Spinner className="size-4" /> : <X className="size-4" aria-hidden />}
+                {removing.has(rule.id) ? <Spinner className="size-4" decorative /> : <X className="size-4" aria-hidden />}
               </button>
             </li>
           ))}

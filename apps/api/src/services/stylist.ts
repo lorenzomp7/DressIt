@@ -10,6 +10,7 @@ import {
   composeOutfit,
   correctionPrompt,
   coverage,
+  afterForbiddenOnly,
   expandForbidden,
   findCombination,
   localDay,
@@ -52,6 +53,10 @@ export interface StylistResult {
   /** Le regole «Non abbinare» dell'utente hanno impedito ogni proposta: la reply invita a ricontrollarle. */
   rulesBlocked: boolean;
 }
+
+/** Reply quando non resta nessun outfit e non si può dire che sia colpa delle regole. */
+const GENERIC_EMPTY_REPLY =
+  "Non sono riuscito a comporre un outfit con i capi del tuo armadio: riprova descrivendo l'occasione in un altro modo.";
 
 /** Reply quando le proposte del modello sono state scartate e l'outfit lo compone il codice. */
 const COMPOSED_REPLY = "Ti propongo una combinazione con i capi adatti che non metti da più tempo.";
@@ -227,12 +232,16 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
   const emptied = chosen.response.outfits.length > 0 && outfits.length === 0;
   if (emptied && forbiddenOutfits > 0) {
     // Solo coppie vietate, ma la copertura dice che le regole lasciano combinazioni: la compone il codice,
-    // senza altre chiamate. rulesBlocked solo se non ne trova nessuna.
-    const combo = findCombination(cov.eligible, cov.rules, forbidden, cov.rescuedIds).items;
-    if (!combo) {
-      return { reply: [RULES_BLOCKED_REPLY, ...cov.warnings].join(" "), outfits: [], weather, missingCategories: [], rulesBlocked: true };
+    // senza altre chiamate. rulesBlocked solo se la ricerca completa non ne trova nessuna; se si ferma al
+    // tetto, messaggio generico.
+    const combo = findCombination(cov.eligible, cov.rules, forbidden, cov.rescuedIds);
+    const outcome = afterForbiddenOnly(combo);
+    if (outcome !== "componi") {
+      const rulesBlocked = outcome === "regole";
+      const reply = rulesBlocked ? RULES_BLOCKED_REPLY : GENERIC_EMPTY_REPLY;
+      return { reply: [reply, ...cov.warnings].join(" "), outfits: [], weather, missingCategories: [], rulesBlocked };
     }
-    const check = validateOutfit(combo.map((i) => i.id), ctx);
+    const check = validateOutfit(combo.items!.map((i) => i.id), ctx);
     const outfit: SuggestedOutfit = {
       title: "Proposta con i capi meno usati",
       explanation: `Tra i capi adatti ho scelto quelli che non metti da più tempo: ${check.items.map((i) => i.name).join(", ")}.`,
@@ -244,9 +253,7 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
     };
     return { reply: [COMPOSED_REPLY, ...cov.warnings].join(" "), outfits: [outfit], weather, missingCategories: [], rulesBlocked: false };
   }
-  const reply = emptied
-    ? "Non sono riuscito a comporre un outfit con i capi del tuo armadio: riprova descrivendo l'occasione in un altro modo."
-    : chosen.response.reply;
+  const reply = emptied ? GENERIC_EMPTY_REPLY : chosen.response.reply;
 
   return { reply: [reply, ...cov.warnings].join(" "), outfits, weather, missingCategories: [], rulesBlocked: false };
 }
