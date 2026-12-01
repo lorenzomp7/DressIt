@@ -1,12 +1,15 @@
 import type { Category, Item } from "../domain.js";
 import { recordAiSkip, trackAi } from "../repositories/aiEvents.js";
 import { listItems } from "../repositories/items.js";
+import { listRules } from "../repositories/mismatchRules.js";
 import { listWearHistory } from "../repositories/wearHistory.js";
 import { suggestOutfits, type OutfitRequest, type OutfitResponse } from "./ai.js";
 import {
   composeOutfit,
   correctionPrompt,
   coverage,
+  expandForbidden,
+  mismatchLines,
   validateOutfit,
   type OutfitCheck,
   type OutfitProblem,
@@ -41,7 +44,13 @@ export interface StylistResult {
   weather: WeatherSummary | null;
   /** Categorie da aggiungere quando i capi adatti sono pochi (proposta composta nel codice o nessuna). */
   missingCategories: Category[];
+  /** Le regole «Non abbinare» dell'utente hanno impedito ogni proposta: la reply invita a ricontrollarle. */
+  rulesBlocked: boolean;
 }
+
+const RULES_BLOCKED_REPLY =
+  "Non sono riuscito a comporre un outfit che rispetti le tue regole «Non abbinare»: " +
+  "ricontrollale o descrivi l'occasione in un altro modo.";
 
 /**
  * The stylist for one user, shared by POST /outfits/suggest and the MCP tool suggest_outfit:
@@ -51,13 +60,14 @@ export interface StylistResult {
  * AiError from the model propagates to the caller.
  */
 export async function suggestForUser(userId: string, req: StylistRequest): Promise<StylistResult> {
-  const wardrobe = await listItems(userId);
+  const [wardrobe, mismatchRules] = await Promise.all([listItems(userId), listRules(userId)]);
   if (wardrobe.length === 0) {
     return {
       reply: "Il tuo guardaroba è ancora vuoto! Fotografa qualche capo e poi chiedimi un outfit.",
       outfits: [],
       weather: null,
       missingCategories: [],
+      rulesBlocked: false,
     };
   }
 
@@ -73,14 +83,29 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
   // Regole di calore e capospalla nel codice: a Gemini arriva solo il guardaroba adatto a oggi.
   // Sotto 2 top e 2 bottom (e nessun abito) non si paga una chiamata: con almeno un top e un bottom
   // il codice compone l'unico outfit possibile, altrimenti si dice cosa aggiungere.
-  const cov = coverage(wardrobe, weather);
-  const ctx: ValidationContext = { wardrobe, eligible: cov.eligible, rules: cov.rules, rescuedIds: cov.rescuedIds };
+  // Le regole «Non abbinare» diventano coppie di ID: valgono nella copertura, nell'outfit composto e nel controllo.
+  const forbidden = expandForbidden(wardrobe, mismatchRules);
+  const cov = coverage(wardrobe, weather, undefined, forbidden);
+  const ctx: ValidationContext = {
+    wardrobe,
+    eligible: cov.eligible,
+    rules: cov.rules,
+    rescuedIds: cov.rescuedIds,
+    forbiddenPairs: forbidden,
+  };
   if (!cov.ok) {
-    await recordAiSkip(userId, cov.missing.join(","));
+    await recordAiSkip(userId, cov.rulesBlocked ? "regole" : cov.missing.join(","));
     if (!cov.possible) {
-      return { reply: [cov.message!, ...cov.warnings].join(" "), outfits: [], weather, missingCategories: cov.missing };
+      return {
+        reply: [cov.message!, ...cov.warnings].join(" "),
+        outfits: [],
+        weather,
+        missingCategories: cov.missing,
+        rulesBlocked: cov.rulesBlocked,
+      };
     }
-    const check = validateOutfit(composeOutfit(cov.eligible, cov.rules).map((i) => i.id), ctx);
+    const composed = composeOutfit(cov.eligible, cov.rules, forbidden, cov.rescuedIds);
+    const check = validateOutfit(composed.map((i) => i.id), ctx);
     const outfit: SuggestedOutfit = {
       title: "Proposta con pochi capi",
       explanation: `Tra i capi adatti ho scelto quelli che non metti da più tempo: ${check.items.map((i) => i.name).join(", ")}.`,
@@ -96,6 +121,7 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
       outfits: [outfit],
       weather,
       missingCategories: cov.missing,
+      rulesBlocked: false,
     };
   }
 
@@ -109,6 +135,7 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
     wearHistory,
     rules: cov.rules,
     rescuedIds: cov.rescuedIds,
+    mismatch: mismatchLines(mismatchRules, cov.eligible),
   };
 
   // Never trust the model: every outfit is checked in code (existing IDs, structure, today's rules).
@@ -135,27 +162,38 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
     }
   }
 
+  // Un outfit con una coppia vietata dall'utente non si mostra nemmeno come incompleto.
+  const forbiddenOutfits = chosen.checks.filter(violatesRules).length;
   const outfits = chosen.response.outfits
-    .map((o, i) => ({
+    .map((o, i) => ({ o, check: chosen.checks[i]! }))
+    .filter(({ check }) => check.items.length > 0 && !violatesRules(check))
+    .map(({ o, check }) => ({
       title: o.title,
       explanation: o.explanation,
       missingPiece: o.missing_piece || null,
-      items: chosen.checks[i]!.items,
-      complete: chosen.checks[i]!.ok,
-      problems: userMessages(chosen.checks[i]!, "errore"),
-      warnings: userMessages(chosen.checks[i]!, "avviso"),
+      items: check.items,
+      complete: check.ok,
+      problems: userMessages(check, "errore"),
+      warnings: userMessages(check, "avviso"),
     }))
-    .filter((o) => o.items.length > 0)
     .sort((a, b) => Number(b.complete) - Number(a.complete))
     .slice(0, 3);
 
-  // Il modello aveva proposto outfit ma nessuno conteneva capi dell'armadio: la sua reply li annuncerebbe a vuoto.
-  const reply =
-    chosen.response.outfits.length > 0 && outfits.length === 0
+  // Il modello aveva proposto outfit ma nessuno è rimasto: la sua reply li annuncerebbe a vuoto.
+  const emptied = chosen.response.outfits.length > 0 && outfits.length === 0;
+  const rulesBlocked = emptied && forbiddenOutfits > 0;
+  const reply = rulesBlocked
+    ? RULES_BLOCKED_REPLY
+    : emptied
       ? "Non sono riuscito a comporre un outfit con i capi del tuo armadio: riprova descrivendo l'occasione in un altro modo."
       : chosen.response.reply;
 
-  return { reply: [reply, ...cov.warnings].join(" "), outfits, weather, missingCategories: [] };
+  return { reply: [reply, ...cov.warnings].join(" "), outfits, weather, missingCategories: [], rulesBlocked };
+}
+
+/** L'outfit mette insieme una coppia vietata dalle regole «Non abbinare». */
+function violatesRules(check: OutfitCheck): boolean {
+  return check.problems.some((p) => p.code === "coppia_vietata");
 }
 
 /** I testi per l'utente di una gravità, senza ripetizioni (es. più ID inventati). */
@@ -168,7 +206,7 @@ interface Checked {
   checks: OutfitCheck[];
   /** Outfit che hanno passato il controllo. */
   valid: number;
-  /** Outfit con almeno un capo dell'armadio (quelli che si possono mostrare). */
+  /** Outfit con almeno un capo dell'armadio e senza coppie vietate (quelli che si possono mostrare). */
   shown: number;
 }
 
@@ -178,7 +216,7 @@ function checked(response: OutfitResponse, ctx: ValidationContext): Checked {
     response,
     checks,
     valid: checks.filter((c) => c.ok).length,
-    shown: checks.filter((c) => c.items.length > 0).length,
+    shown: checks.filter((c) => c.items.length > 0 && !violatesRules(c)).length,
   };
 }
 

@@ -9,6 +9,7 @@ Fotografa i tuoi vestiti, l'AI li cataloga e ti suggerisce outfit in base a mete
 - **Stylist in chat:** fino a tre proposte con immagini e spiegazioni, usando i capi del tuo account.
 - **Meteo facoltativo:** la posizione permette di adattare i consigli alle condizioni locali.
 - **Memoria degli utilizzi:** conferma «Indosso questo oggi» per aiutare lo stylist a variare capi e combinazioni.
+- **Regole «Non abbinare»:** due capi precisi (dalla pagina del capo) o due tipi di capo (es. sandali e cappotto, dalla pagina «Non abbinare») che lo stylist non propone mai insieme.
 - **PWA per smartphone:** utilizzabile dal browser e aggiungibile alla schermata Home su Android e iPhone.
 - **Pannello amministratore:** statistiche, utenti, capi e monitoraggio delle chiamate AI.
 
@@ -35,6 +36,17 @@ giorno non duplicano gli utilizzi; il giorno segue il fuso orario del dispositiv
 La migrazione conserva l’ultimo utilizzo già noto; non ricostruisce lo storico precedente.
 La preferenza per la varietà è applicata dal modello AI, non è un divieto assoluto.
 
+## Regole «Non abbinare»
+
+Dalla pagina di un capo («Non abbinare con…») si vietano coppie di capi precisi; dalla pagina
+«Non abbinare» (icona nell'armadio) coppie di tipi di capo: una categoria con un tipo
+(es. Scarpe · sandali + Capispalla · cappotto) o tutta la categoria. Le regole valgono nel codice,
+non solo nel prompt: un outfit con una coppia vietata provoca il secondo tentativo e, se resta,
+viene scartato; l'outfit composto senza Gemini le rispetta. Se con il meteo e le regole non resta
+nessuna combinazione possibile lo stylist non chiama Gemini e invita a ricontrollare le regole
+(link «Controlla le regole» nella chat). Massimo 100 regole per account; eliminare un capo elimina
+le sue regole.
+
 ## Dati e servizi esterni
 
 Account e guardaroba sono salvati sul server in PostgreSQL. Le immagini vengono
@@ -53,7 +65,7 @@ Open-Meteo.
 
 **Flusso "aggiungi capo":** foto dal browser (ridimensionata lato client) → `POST /items` → `sharp` ruota (EXIF), toglie i metadati GPS e ridimensiona a 1024px → **in parallelo** Gemini estrae dalla foto gli attributi in JSON strutturato e l'immagine va su Cloudinary → riga salvata in Postgres.
 
-**Flusso "cosa mi metto?":** la chat invia messaggio, storico e posizione (facoltativa) → l'API carica il guardaroba, legge il meteo da Open-Meteo e **applica nel codice le regole di calore e capospalla** (`services/outfitRules.ts`, sul meteo dell'occasione: fascia di calore dalla finestra dell'occasione, capospalla obbligatorio se tra uscita e rientro si scende sotto 10 °C o piove, escluso solo se anche la minima è sopra 25 °C, uno strato da togliere con un'escursione di almeno 8 gradi) (se nessuna scarpa è adatta resta la più vicina; se serve un capospalla e nessuno è adatto resta il più vicino solo se fuori di un livello di calore, altrimenti diventa facoltativo; sempre con un avviso) → se restano meno di 2 top o 2 bottom (e nessun abito) non chiama Gemini: con almeno un capo sopra e uno sotto compone nel codice una combinazione con i capi usati meno di recente, altrimenti indica cosa aggiungere → altrimenti chiede a Gemini uno o più outfit in JSON strutturato → **ogni outfit è controllato nel codice** (solo ID dell'utente, abito oppure top + bottom, un capo per categoria, scarpe e capospalla quando servono): se qualcuno non passa c'è **un solo secondo tentativo** con gli errori spiegati al modello (vince la risposta con più outfit validi), poi l'outfit arriva marcato «incompleto» e senza «Indosso questo oggi».
+**Flusso "cosa mi metto?":** la chat invia messaggio, storico e posizione (facoltativa) → l'API carica il guardaroba, legge il meteo da Open-Meteo e **applica nel codice le regole di calore e capospalla** (`services/outfitRules.ts`, sul meteo dell'occasione: fascia di calore dalla finestra dell'occasione, capospalla obbligatorio se tra uscita e rientro si scende sotto 10 °C o piove, escluso solo se anche la minima è sopra 25 °C, uno strato da togliere con un'escursione di almeno 8 gradi) (se nessuna scarpa è adatta resta la più vicina; se serve un capospalla e nessuno è adatto resta il più vicino solo se fuori di un livello di calore, altrimenti diventa facoltativo; sempre con un avviso) → se restano meno di 2 top o 2 bottom (e nessun abito) non chiama Gemini: con almeno un capo sopra e uno sotto compone nel codice una combinazione con i capi usati meno di recente (che rispetta le regole «Non abbinare»), altrimenti indica cosa aggiungere; se sono le regole «Non abbinare» a non lasciare nessuna combinazione, invita a ricontrollarle → altrimenti chiede a Gemini uno o più outfit in JSON strutturato → **ogni outfit è controllato nel codice** (solo ID dell'utente, abito oppure top + bottom, un capo per categoria, scarpe e capospalla quando servono, nessuna coppia vietata dalle regole «Non abbinare»): se qualcuno non passa c'è **un solo secondo tentativo** con gli errori spiegati al modello (vince la risposta con più outfit validi), poi l'outfit arriva marcato «incompleto» e senza «Indosso questo oggi».
 
 ## Stack del progetto
 
@@ -124,7 +136,10 @@ DressIt/
 | `PATCH` · `DELETE` | `/items/:id` | modifica manuale / eliminazione (anche dell'immagine) |
 | `POST` | `/items/wear` | `{ itemIds, timezone? }` → registra i capi indossati nel giorno locale |
 | `GET` | `/weather?lat&lon` | meteo attuale |
-| `POST` | `/outfits/suggest` | `{ message, history, location?, timezone }` → `{ reply, outfits[] (con complete, problems), weather, missingCategories }` |
+| `POST` | `/outfits/suggest` | `{ message, history, location?, timezone }` → `{ reply, outfits[] (con complete, problems), weather, missingCategories, rulesBlocked }` |
+| `GET` | `/mismatch-rules` | regole «Non abbinare» `{ rules, limit }`, con nome e foto dei capi |
+| `POST` | `/mismatch-rules` | `{ kind: "capo", itemIds: [a, b] }` o `{ kind: "categoria", a: { category, subcategory? }, b }` → 201 nuova, 200 già presente, 404 capo non tuo, 409 oltre 100 |
+| `DELETE` | `/mismatch-rules/:id` | elimina una regola |
 | `POST` | `/mcp` | server MCP (Streamable HTTP, senza sessioni) con `list_items`, `suggest_outfit`, `log_wear`: vedi sotto |
 | `GET` | `/health` | health check (usato dal workflow di deploy) |
 | `GET` | `/admin/stats` · `/admin/users` · `/admin/items` | **solo admin**: statistiche, utenti, ultimi capi analizzati |

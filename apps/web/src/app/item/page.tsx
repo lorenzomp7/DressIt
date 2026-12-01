@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Trash2 } from "lucide-react";
+import { ArrowLeft, Ban, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
@@ -13,6 +13,7 @@ import {
   type Category,
   type Formality,
   type Item,
+  type MismatchRule,
   type Season,
 } from "@/lib/types";
 
@@ -217,7 +218,193 @@ function ItemEditor() {
           {saving ? <Spinner className="size-5 text-on-accent" /> : saved ? "Salvato ✓" : "Salva modifiche"}
         </button>
       </div>
+
+      <MismatchSection item={item} />
     </>
+  );
+}
+
+/** Tipo di capo confrontabile, come nell'API: minuscole e spazi singoli. */
+const normSub = (v: string) => v.trim().toLocaleLowerCase("it").replace(/\s+/g, " ");
+
+/**
+ * «Non abbinare con…» (modifica 33): le coppie di questo capo da non proporre mai, eliminabili, più le regole
+ * per tipo di capo che lo riguardano (in sola lettura: si gestiscono in /rules).
+ */
+function MismatchSection({ item }: { item: Item }) {
+  const [rules, setRules] = useState<MismatchRule[] | null>(null);
+  const [limit, setLimit] = useState(100);
+  const [others, setOthers] = useState<Item[] | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.mismatchRules
+      .list()
+      .then((r) => {
+        setRules(r.rules);
+        setLimit(r.limit);
+      })
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Regole non disponibili"));
+  }, [item.id]);
+
+  if (!rules) {
+    return error ? (
+      <p role="alert" className="mt-8 text-sm text-danger">
+        {error}
+      </p>
+    ) : null;
+  }
+
+  /** Per ogni regola di capo che lo coinvolge, l'altro capo. */
+  const pairs = rules.flatMap((r) => {
+    if (r.kind !== "capo") return [];
+    const other = r.items.find((i) => i.id !== item.id);
+    return r.items.some((i) => i.id === item.id) && other ? [{ rule: r, other }] : [];
+  });
+  const sub = normSub(item.subcategory);
+  const byType = rules.filter(
+    (r) =>
+      r.kind === "categoria" &&
+      r.categories.some((c) => c.category === item.category && (c.subcategory === "" || c.subcategory === sub)),
+  );
+  const full = rules.length >= limit;
+  const excluded = new Set([item.id, ...pairs.map((p) => p.other.id)]);
+  const candidates = (others ?? []).filter((i) => !excluded.has(i.id));
+  const byCategory = (Object.keys(CATEGORY_LABELS) as Category[])
+    .map((c) => ({ category: c, items: candidates.filter((i) => i.category === c) }))
+    .filter((g) => g.items.length > 0);
+
+  async function openPicker() {
+    setPicking(true);
+    if (others) return;
+    try {
+      setOthers(await api.listItems());
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Errore di caricamento");
+    }
+  }
+
+  async function add(other: Item) {
+    setBusy(true);
+    setError(null);
+    try {
+      const rule = await api.mismatchRules.create({ kind: "capo", itemIds: [item.id, other.id] });
+      setRules((prev) => (prev?.some((r) => r.id === rule.id) ? prev : [rule, ...(prev ?? [])]));
+      setPicking(false);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Salvataggio non riuscito");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(rule: MismatchRule) {
+    setError(null);
+    try {
+      await api.mismatchRules.remove(rule.id);
+      setRules((prev) => prev?.filter((r) => r.id !== rule.id) ?? null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Eliminazione non riuscita");
+    }
+  }
+
+  return (
+    <section className="mt-8 border-t border-line pt-6">
+      <h2 className="mb-1 flex items-center gap-2 font-semibold">
+        <Ban className="size-4 text-accent" aria-hidden /> Non abbinare con…
+      </h2>
+      <p className="mb-3 text-sm text-muted">Lo stylist non proporrà mai questo capo insieme a questi.</p>
+
+      {pairs.length > 0 && (
+        <ul className="mb-3 flex flex-wrap gap-2">
+          {pairs.map(({ rule, other }) => (
+            <li key={rule.id} className="flex items-center gap-1 rounded-full bg-subtle py-1 pl-3 pr-1 text-sm">
+              <span className="max-w-[12rem] truncate">{other.name}</span>
+              <button
+                type="button"
+                onClick={() => remove(rule)}
+                aria-label={`Togli la regola con ${other.name}`}
+                className="rounded-full p-1 text-muted"
+              >
+                <X className="size-4" aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {byType.length > 0 && (
+        <div className="mb-3 text-sm text-muted">
+          <p>Valgono anche le regole per tipo di capo:</p>
+          <ul className="mt-1 list-inside list-disc">
+            {byType.map((r) =>
+              r.kind === "categoria" ? (
+                <li key={r.id}>
+                  {r.categories
+                    .map((c) => `${CATEGORY_LABELS[c.category]} · ${c.subcategory || "tutti"}`)
+                    .join(" + ")}
+                </li>
+              ) : null,
+            )}
+          </ul>
+        </div>
+      )}
+
+      {error && (
+        <p role="alert" className="mb-3 text-sm text-danger">
+          {error}
+        </p>
+      )}
+
+      {!picking ? (
+        <button
+          type="button"
+          onClick={openPicker}
+          disabled={full}
+          className="rounded-xl px-4 py-2 text-sm font-medium ring-1 ring-line disabled:opacity-60"
+        >
+          Non abbinare con…
+        </button>
+      ) : (
+        <div className="rounded-2xl bg-surface p-3 ring-1 ring-line">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm font-medium">Scegli il capo da non abbinare</p>
+            <button type="button" onClick={() => setPicking(false)} className="text-sm text-muted">
+              Chiudi
+            </button>
+          </div>
+          {!others && !error && <Spinner className="mx-auto my-4 size-5" />}
+          {others && byCategory.length === 0 && <p className="text-sm text-muted">Nessun altro capo da scegliere.</p>}
+          {byCategory.map((g) => (
+            <div key={g.category} className="mb-3">
+              <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted">{CATEGORY_LABELS[g.category]}</p>
+              <div className="flex flex-wrap gap-2">
+                {g.items.map((i) => (
+                  <button
+                    key={i.id}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => add(i)}
+                    className="flex max-w-full items-center gap-2 rounded-xl bg-subtle py-1 pl-1 pr-3 text-sm disabled:opacity-60"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={i.imageUrl} alt="" className="size-8 shrink-0 rounded-lg object-cover" />
+                    <span className="truncate">{i.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {full && <p className="mt-2 text-xs text-danger">Hai raggiunto il limite di {limit} regole.</p>}
+
+      <Link href="/rules" className="mt-3 block text-sm font-medium text-accent">
+        Gestisci le regole
+      </Link>
+    </section>
   );
 }
 

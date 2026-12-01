@@ -301,6 +301,8 @@ export interface Coverage {
   warnings: string[];
   /** ID dei capi ammessi in deroga (vedi selectEligible). */
   rescuedIds: string[];
+  /** Senza le regole «Non abbinare» un outfit ci sarebbe: sono le regole a impedirlo (message lo dice). */
+  rulesBlocked: boolean;
 }
 
 function countByCategory(items: Item[]): Record<Category, number> {
@@ -369,20 +371,39 @@ function fewItemsMessage(missing: Category[], rules: LayeringRules): string {
  * Conta i capi che restano dopo le regole di oggi. Con 2 top e 2 bottom (o un abito) si chiama Gemini;
  * con almeno un top e un bottom il codice compone l'unico outfit possibile; altrimenti si risponde
  * subito nominando la categoria da aggiungere. In entrambi i casi senza pagare una chiamata.
+ * Con le coppie vietate (regole «Non abbinare») serve anche almeno una combinazione che le rispetti:
+ * se non c'è, ma senza regole ci sarebbe, la risposta invita a ricontrollare le regole.
  */
 export function coverage(
   wardrobe: Item[],
   weather: WeatherSummary | null,
   baseRules = layeringRules(weather),
+  forbidden: [string, string][] = [],
 ): Coverage {
   const { eligible, warnings, rescuedIds, rules } = selectEligible(wardrobe, baseRules);
   const counts = countByCategory(eligible);
+  const combo = findCombination(eligible, rules, forbidden, rescuedIds);
 
-  const ok = counts.dress >= MIN_DRESSES || (counts.top >= MIN_TOPS && counts.bottom >= MIN_BOTTOMS);
-  const base = { rules, eligible, counts, warnings, rescuedIds };
+  const enough = counts.dress >= MIN_DRESSES || (counts.top >= MIN_TOPS && counts.bottom >= MIN_BOTTOMS);
+  const ok = enough && combo !== null;
+  const base = { rules, eligible, counts, warnings, rescuedIds, rulesBlocked: false };
   if (ok) return { ok, possible: true, ...base, missing: [], message: null };
 
-  const possible = counts.top >= 1 && counts.bottom >= 1;
+  if (combo === null && forbidden.length > 0 && findCombination(eligible, rules, [], rescuedIds) !== null) {
+    return {
+      ok,
+      possible: false,
+      ...base,
+      rulesBlocked: true,
+      missing: [],
+      message:
+        `${when(rules)} con il meteo e le tue regole «Non abbinare» non resta nessun outfit possibile: ` +
+        "ricontrolla le regole (troppe regole possono impedire le proposte).",
+    };
+  }
+
+  // Senza regole che lo impediscano, una combinazione c'è se ci sono un top e un bottom (l'abito basta già per ok).
+  const possible = combo !== null;
   if (possible) {
     const missing = (["top", "bottom"] as const).filter((c) => counts[c] < (c === "top" ? MIN_TOPS : MIN_BOTTOMS));
     return { ok, possible, ...base, missing, message: fewItemsMessage(missing, rules) };
@@ -391,20 +412,140 @@ export function coverage(
   return { ok, possible, ...base, missing, message: blockingMessage(wardrobe, missing, rules) };
 }
 
-/** Il capo usato meno di recente (mai indossato prima di tutti). */
-function leastRecent(items: Item[]): Item | undefined {
-  return [...items].sort((a, b) => (a.lastWornAt ?? "").localeCompare(b.lastWornAt ?? ""))[0];
+/** I capi dal meno usato di recente (mai indossati prima di tutti); a parità resta l'ordine dato. */
+function byLeastRecent(items: Item[]): Item[] {
+  return [...items].sort((a, b) => (a.lastWornAt ?? "").localeCompare(b.lastWornAt ?? ""));
+}
+
+/**
+ * Una combinazione che passa validateOutfit senza errori, o null se non ce n'è: base top + bottom
+ * (poi un abito da solo), scarpe obbligatorie se ce n'è una adatta non in deroga (con sole scarpe in deroga
+ * prima con, poi senza), capospalla idem quando è obbligatorio, nessuna coppia vietata.
+ * Ricerca a ritroso con potatura (dopo ogni scelta si tolgono i candidati vietati con quella); per ogni
+ * ruolo i candidati vanno dal meno usato di recente, quindi senza regole il risultato è il capo meno
+ * usato di ogni ruolo.
+ */
+export function findCombination(
+  eligible: Item[],
+  rules: LayeringRules,
+  forbidden: [string, string][] = [],
+  rescuedIds: string[] = [],
+): Item[] | null {
+  const banned = new Set(forbidden.map(pairKey));
+  const rescued = new Set(rescuedIds);
+  const pool = (category: Category) => byLeastRecent(eligible.filter((i) => i.category === category));
+  /** Ruolo facoltativo, obbligatorio o (con soli capi in deroga) prima con e poi senza. */
+  const options = (category: Category, required: boolean): Category[][] => {
+    const list = pool(category);
+    if (!required || list.length === 0) return [[]];
+    return list.every((i) => rescued.has(i.id)) ? [[category], []] : [[category]];
+  };
+
+  const bases: Category[][] = [["top", "bottom"], ["dress"]];
+  for (const base of bases) {
+    for (const shoes of options("shoes", true)) {
+      for (const coat of options("outerwear", rules.outerwear === "obbligatorio")) {
+        const found = search([...base, ...shoes, ...coat].map(pool), banned);
+        if (found) return found;
+      }
+    }
+  }
+  return null;
+}
+
+const pairKey = ([a, b]: [string, string]) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+
+/** Un capo per ruolo, nell'ordine dei ruoli, senza coppie vietate. */
+function search(slots: Item[][], banned: Set<string>): Item[] | null {
+  const [first, ...rest] = slots;
+  if (!first) return [];
+  for (const candidate of first) {
+    const pruned = rest.map((s) => s.filter((i) => !banned.has(pairKey([candidate.id, i.id]))));
+    if (pruned.some((s) => s.length === 0)) continue;
+    const tail = search(pruned, banned);
+    if (tail) return [candidate, ...tail];
+  }
+  return null;
 }
 
 /**
  * L'outfit composto dal codice quando i capi adatti sono pochi: un top e un bottom, le scarpe se ci sono,
- * il capospalla se oggi è obbligatorio; per ogni ruolo il capo usato meno di recente.
+ * il capospalla se oggi è obbligatorio; per ogni ruolo il capo usato meno di recente che rispetta le regole
+ * «Non abbinare» (vedi findCombination). Vuoto se nessuna combinazione le rispetta.
  */
-export function composeOutfit(eligible: Item[], rules: LayeringRules): Item[] {
-  const pick = (category: Category) => leastRecent(eligible.filter((i) => i.category === category));
-  const roles: Category[] = ["top", "bottom", "shoes"];
-  if (rules.outerwear === "obbligatorio") roles.push("outerwear");
-  return roles.flatMap((c) => pick(c) ?? []);
+export function composeOutfit(
+  eligible: Item[],
+  rules: LayeringRules,
+  forbidden: [string, string][] = [],
+  rescuedIds: string[] = [],
+): Item[] {
+  return findCombination(eligible, rules, forbidden, rescuedIds) ?? [];
+}
+
+// ---------------------------------------------------------------------------
+// Regole «Non abbinare» (modifica 33, riferimento: Acloset)
+// ---------------------------------------------------------------------------
+
+/** Un tipo di capo: categoria più tipo (subcategory, normalizzato); tipo '' = tutta la categoria. */
+export interface CategoryRef {
+  category: Category;
+  subcategory: string;
+}
+
+/** Una regola dell'utente: due capi precisi o due tipi di capo da non mettere mai nello stesso outfit. */
+export type MismatchRule =
+  | { kind: "capo"; items: [{ id: string }, { id: string }] }
+  | { kind: "categoria"; categories: [CategoryRef, CategoryRef] };
+
+/** Tipo di capo confrontabile: spazi ai lati tolti, minuscole, spazi singoli («Sandali  Bassi » → «sandali bassi»). */
+export function normSub(value: string): string {
+  return value.trim().toLocaleLowerCase("it").replace(/\s+/g, " ");
+}
+
+function matchesRef(item: Item, ref: CategoryRef): boolean {
+  const sub = normSub(ref.subcategory);
+  return item.category === ref.category && (sub === "" || normSub(item.subcategory) === sub);
+}
+
+/** Le coppie di capi di una regola tra i capi dati (ogni coppia ordinata, capi diversi). */
+function rulePairs(items: Item[], rule: MismatchRule): [string, string][] {
+  const ids = new Set(items.map((i) => i.id));
+  if (rule.kind === "capo") {
+    const [a, b] = rule.items;
+    return ids.has(a.id) && ids.has(b.id) && a.id !== b.id ? [sortPair(a.id, b.id)] : [];
+  }
+  const [ra, rb] = rule.categories;
+  const left = items.filter((i) => matchesRef(i, ra));
+  const right = items.filter((i) => matchesRef(i, rb));
+  return left.flatMap((x) => right.filter((y) => y.id !== x.id).map((y) => sortPair(x.id, y.id)));
+}
+
+const sortPair = (a: string, b: string): [string, string] => (a < b ? [a, b] : [b, a]);
+
+/**
+ * Le regole tradotte in coppie di ID del guardaroba, ordinate e senza doppioni: una regola di capo vale se
+ * entrambi i capi esistono, una di categoria è il prodotto dei capi dei due tipi.
+ */
+export function expandForbidden(wardrobe: Item[], rules: MismatchRule[]): [string, string][] {
+  const seen = new Map<string, [string, string]>();
+  for (const rule of rules) {
+    for (const pair of rulePairs(wardrobe, rule)) seen.set(pairKey(pair), pair);
+  }
+  return [...seen.values()];
+}
+
+/**
+ * Le regole per il modello, una per riga e compatte: solo quelle che toccano almeno una coppia di capi
+ * adatti a oggi. Capi: «idA + idB»; tipi: «shoes «sandali» + outerwear (tutti)».
+ */
+export function mismatchLines(rules: MismatchRule[], eligible: Item[]): string[] {
+  const ref = (r: CategoryRef) => `${r.category} ${normSub(r.subcategory) ? `«${normSub(r.subcategory)}»` : "(tutti)"}`;
+  const lines = rules
+    .filter((rule) => rulePairs(eligible, rule).length > 0)
+    .map((rule) =>
+      rule.kind === "capo" ? `${rule.items[0].id} + ${rule.items[1].id}` : `${ref(rule.categories[0])} + ${ref(rule.categories[1])}`,
+    );
+  return [...new Set(lines)];
 }
 
 // ---------------------------------------------------------------------------
@@ -440,7 +581,7 @@ export interface ValidationContext {
   rules: LayeringRules;
   /** ID ammessi in deroga: se sono gli unici della categoria, scarpe e capospalla mancanti sono solo avvisi. */
   rescuedIds?: string[];
-  /** Coppie di ID da non abbinare (riservato al punto 33). */
+  /** Coppie di ID da non abbinare, dalle regole «Non abbinare» dell'utente (vedi expandForbidden). */
   forbiddenPairs?: [string, string][];
 }
 
@@ -594,7 +735,7 @@ export function correctionPrompt(invalid: { title: string; problems: OutfitProbl
     `${lines.join("\n")}\n\n` +
     "Restituisci di nuovo la risposta completa correggendo questi outfit: usa solo ID presenti nel guardaroba, " +
     "un abito oppure top + bottom, al massimo un capo per categoria (tranne gli accessori; 2 top solo se servono " +
-    "strati), le scarpe se ce ne sono e le regole nel contesto. " +
+    "strati), le scarpe se ce ne sono e le regole nel contesto, e nessuna coppia vietata dall'utente. " +
     "Scrivi la reply come prima risposta all'utente, senza citare questa correzione."
   );
 }

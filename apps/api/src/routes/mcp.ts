@@ -79,6 +79,7 @@ function stylistJson(result: StylistResult) {
     reply: result.reply,
     weather: result.weather,
     missingCategories: result.missingCategories,
+    rulesBlocked: result.rulesBlocked,
     outfits: result.outfits.map((o) => ({
       title: o.title,
       explanation: o.explanation,
@@ -135,7 +136,7 @@ export function buildMcpServer(userId: string): McpServer {
     "suggest_outfit",
     {
       title: "Stylist: proponi un outfit",
-      description: "Chiede allo stylist di DressIt fino a 3 outfit per un'occasione, usando solo i capi dell'utente, la memoria degli ultimi utilizzi e, se c'è una posizione, il meteo. Usa l'AI: non chiamarlo in ciclo. Un outfit con complete false non ha passato il controllo (vedi problems): non registrarlo con log_wear. warnings sono avvisi che non bloccano (es. senza scarpe perché nessuna è adatta al meteo); missingCategories indica cosa aggiungere quando i capi adatti sono pochi.",
+      description: "Chiede allo stylist di DressIt fino a 3 outfit per un'occasione, usando solo i capi dell'utente, la memoria degli ultimi utilizzi e, se c'è una posizione, il meteo. Usa l'AI: non chiamarlo in ciclo. Un outfit con complete false non ha passato il controllo (vedi problems): non registrarlo con log_wear. warnings sono avvisi che non bloccano (es. senza scarpe perché nessuna è adatta al meteo); missingCategories indica cosa aggiungere quando i capi adatti sono pochi. rulesBlocked true: le regole «Non abbinare» dell'utente (coppie di capi o di tipi di capo da non mettere insieme, gestite nella app) hanno impedito ogni proposta; invitalo a ricontrollarle.",
       inputSchema: {
         occasion: z.string().trim().min(1).max(1000).describe("Cosa deve fare l'utente, es. 'cena fuori stasera, elegante ma comodo'"),
         location: z

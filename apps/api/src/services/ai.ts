@@ -209,6 +209,8 @@ export interface OutfitRequest {
   rules: LayeringRules;
   /** ID ammessi in deroga dal codice (nessun capo adatto nella loro categoria). */
   rescuedIds: string[];
+  /** Regole «Non abbinare» dell'utente sui capi passati, una per riga (vedi mismatchLines). */
+  mismatch?: string[];
   /** Secondo tentativo: la risposta precedente e gli errori trovati dal codice da correggere. */
   correction?: { previous: OutfitResponse; text: string };
 }
@@ -221,6 +223,8 @@ Regole:
 - Un outfit completo ha di norma: (top + bottom) oppure (dress), più shoes. Aggiungi outerwear se
   fa freddo o piove, e accessori/borse solo se valorizzano il look.
 - Al massimo un capo per categoria (tranne accessori; 2 top solo se servono strati).
+- Non mettere mai nello stesso outfit le coppie vietate dall'utente (elenco sotto il guardaroba):
+  il codice scarta gli outfit che le violano.
 - Il guardaroba è già filtrato per il meteo: rispetta le regole nel contesto.
 - Rispetta l'occasione (ufficio → smart_casual/business, palestra → sport, cena elegante → formal).
 - Cura l'armonia dei colori e dei pattern; evita più fantasie in conflitto.
@@ -292,7 +296,11 @@ function describeContext(
 export async function suggestOutfits(req: OutfitRequest): Promise<OutfitResponse> {
   // Stable prefix first (instructions + wardrobe) so Gemini's implicit caching can reuse it;
   // the volatile context (date, weather) goes into the latest user turn.
-  const systemInstruction = `${STYLIST_SYSTEM}\n\nGuardaroba dell'utente (${req.wardrobe.length} capi):\n${serializeWardrobe(req.wardrobe)}`;
+  // Le regole «Non abbinare» cambiano di rado: stanno nel prefisso stabile, dopo il guardaroba.
+  const mismatch = req.mismatch?.length
+    ? `\n\nAbbinamenti vietati dall'utente (mai nello stesso outfit):\n${req.mismatch.map((l) => `- ${l}`).join("\n")}`
+    : "";
+  const systemInstruction = `${STYLIST_SYSTEM}\n\nGuardaroba dell'utente (${req.wardrobe.length} capi):\n${serializeWardrobe(req.wardrobe)}${mismatch}`;
 
   const contents: Content[] = [
     ...req.history.map((t) => ({

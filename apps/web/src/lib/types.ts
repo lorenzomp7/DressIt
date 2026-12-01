@@ -77,7 +77,30 @@ export interface OutfitSuggestion {
   weather: Weather | null;
   /** Categorie da aggiungere quando i capi adatti sono pochi. */
   missingCategories?: Category[];
+  /** Le regole «Non abbinare» hanno impedito ogni proposta: la reply invita a ricontrollarle. */
+  rulesBlocked?: boolean;
 }
+
+/** Un tipo di capo: categoria e tipo (minuscolo); tipo vuoto = tutta la categoria. */
+export interface CategoryRef {
+  category: Category;
+  subcategory: string;
+}
+
+/** Un capo citato da una regola, con quanto serve per mostrarlo. */
+export interface RuleItem {
+  id: string;
+  name: string;
+  category: Category;
+  subcategory: string;
+  imageUrl: string;
+}
+
+/** Regola «Non abbinare»: due capi precisi o due tipi di capo mai nello stesso outfit. */
+export type MismatchRule = { id: string; createdAt: string } & (
+  | { kind: "capo"; items: [RuleItem, RuleItem] }
+  | { kind: "categoria"; categories: [CategoryRef, CategoryRef] }
+);
 
 export const CATEGORY_LABELS: Record<Category, string> = {
   top: "Sopra",

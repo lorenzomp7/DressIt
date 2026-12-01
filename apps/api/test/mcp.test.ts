@@ -263,6 +263,36 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
     assert.match(none.reply, /«Sopra».*«Sotto»/);
   });
 
+  test("suggest_outfit rispetta le regole «Non abbinare» e lo dice con rulesBlocked", async () => {
+    const { pool } = await import("../src/db/pool.js");
+    await pool.query("INSERT INTO mismatch_rules (user_id, kind, item_a, item_b) VALUES ($1, 'capo', $2, $3)", [
+      USER_A,
+      ids.camicia,
+      ids.jeans,
+    ]);
+    try {
+      geminiOutfitIds = [ids.camicia!, ids.jeans!];
+      const calls = geminiCalls;
+      // Da un indirizzo dedicato: il limite di /mcp (30 al minuto per IP) è già quasi esaurito.
+      const raw = await app.inject({
+        method: "POST",
+        url: "/mcp",
+        remoteAddress: "127.0.0.3",
+        headers: { authorization: `Bearer ${token(USER_A)}`, accept: "application/json, text/event-stream" },
+        payload: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "suggest_outfit", arguments: { occasion: "ufficio" } } },
+      });
+      assert.equal(raw.statusCode, 200, raw.body);
+      const data = JSON.parse(raw.json().result.content[0].text);
+      assert.equal(geminiCalls, calls + 2, "la coppia vietata provoca un secondo tentativo");
+      assert.match(geminiLastBody, /Abbinamenti vietati dall'utente/);
+      assert.deepEqual(data.outfits, [], "nessun outfit con la coppia vietata");
+      assert.equal(data.rulesBlocked, true);
+      assert.match(data.reply, /regole «Non abbinare»/);
+    } finally {
+      await pool.query("DELETE FROM mismatch_rules WHERE user_id = $1", [USER_A]);
+    }
+  });
+
   test("POST /outfits/suggest dà lo stesso risultato dopo lo spostamento nel servizio", async () => {
     geminiOutfitIds = [ids.jeans!, ids.altrui!];
     const res = await app.inject({

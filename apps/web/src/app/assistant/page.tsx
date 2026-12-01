@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, CloudSun, MapPin, Send, Sparkles } from "lucide-react";
+import { Ban, Camera, CloudSun, MapPin, Send, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
@@ -16,6 +16,8 @@ interface Message {
   outfits?: Outfit[];
   /** Categorie da aggiungere quando i capi adatti sono pochi. */
   missingCategories?: Category[];
+  /** Le regole «Non abbinare» hanno impedito ogni proposta. */
+  rulesBlocked?: boolean;
   error?: boolean;
 }
 
@@ -160,7 +162,13 @@ function Assistant() {
       if (res.weather) setWeather(res.weather);
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: res.reply, outfits: res.outfits, missingCategories: res.missingCategories },
+        {
+          role: "assistant",
+          content: res.reply,
+          outfits: res.outfits,
+          missingCategories: res.missingCategories,
+          rulesBlocked: res.rulesBlocked,
+        },
       ]);
     } catch (err) {
       setMessages((prev) => [
@@ -320,6 +328,14 @@ function Assistant() {
                   className="flex w-fit items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent"
                 >
                   <Camera className="size-4" aria-hidden /> Aggiungi un capo
+                </Link>
+              )}
+              {m.rulesBlocked && (
+                <Link
+                  href="/rules"
+                  className="flex w-fit items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-accent ring-1 ring-accent/40"
+                >
+                  <Ban className="size-4" aria-hidden /> Controlla le regole
                 </Link>
               )}
               {m.outfits?.map((o, j) => <OutfitCard key={j} outfit={o} />)}

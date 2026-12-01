@@ -1,4 +1,14 @@
-import type { AdminItem, AdminStats, AdminUser, Item, OutfitSuggestion, User, Weather } from "./types";
+import type {
+  AdminItem,
+  AdminStats,
+  AdminUser,
+  CategoryRef,
+  Item,
+  MismatchRule,
+  OutfitSuggestion,
+  User,
+  Weather,
+} from "./types";
 
 // Inlined at build time (the GitHub Pages workflow sets it). A bare host gets https:// added.
 const RAW_API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
@@ -134,6 +144,17 @@ export const api = {
     /** When the occasion is (ISO 8601): the stylist uses the forecast for that hour. */
     at?: string;
   }) => request<OutfitSuggestion>("/outfits/suggest", { method: "POST", body: json(body) }),
+
+  /** Regole «Non abbinare»: coppie di capi o di tipi di capo che lo stylist non propone mai insieme. */
+  mismatchRules: {
+    list: () => request<{ rules: MismatchRule[]; limit: number }>("/mismatch-rules"),
+    /** Crea la regola, o restituisce quella già presente (anche con i lati invertiti). */
+    create: (
+      body: { kind: "capo"; itemIds: [string, string] } | { kind: "categoria"; a: CategoryRef; b: CategoryRef },
+    ) =>
+      request<{ rule: MismatchRule }>("/mismatch-rules", { method: "POST", body: json(body) }).then((r) => r.rule),
+    remove: (id: string) => request<void>(`/mismatch-rules/${id}`, { method: "DELETE" }),
+  },
 
   admin: {
     stats: () => request<AdminStats>("/admin/stats"),

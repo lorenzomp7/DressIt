@@ -6,11 +6,14 @@ import {
   composeOutfit,
   correctionPrompt,
   coverage,
+  expandForbidden,
   fitsWeather,
   layeringRules,
+  mismatchLines,
   selectEligible,
   validateOutfit,
   type LayeringRules,
+  type MismatchRule,
 } from "../src/services/outfitRules.js";
 import type { WeatherSummary } from "../src/services/weather.js";
 
@@ -491,5 +494,143 @@ describe("validateOutfit", () => {
     assert.match(text, /al massimo un capo per categoria/);
     assert.match(text, /senza citare questa correzione/);
     assert.doesNotMatch(text, /è stato tolto/, "al modello vanno i testi con gli ID, non quelli per l'utente");
+  });
+});
+
+describe("regole «Non abbinare» (modifica 33)", () => {
+  const typed = (category: Category, subcategory: string, warmth = 3, name = subcategory) => ({
+    ...item(category, warmth, name),
+    subcategory,
+  });
+  const capo = (a: Item, b: Item): MismatchRule => ({ kind: "capo", items: [{ id: a.id }, { id: b.id }] });
+  const tipi = (ca: Category, sa: string, cb: Category, sb: string): MismatchRule => ({
+    kind: "categoria",
+    categories: [
+      { category: ca, subcategory: sa },
+      { category: cb, subcategory: sb },
+    ],
+  });
+  const sorted = (pairs: [string, string][]) => pairs.map((p) => p.join("|")).sort();
+  const pair = (a: Item, b: Item) => [a.id, b.id].sort().join("|");
+
+  test("expandForbidden: capo, categoria con tipo (maiuscole e spazi), '' = tutta la categoria, capi inesistenti", () => {
+    const camicia = typed("top", "Camicia");
+    const polo = typed("top", "polo");
+    const jeans = typed("bottom", " Jeans  Slim ");
+    const chino = typed("bottom", "chino");
+    const wardrobe = [camicia, polo, jeans, chino];
+    assert.deepEqual(sorted(expandForbidden(wardrobe, [capo(camicia, chino)])), [pair(camicia, chino)]);
+    assert.deepEqual(sorted(expandForbidden(wardrobe, [tipi("top", "camicia", "bottom", "jeans slim")])), [pair(camicia, jeans)]);
+    assert.deepEqual(
+      sorted(expandForbidden(wardrobe, [tipi("top", "", "bottom", "chino")])),
+      [pair(camicia, chino), pair(polo, chino)].sort(),
+    );
+    const ghost = { id: "non-esiste" } as Item;
+    assert.deepEqual(expandForbidden(wardrobe, [capo(camicia, ghost)]), [], "regola con un capo eliminato: ignorata");
+    assert.equal(
+      expandForbidden(wardrobe, [capo(camicia, chino), capo(chino, camicia), tipi("top", "camicia", "bottom", "")]).length,
+      2,
+      "senza doppioni",
+    );
+    for (const [a, b] of expandForbidden(wardrobe, [tipi("top", "", "bottom", "")])) assert.ok(a < b, "coppie ordinate");
+  });
+
+  test("validateOutfit: una coppia da regola di categoria è un errore", () => {
+    const camicia = typed("top", "camicia");
+    const jeans = typed("bottom", "jeans");
+    const shoes = typed("shoes", "sneakers");
+    const wardrobe = [camicia, jeans, shoes];
+    const rules = layeringRules(null);
+    const forbiddenPairs = expandForbidden(wardrobe, [tipi("top", "Camicia", "bottom", "")]);
+    const r = validateOutfit([camicia.id, jeans.id, shoes.id], { wardrobe, eligible: wardrobe, rules, forbiddenPairs });
+    assert.deepEqual(r.problems.map((p) => [p.code, p.severity]), [["coppia_vietata", "errore"]]);
+    assert.equal(r.problems[0]!.message, "«camicia», «jeans» non vanno abbinati.");
+  });
+
+  test("coverage: 2 top e 2 bottom con le 4 coppie vietate → nessun outfit, per colpa delle regole", () => {
+    const tops = [typed("top", "camicia"), typed("top", "polo")];
+    const bottoms = [typed("bottom", "jeans"), typed("bottom", "chino")];
+    const wardrobe = [...tops, ...bottoms];
+    const forbidden = expandForbidden(wardrobe, [tipi("top", "", "bottom", "")]);
+    assert.equal(forbidden.length, 4);
+    const c = coverage(wardrobe, weather(20), undefined, forbidden);
+    assert.equal(c.ok, false);
+    assert.equal(c.possible, false);
+    assert.equal(c.rulesBlocked, true);
+    assert.deepEqual(c.missing, []);
+    assert.equal(
+      c.message,
+      "Oggi con il meteo e le tue regole «Non abbinare» non resta nessun outfit possibile: " +
+        "ricontrolla le regole (troppe regole possono impedire le proposte).",
+    );
+    const three = coverage(wardrobe, weather(20), undefined, forbidden.slice(0, 3));
+    assert.equal(three.ok, true, "con una coppia libera si chiama l'AI");
+    assert.equal(coverage(wardrobe, weather(20)).rulesBlocked, false);
+  });
+
+  test("pioggia a 15 °C, regola sandali + cappotto: bloccato con i soli sandali, ok con le sneakers", () => {
+    const base = [typed("top", "camicia"), typed("top", "polo"), typed("bottom", "jeans"), typed("bottom", "chino")];
+    const sandali = typed("shoes", "Sandali", 1);
+    const cappotto = typed("outerwear", "cappotto", 4);
+    const rule = tipi("shoes", "sandali", "outerwear", "cappotto");
+    const rain = weather(15, 63);
+    const blocked = [...base, sandali, cappotto];
+    const c = coverage(blocked, rain, undefined, expandForbidden(blocked, [rule]));
+    assert.equal(c.rulesBlocked, true);
+    assert.equal(c.ok, false);
+
+    const sneakers = typed("shoes", "sneakers", 2);
+    const withSneakers = [...blocked, sneakers];
+    const forbidden = expandForbidden(withSneakers, [rule]);
+    const ok = coverage(withSneakers, rain, undefined, forbidden);
+    assert.equal(ok.ok, true);
+    assert.equal(ok.rulesBlocked, false);
+    const composed = composeOutfit(ok.eligible, ok.rules, forbidden, ok.rescuedIds);
+    assert.ok(composed.includes(sneakers) && composed.includes(cappotto) && !composed.includes(sandali));
+  });
+
+  test("composeOutfit evita la coppia vietata e senza regole resta il meno usato di ogni ruolo", () => {
+    const worn = (category: Category, when: string | null) => ({ ...item(category, 3), lastWornAt: when });
+    const topOld = worn("top", "2026-01-01T00:00:00Z");
+    const topNew = worn("top", "2026-03-01T00:00:00Z");
+    const bottomNever = worn("bottom", null);
+    const bottomUsed = worn("bottom", "2026-01-01T00:00:00Z");
+    const sneakers = worn("shoes", null);
+    const all = [topNew, topOld, bottomUsed, bottomNever, sneakers];
+    const rules = layeringRules(weather(20));
+    assert.deepEqual(composeOutfit(all, rules), [topOld, bottomNever, sneakers]);
+    assert.deepEqual(composeOutfit(all, rules, []), composeOutfit(all, rules), "identico senza regole");
+    const forbidden = expandForbidden(all, [capo(topOld, bottomNever)]);
+    assert.deepEqual(composeOutfit(all, rules, forbidden), [topOld, bottomUsed, sneakers]);
+    const allPairs = expandForbidden(all, [tipi("top", "", "bottom", "")]);
+    assert.deepEqual(composeOutfit(all, rules, allPairs), [], "nessuna combinazione possibile");
+  });
+
+  test("con sole scarpe in deroga vietate col resto si propone senza scarpe (è solo un avviso)", () => {
+    const top = typed("top", "camicia");
+    const bottom = typed("bottom", "jeans");
+    const boots = typed("shoes", "stivali", 5);
+    const eligible = [top, bottom, boots];
+    const forbidden = expandForbidden(eligible, [capo(top, boots)]);
+    const rules = layeringRules(weather(30));
+    assert.deepEqual(composeOutfit(eligible, rules, forbidden, [boots.id]), [top, bottom]);
+    assert.deepEqual(composeOutfit(eligible, rules, forbidden), [], "scarpe non in deroga: obbligatorie");
+  });
+
+  test("mismatchLines: solo le regole che toccano capi adatti, in forma compatta", () => {
+    const camicia = typed("top", "camicia");
+    const chino = typed("bottom", "chino");
+    const cappotto = typed("outerwear", "cappotto", 5);
+    const eligible = [camicia, chino];
+    const lines = mismatchLines(
+      [
+        capo(camicia, chino),
+        capo(camicia, cappotto),
+        tipi("top", "Camicia", "bottom", ""),
+        tipi("shoes", "sandali", "outerwear", "cappotto"),
+      ],
+      eligible,
+    );
+    assert.deepEqual(lines, [`${camicia.id} + ${chino.id}`, "top «camicia» + bottom (tutti)"]);
   });
 });

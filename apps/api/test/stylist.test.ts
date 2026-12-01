@@ -122,18 +122,18 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     meteo = { apparent: 20, code: 0 };
   });
 
-  /** Nuovo utente con i capi indicati (chiave → [categoria, calore]); restituisce token e id dei capi. */
-  async function wardrobe(items: Record<string, [string, number]>) {
+  /** Nuovo utente con i capi indicati (chiave → [categoria, calore, tipo?]); restituisce token e id dei capi. */
+  async function wardrobe(items: Record<string, [string, number, string?]>) {
     const { pool } = await import("../src/db/pool.js");
     userSeq++;
     const userId = `00000000-0000-4000-8000-${String(userSeq).padStart(12, "0")}`;
     await pool.query("INSERT INTO users (id, email, password_hash) VALUES ($1, $2, 'x')", [userId, `s${userSeq}@example.test`]);
     const ids: Record<string, string> = {};
-    for (const [key, [category, warmth]] of Object.entries(items)) {
+    for (const [key, [category, warmth, subcategory]] of Object.entries(items)) {
       const { rows } = await pool.query<{ id: string }>(
-        `INSERT INTO items (user_id, image_url, image_key, name, category, warmth)
-         VALUES ($1, 'http://localhost/uploads/x.jpg', 'x.jpg', $2, $3, $4) RETURNING id`,
-        [userId, key, category, warmth],
+        `INSERT INTO items (user_id, image_url, image_key, name, category, warmth, subcategory)
+         VALUES ($1, 'http://localhost/uploads/x.jpg', 'x.jpg', $2, $3, $4, $5) RETURNING id`,
+        [userId, key, category, warmth, subcategory ?? ""],
       );
       ids[key] = rows[0]!.id;
     }
@@ -144,6 +144,8 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     return app.inject({
       method: "POST",
       url: "/outfits/suggest",
+      // Un indirizzo per utente: il limite di /outfits/suggest (15 al minuto per IP) vale per tutto il file.
+      remoteAddress: `127.0.1.${userSeq}`,
       headers: { authorization: `Bearer ${token}` },
       payload: { message: "cosa mi metto?", location: { lat: 45.46, lon: 9.19 }, ...(at ? { at } : {}) },
     });
@@ -171,7 +173,18 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     }
   }
 
-  const BASE: Record<string, [string, number]> = {
+  /** Aggiunge una regola «Non abbinare» dalla sua rotta. */
+  async function rule(token: string, payload: unknown) {
+    const res = await app.inject({
+      method: "POST",
+      url: "/mismatch-rules",
+      headers: { authorization: `Bearer ${token}` },
+      payload: payload as Record<string, unknown>,
+    });
+    assert.equal(res.statusCode, 201, res.body);
+  }
+
+  const BASE: Record<string, [string, number, string?]> = {
     maglietta: ["top", 1],
     camicia: ["top", 2],
     shorts: ["bottom", 1],
@@ -391,6 +404,74 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     assert.match(res.reply, /Per domani 20:00–23:00 piove: nessun tuo capospalla è adatto a 35 °C, porta un ombrello\./);
     assert.doesNotMatch(res.reply, /Oggi/);
     assert.equal(res.outfits[0].complete, true);
+  });
+
+  test("coppia vietata proposta due volte: 2 richieste, nessun outfit con la coppia e invito a ricontrollare le regole", async () => {
+    const { userId, ids, token } = await wardrobe(BASE);
+    await rule(token, { kind: "capo", itemIds: [ids.maglietta, ids.shorts] });
+    const pair = { reply: "Ecco.", outfits: [{ title: "Vietato", item_ids: [ids.maglietta!, ids.shorts!, ids.sneakers!] }] };
+    queue.push(pair, pair, pair);
+    const res = await suggest(token);
+    assert.equal(bodies.length, 2, "un solo secondo tentativo");
+    const system = JSON.stringify(bodies[0]!.systemInstruction);
+    assert.match(system, /Abbinamenti vietati dall'utente \(mai nello stesso outfit\):/);
+    assert.ok(system.includes(`- ${ids.maglietta} + ${ids.shorts}`));
+    assert.match(bodies[1]!.contents.at(-1)!.parts[0]!.text!, /«Vietato».*non vanno abbinati/);
+    assert.deepEqual(res.outfits, [], "l'outfit con la coppia non si mostra nemmeno incompleto");
+    assert.equal(res.rulesBlocked, true);
+    assert.match(res.reply, /^Non sono riuscito a comporre un outfit che rispetti le tue regole «Non abbinare»/);
+    await events(userId, 2);
+  });
+
+  test("coppia vietata e poi una variante valida: vince la seconda risposta", async () => {
+    const { ids, token } = await wardrobe(BASE);
+    await rule(token, { kind: "capo", itemIds: [ids.shorts, ids.maglietta] });
+    queue.push(
+      { reply: "Prima.", outfits: [{ title: "Vietato", item_ids: [ids.maglietta!, ids.shorts!, ids.sneakers!] }] },
+      { reply: "Seconda.", outfits: [{ title: "Giusto", item_ids: [ids.maglietta!, ids.chino!, ids.sneakers!] }] },
+    );
+    const res = await suggest(token);
+    assert.equal(bodies.length, 2);
+    assert.equal(res.reply, "Seconda.");
+    assert.deepEqual(res.outfits.map((o: { title: string; complete: boolean }) => [o.title, o.complete]), [["Giusto", true]]);
+    assert.equal(res.rulesBlocked, false);
+  });
+
+  test("pioggia con la regola sandali + cappotto: l'outfit finale ha le sneakers", async () => {
+    meteo = { apparent: 15, code: 63 };
+    const { ids, token } = await wardrobe({
+      camicia: ["top", 2],
+      maglia: ["top", 3],
+      chino: ["bottom", 2],
+      jeans: ["bottom", 3],
+      sandali: ["shoes", 2, "Sandali"],
+      sneakers: ["shoes", 2, "sneakers"],
+      cappotto: ["outerwear", 3, "cappotto"],
+    });
+    await rule(token, { kind: "categoria", a: { category: "shoes", subcategory: "sandali" }, b: { category: "outerwear", subcategory: "Cappotto" } });
+    queue.push(
+      { reply: "Sandali.", outfits: [{ title: "Pioggia", item_ids: [ids.camicia!, ids.chino!, ids.sandali!, ids.cappotto!] }] },
+      { reply: "Sneakers.", outfits: [{ title: "Pioggia", item_ids: [ids.camicia!, ids.chino!, ids.sneakers!, ids.cappotto!] }] },
+    );
+    const res = await suggest(token);
+    assert.equal(bodies.length, 2);
+    assert.match(JSON.stringify(bodies[0]!.systemInstruction), /- shoes «sandali» \+ outerwear «cappotto»/);
+    const outfitIds = res.outfits[0].items.map((i: { id: string }) => i.id);
+    assert.deepEqual(outfitIds, [ids.camicia, ids.chino, ids.sneakers, ids.cappotto]);
+    assert.equal(res.outfits[0].complete, true);
+  });
+
+  test("regole che azzerano le combinazioni: nessuna chiamata, avviso e chiamata saltata «regole»", async () => {
+    const { userId, token } = await wardrobe(BASE);
+    await rule(token, { kind: "categoria", a: { category: "top" }, b: { category: "bottom" } });
+    const res = await suggest(token);
+    assert.equal(bodies.length, 0, "il mock di Gemini non deve ricevere richieste");
+    assert.deepEqual(res.outfits, []);
+    assert.equal(res.rulesBlocked, true);
+    assert.deepEqual(res.missingCategories, []);
+    assert.match(res.reply, /^Oggi con il meteo e le tue regole «Non abbinare» non resta nessun outfit possibile/);
+    const rows = await events(userId, 1);
+    assert.deepEqual(rows.map((r) => [r.kind, r.detail]), [["outfit_skipped", "regole"]]);
   });
 
   test("il pannello admin conta chiamate saltate, ID inventati, outfit scartati e secondi tentativi", async () => {
