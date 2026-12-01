@@ -42,7 +42,8 @@ La migrazione conserva l’ultimo utilizzo già noto; non ricostruisce lo storic
 La varietà è controllata anche nel codice, dopo la risposta del modello (capi sopra, sotto e abiti):
 - un capo indossato ieri, se c’è un’alternativa adatta della stessa categoria (non di ieri, di stile
   simile, cioè formalità entro un livello, e senza coppie vietate col resto), viene segnalato con
-  l’alternativa meno usata di recente; se nessun outfit completo è senza capi di ieri, lo stylist chiede
+  l’alternativa di calore più vicino e, a parità, meno usata di recente; se nessun outfit completo è
+  senza capi di ieri, lo stylist chiede
   una volta al modello di sostituirlo;
 - senza alternative il capo resta, con la spiegazione («è l’unico capo «Sotto» adatto a oggi», «anche
   gli altri li hai messi ieri», «hanno uno stile troppo diverso»);

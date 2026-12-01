@@ -419,6 +419,13 @@ function byLeastRecent(items: Item[]): Item[] {
   return [...items].sort((a, b) => (a.lastWornAt ?? "").localeCompare(b.lastWornAt ?? ""));
 }
 
+/** Alternative a un capo: prima il calore più vicino al suo, a parità la meno usata di recente. */
+function byClosestWarmth(items: Item[], to: Item): Item[] {
+  const distance = (i: Item) => Math.abs(i.warmth - to.warmth);
+  // sort è stabile: a parità di distanza resta l'ordine di byLeastRecent.
+  return byLeastRecent(items).sort((a, b) => distance(a) - distance(b));
+}
+
 /** Tetto ai candidati provati da findCombination: oltre, la ricerca si ferma senza bloccare la richiesta. */
 export const MAX_SEARCH_NODES = 20_000;
 
@@ -896,7 +903,8 @@ export function validateOutfit(itemIds: string[], ctx: ValidationContext): Outfi
 
     // Un capo della base messo il giorno prima: se c'è un'alternativa adatta della stessa categoria (non
     // messa anch'essa il giorno prima, non in deroga, non già nell'outfit, con formalità entro ±1, senza
-    // coppie vietate col resto) si propone la meno usata di recente; altrimenti si spiega perché resta.
+    // coppie vietate col resto) si propone quella col calore più vicino e, a parità, la meno usata di
+    // recente; altrimenti si spiega perché resta.
     for (const item of items) {
       if (!VARIETY_CATEGORIES.has(item.category) || !wornBefore.has(item.id)) continue;
       const rest = items.filter((i) => i.id !== item.id);
@@ -904,7 +912,7 @@ export function validateOutfit(itemIds: string[], ctx: ValidationContext): Outfi
       const notWorn = others.filter((i) => !wornBefore.has(i.id));
       const similar = notWorn.filter((i) => Math.abs(level(i) - level(item)) <= 1);
       const fitting = similar.filter((alt) => rest.every((r) => !banned.has(pairKey([alt.id, r.id]))));
-      const alt = byLeastRecent(fitting)[0];
+      const alt = byClosestWarmth(fitting, item)[0];
       const label = `«${CATEGORY_LABELS[item.category]}»`;
       const start = `Hai messo «${item.name}» ${beforeLabel}`;
       if (alt) {

@@ -690,6 +690,25 @@ describe("varietà (modifica 8)", () => {
     assert.deepEqual(p!.itemIds, [jeans.id, cargo.id]);
   });
 
+  test("capo di ieri con alternative: prima il calore più vicino, poi la meno usata di recente", () => {
+    // A 8 °C ieri il maglione (calore 4); la t-shirt (calore 1) è la meno usata ma la felpa (2) è più vicina.
+    const cold = layeringRules(weather(8));
+    const warmItem = (name: string, warmth: number, lastWornAt: string | null) => ({ ...named("top", name, lastWornAt), warmth });
+    const maglione = warmItem("Maglione", 4, "2026-11-30T12:00:00Z");
+    const tshirt = warmItem("T-shirt", 1, null);
+    const felpa = warmItem("Felpa", 2, "2026-11-25T12:00:00Z");
+    const wardrobe = [maglione, tshirt, felpa, chino, sneakers];
+    const r = check([maglione, chino, sneakers], wardrobe, yesterday(maglione), { rules: cold });
+    assert.deepEqual(variety(r).map((p) => [p.code, p.message, p.itemIds]), [
+      ["ripetuto_ieri", "Hai messo «Maglione» ieri: in alternativa c'è «Felpa».", [maglione.id, felpa.id]],
+    ]);
+    // A parità di distanza vince la meno usata di recente.
+    const cardigan = warmItem("Cardigan", 3, "2026-11-28T12:00:00Z");
+    const pile = warmItem("Pile", 5, null);
+    const r2 = check([maglione, chino, sneakers], [...wardrobe, cardigan, pile], yesterday(maglione), { rules: cold });
+    assert.equal(variety(r2)[0]!.message, "Hai messo «Maglione» ieri: in alternativa c'è «Pile».");
+  });
+
   test("capo di ieri senza alternative: mantenuto con la spiegazione (oggi o occasione)", () => {
     const r = check([camicia, jeans, sneakers], [camicia, jeans, sneakers], yesterday(jeans));
     assert.deepEqual(variety(r).map((p) => [p.code, p.message]), [
