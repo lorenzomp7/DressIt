@@ -48,8 +48,10 @@ export interface Outfit {
   items: Item[];
   /** false se l'outfit non ha passato il controllo dell'API: niente «Indosso questo oggi». */
   complete?: boolean;
-  /** Problemi trovati dal controllo, in italiano. */
+  /** Errori trovati dal controllo, in italiano (outfit incompleto). */
   problems?: string[];
+  /** Avvisi che non bloccano l'outfit (es. senza scarpe perché nessuna è adatta al meteo). */
+  warnings?: string[];
 }
 
 export interface OutfitSuggestion {

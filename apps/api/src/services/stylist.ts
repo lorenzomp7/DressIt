@@ -9,6 +9,7 @@ import {
   coverage,
   validateOutfit,
   type OutfitCheck,
+  type OutfitProblem,
   type ValidationContext,
 } from "./outfitRules.js";
 import { getWeather, type WeatherSummary } from "./weather.js";
@@ -27,8 +28,10 @@ export interface SuggestedOutfit {
   items: Item[];
   /** false se l'outfit non ha passato il controllo nel codice: niente «Indosso questo oggi». */
   complete: boolean;
-  /** Problemi trovati dal controllo, in italiano. */
+  /** Errori trovati dal controllo, in italiano (solo se l'outfit è incompleto). */
   problems: string[];
+  /** Avvisi non bloccanti sull'outfit (es. senza scarpe perché nessuna è adatta). */
+  warnings: string[];
 }
 
 export interface StylistResult {
@@ -81,7 +84,8 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
       missingPiece: null,
       items: check.items,
       complete: check.ok,
-      problems: userProblems(check),
+      problems: userMessages(check, "errore"),
+      warnings: userMessages(check, "avviso"),
     };
     return {
       reply: [cov.message!, ...cov.warnings].join(" "),
@@ -134,7 +138,8 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
       missingPiece: o.missing_piece || null,
       items: chosen.checks[i]!.items,
       complete: chosen.checks[i]!.ok,
-      problems: userProblems(chosen.checks[i]!),
+      problems: userMessages(chosen.checks[i]!, "errore"),
+      warnings: userMessages(chosen.checks[i]!, "avviso"),
     }))
     .filter((o) => o.items.length > 0)
     .sort((a, b) => Number(b.complete) - Number(a.complete))
@@ -149,9 +154,9 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
   return { reply: [reply, ...cov.warnings].join(" "), outfits, weather, missingCategories: [] };
 }
 
-/** I problemi da mostrare all'utente, senza ripetizioni (es. più ID inventati). */
-function userProblems(check: OutfitCheck): string[] {
-  return [...new Set(check.problems.map((p) => p.message))];
+/** I testi per l'utente di una gravità, senza ripetizioni (es. più ID inventati). */
+function userMessages(check: OutfitCheck, severity: OutfitProblem["severity"]): string[] {
+  return [...new Set(check.problems.filter((p) => p.severity === severity).map((p) => p.message))];
 }
 
 interface Checked {

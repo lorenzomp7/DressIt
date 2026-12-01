@@ -181,7 +181,8 @@ export function selectEligible(wardrobe: Item[], rules: LayeringRules): Eligibil
     const best = closestWarmth(shoes, rules);
     eligible.push(best);
     rescuedIds.push(best.id);
-    warnings.push(`Nessuna delle tue scarpe è davvero adatta a ${formatTemp(rules)}: ti propongo le più vicine («${best.name}»).`);
+    // Testo neutro: l'avviso resta vero anche se l'outfit finale non usa queste scarpe.
+    warnings.push(`Nessuna delle tue scarpe è davvero adatta a ${formatTemp(rules)}: le più vicine sono «${best.name}».`);
   }
 
   if (rules.outerwear === "obbligatorio" && !has(eligible, "outerwear")) {
@@ -190,9 +191,11 @@ export function selectEligible(wardrobe: Item[], rules: LayeringRules): Eligibil
     if (best && warmthDistance(best, rules) <= MAX_RESCUE_DISTANCE) {
       eligible.push(best);
       rescuedIds.push(best.id);
+      // La temperatura è già tra i motivi quando il capospalla serve per il freddo.
+      const where = rules.capospallaPerFreddo ? "" : ` a ${formatTemp(rules)}`;
       warnings.push(
-        `Oggi serve un capospalla (${outerwearReasons(rules)}) e nessuno dei tuoi è adatto a ${formatTemp(rules)}: ` +
-          `ti propongo il più vicino («${best.name}»).`,
+        `Oggi serve un capospalla (${outerwearReasons(rules)}) e nessuno dei tuoi è davvero adatto${where}: ` +
+          `il più vicino è «${best.name}».`,
       );
     } else if (best) {
       rules = { ...rules, outerwear: "facoltativo" };
@@ -414,10 +417,11 @@ export function validateOutfit(itemIds: string[], ctx: ValidationContext): Outfi
     (code: ProblemCode, message: string, modelMessage: string, itemIds?: string[]) =>
       problems.push({ code, message, modelMessage, severity, ...(itemIds ? { itemIds } : {}) });
   const error = add("errore");
+  const warning = add("avviso");
   const rescued = new Set(ctx.rescuedIds ?? []);
-  /** Errore, o solo avviso se gli unici capi adatti della categoria sono stati ammessi in deroga. */
-  const missingRole = (category: Category) =>
-    ctx.eligible.filter((i) => i.category === category).every((i) => rescued.has(i.id)) ? add("avviso") : error;
+  /** Gli unici capi adatti della categoria sono ammessi in deroga: se mancano è solo un avviso. */
+  const onlyRescued = (category: Category) =>
+    ctx.eligible.filter((i) => i.category === category).every((i) => rescued.has(i.id));
 
   const items: Item[] = [];
   let inventedIds = 0;
@@ -483,14 +487,26 @@ export function validateOutfit(itemIds: string[], ctx: ValidationContext): Outfi
     }
   }
   if (!has(items, "shoes") && has(ctx.eligible, "shoes")) {
-    missingRole("shoes")("mancano_scarpe", "Mancano le scarpe.", "Mancano le scarpe: nel guardaroba ce ne sono di adatte.");
+    if (onlyRescued("shoes")) {
+      warning(
+        "mancano_scarpe",
+        "Senza scarpe: nessuna delle tue è adatta a oggi.",
+        "Mancano le scarpe: quelle del guardaroba sono ammesse solo in deroga.",
+      );
+    } else {
+      error("mancano_scarpe", "Mancano le scarpe.", "Mancano le scarpe: nel guardaroba ce ne sono di adatte.");
+    }
   }
   if (ctx.rules.outerwear === "obbligatorio" && !has(items, "outerwear") && has(ctx.eligible, "outerwear")) {
-    missingRole("outerwear")(
-      "manca_capospalla",
-      "Oggi serve un capospalla.",
-      "Oggi serve un capospalla e nel guardaroba ce n'è uno adatto.",
-    );
+    if (onlyRescued("outerwear")) {
+      warning(
+        "manca_capospalla",
+        "Senza capospalla: nessuno dei tuoi è adatto a oggi.",
+        "Manca il capospalla: quello del guardaroba è ammesso solo in deroga.",
+      );
+    } else {
+      error("manca_capospalla", "Oggi serve un capospalla.", "Oggi serve un capospalla e nel guardaroba ce n'è uno adatto.");
+    }
   }
   const ids = new Set(items.map((i) => i.id));
   for (const [a, b] of ctx.forbiddenPairs ?? []) {

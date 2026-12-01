@@ -337,7 +337,10 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     assert.equal(bodies.length, 1, "l'avviso sulle scarpe non provoca un secondo tentativo");
     assert.match(JSON.stringify(bodies[0]), new RegExp(`Capi ammessi in deroga \\(nessuno adatto in categoria\\): ${ids.sneakers}`));
     assert.equal(res.outfits[0].complete, true);
-    assert.match(res.reply, /Nessuna delle tue scarpe è davvero adatta a 35 °C/);
+    assert.deepEqual(res.outfits[0].problems, []);
+    assert.deepEqual(res.outfits[0].warnings, ["Senza scarpe: nessuna delle tue è adatta a oggi."]);
+    assert.match(res.reply, /Nessuna delle tue scarpe è davvero adatta a 35 °C: le più vicine sono «sneakers»\./);
+    assert.doesNotMatch(res.reply, /ti propongo/);
     await events(userId, 1);
   });
 

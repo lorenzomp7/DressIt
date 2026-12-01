@@ -84,6 +84,7 @@ function stylistJson(result: StylistResult) {
       missingPiece: o.missingPiece,
       complete: o.complete,
       problems: o.problems,
+      warnings: o.warnings,
       items: o.items.map((i) => ({ id: i.id, name: i.name, category: i.category, imageUrl: i.imageUrl })),
     })),
   };
@@ -133,7 +134,7 @@ export function buildMcpServer(userId: string): McpServer {
     "suggest_outfit",
     {
       title: "Stylist: proponi un outfit",
-      description: "Chiede allo stylist di DressIt fino a 3 outfit per un'occasione, usando solo i capi dell'utente, la memoria degli ultimi utilizzi e, se c'è una posizione, il meteo. Usa l'AI: non chiamarlo in ciclo. Un outfit con complete false non ha passato il controllo (vedi problems): non registrarlo con log_wear; missingCategories indica cosa aggiungere quando i capi adatti sono pochi.",
+      description: "Chiede allo stylist di DressIt fino a 3 outfit per un'occasione, usando solo i capi dell'utente, la memoria degli ultimi utilizzi e, se c'è una posizione, il meteo. Usa l'AI: non chiamarlo in ciclo. Un outfit con complete false non ha passato il controllo (vedi problems): non registrarlo con log_wear. warnings sono avvisi che non bloccano (es. senza scarpe perché nessuna è adatta al meteo); missingCategories indica cosa aggiungere quando i capi adatti sono pochi.",
       inputSchema: {
         occasion: z.string().trim().min(1).max(1000).describe("Cosa deve fare l'utente, es. 'cena fuori stasera, elegante ma comodo'"),
         location: z

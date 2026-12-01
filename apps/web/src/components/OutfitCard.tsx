@@ -42,6 +42,12 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
           Per completarlo: {outfit.missingPiece}
         </p>
       )}
+      {outfit.warnings?.map((w, i) => (
+        <p key={i} className="mt-2 flex items-start gap-1.5 text-xs text-fg">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          {w}
+        </p>
+      ))}
       {outfit.complete === false ? (
         <div className="mt-3 rounded-xl bg-subtle p-3 text-sm">
           <p className="flex items-center gap-1.5 font-semibold text-danger">

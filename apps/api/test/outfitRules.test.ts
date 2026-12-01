@@ -181,7 +181,8 @@ describe("selectEligible", () => {
     const { eligible, warnings } = selectEligible([boots, ankle], r);
     assert.deepEqual(eligible, [ankle]);
     assert.deepEqual(selectEligible([boots, ankle], r).rescuedIds, [ankle.id]);
-    assert.match(warnings[0]!, /scarpe .*«Polacchini»/);
+    assert.equal(warnings[0], "Nessuna delle tue scarpe è davvero adatta a 30 °C: le più vicine sono «Polacchini».");
+    assert.doesNotMatch(warnings[0]!, /ti propongo/, "testo neutro: l'outfit finale può non usarle");
     assert.deepEqual(selectEligible([], r).warnings, [], "senza scarpe nell'armadio nessun avviso");
   });
 
@@ -194,6 +195,13 @@ describe("selectEligible", () => {
     assert.deepEqual(rescuedIds, [trench.id]);
     assert.equal(rules.outerwear, "obbligatorio");
     assert.match(warnings[0]!, /\(pioggia\).*«Trench»/);
+  });
+
+  test("5 °C con solo una giacca leggera: ripescata, e la temperatura compare una volta sola", () => {
+    const giacca = item("outerwear", 1, "Giacca");
+    const { eligible, warnings } = selectEligible([giacca], layeringRules(weather(5)));
+    assert.deepEqual(eligible, [giacca]);
+    assert.deepEqual(warnings, ["Oggi serve un capospalla (5 °C) e nessuno dei tuoi è davvero adatto: il più vicino è «Giacca»."]);
   });
 
   test("35 °C con temporale e solo un piumino (calore 5): niente ripescaggio, capospalla facoltativo e ombrello", () => {
@@ -435,9 +443,9 @@ describe("validateOutfit", () => {
       rescuedIds: [boots.id, trench.id],
     });
     assert.equal(r.ok, true);
-    assert.deepEqual(r.problems.map((p) => [p.code, p.severity]), [
-      ["mancano_scarpe", "avviso"],
-      ["manca_capospalla", "avviso"],
+    assert.deepEqual(r.problems.map((p) => [p.code, p.severity, p.message]), [
+      ["mancano_scarpe", "avviso", "Senza scarpe: nessuna delle tue è adatta a oggi."],
+      ["manca_capospalla", "avviso", "Senza capospalla: nessuno dei tuoi è adatto a oggi."],
     ]);
     const strict = validateOutfit([top.id, bottom.id], { wardrobe: light, eligible: light, rules });
     assert.equal(strict.ok, false, "senza deroga restano errori");

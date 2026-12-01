@@ -225,6 +225,7 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
     assert.deepEqual(res.data.outfits[0].items.map((i: { id: string }) => i.id), [ids.camicia]);
     assert.equal(res.data.outfits[0].complete, false);
     assert.ok(res.data.outfits[0].problems.length > 0);
+    assert.deepEqual(res.data.outfits[0].warnings, []);
     assert.deepEqual(res.data.missingCategories, []);
 
     geminiOutfitIds = [ids.altrui!];
