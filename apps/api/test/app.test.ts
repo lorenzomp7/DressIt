@@ -126,6 +126,119 @@ test("'indossato oggi' richiede ID validi e un fuso orario esistente", async () 
   assert.equal(badZone.statusCode, 400);
 });
 
+test("'indossato' rifiuta giorni futuri o troppo vecchi prima di interrogare il database", async () => {
+  const { dayIn } = await import("../src/domain.js");
+  for (const date of [dayIn("Europe/Rome", -1), dayIn("Europe/Rome", 31), "2026-02-30"]) {
+    const res = await app.inject({
+      method: "POST",
+      url: "/items/wear",
+      headers: auth(),
+      payload: { itemIds: [ITEM_ID], date, timezone: "Europe/Rome" },
+    });
+    assert.equal(res.statusCode, 400, date);
+  }
+});
+
+test("annullare una conferma richiede un giorno valido e ID validi", async () => {
+  for (const url of ["/items/wear", "/items/wear?date=ieri", `/items/wear?date=2026-01-01&itemIds=${ITEM_ID},123`]) {
+    const res = await app.inject({ method: "DELETE", url, headers: auth() });
+    assert.equal(res.statusCode, 400, url);
+  }
+  assert.equal((await app.inject({ method: "DELETE", url: "/items/wear?date=2026-01-01" })).statusCode, 401);
+});
+
+test("i look richiedono il token e validano titolo e capi", async () => {
+  for (const [method, url] of [["GET", "/outfits"], ["POST", "/outfits"], ["GET", `/outfits/${ITEM_ID}`], ["PATCH", `/outfits/${ITEM_ID}`], ["DELETE", `/outfits/${ITEM_ID}`]] as const) {
+    assert.equal((await app.inject({ method, url })).statusCode, 401, `${method} ${url}`);
+  }
+  for (const payload of [
+    { title: "Ufficio", itemIds: [] },
+    { title: "Ufficio", itemIds: [ITEM_ID, ITEM_ID] },
+    { title: "x".repeat(81), itemIds: [ITEM_ID] },
+    { title: "   ", itemIds: [ITEM_ID] },
+    { title: "Ufficio", itemIds: [ITEM_ID], source: "altro" },
+  ]) {
+    const res = await app.inject({ method: "POST", url: "/outfits", headers: auth(), payload });
+    assert.equal(res.statusCode, 400, JSON.stringify(payload));
+  }
+  const emptyPatch = await app.inject({ method: "PATCH", url: `/outfits/${ITEM_ID}`, headers: auth(), payload: {} });
+  assert.equal(emptyPatch.statusCode, 400);
+  assert.equal((await app.inject({ method: "GET", url: "/outfits/123", headers: auth() })).statusCode, 400);
+});
+
+test("il calendario dei look valida giorni e intervalli prima di interrogare il database", async () => {
+  const { dayIn } = await import("../src/domain.js");
+  const tz = "Europe/Rome";
+  for (const plannedOn of [dayIn(tz, 1), dayIn(tz, -61), "domani"]) {
+    const res = await app.inject({
+      method: "POST",
+      url: "/outfits/calendar",
+      headers: auth(),
+      payload: { outfitId: ITEM_ID, plannedOn, timezone: tz },
+    });
+    assert.equal(res.statusCode, 400, plannedOn);
+  }
+  const badSlot = await app.inject({
+    method: "POST",
+    url: "/outfits/calendar",
+    headers: auth(),
+    payload: { outfitId: ITEM_ID, plannedOn: dayIn(tz), slot: "notte" },
+  });
+  assert.equal(badSlot.statusCode, 400);
+  for (const range of ["from=2026-03-02&to=2026-03-01", "from=2026-01-01&to=2026-03-05", "from=2026-01-01"]) {
+    const res = await app.inject({ method: "GET", url: `/outfits/calendar?${range}`, headers: auth() });
+    assert.equal(res.statusCode, 400, range);
+  }
+  const future = await app.inject({
+    method: "POST",
+    url: `/outfits/calendar/${ITEM_ID}/wear`,
+    headers: auth(),
+    payload: { date: dayIn(tz, -1) },
+  });
+  assert.equal(future.statusCode, 400);
+  const wearFuture = await app.inject({
+    method: "POST",
+    url: "/outfits/wear",
+    headers: auth(),
+    payload: { outfitId: ITEM_ID, date: dayIn(tz, -1) },
+  });
+  assert.equal(wearFuture.statusCode, 400);
+  for (const [method, url] of [["GET", "/outfits/calendar?from=2026-01-01&to=2026-01-02"], ["POST", "/outfits/wear"], ["DELETE", `/outfits/calendar/${ITEM_ID}`]] as const) {
+    assert.equal((await app.inject({ method, url })).statusCode, 401, url);
+  }
+});
+
+test("«Indosso questo» vuole un look salvato oppure i capi di una card, non entrambi", async () => {
+  for (const payload of [
+    { outfitId: ITEM_ID, itemIds: [ITEM_ID] },
+    {},
+    { itemIds: [], title: "Cena" },
+    { itemIds: [ITEM_ID], title: "x".repeat(81) },
+    { itemIds: [ITEM_ID], slot: "notte" },
+  ]) {
+    const res = await app.inject({ method: "POST", url: "/outfits/wear", headers: auth(), payload });
+    assert.equal(res.statusCode, 400, JSON.stringify(payload));
+  }
+});
+
+test("un ConflictError (corsa tra richieste) risponde 409 con il messaggio, senza dettagli del database", async () => {
+  const { buildApp } = await import("../src/app.js");
+  const { ConflictError } = await import("../src/repositories/outfits.js");
+  const probe = await buildApp();
+  const cause = Object.assign(new Error("deadlock detected"), { code: "40P01", detail: "Process 1 waits for ShareLock" });
+  probe.get("/prova-conflitto", async () => {
+    throw new ConflictError("40P01", cause);
+  });
+  await probe.ready();
+  const res = await probe.inject({ method: "GET", url: "/prova-conflitto" });
+  await probe.close();
+  assert.equal(res.statusCode, 409);
+  assert.deepEqual(res.json(), { error: "Il look o il calendario sono cambiati nel frattempo: riprova." });
+  const err = new ConflictError("23505", Object.assign(new Error("duplicate"), { constraint: "outfit_calendar_outfit_day_idx" }));
+  assert.equal(err.constraint, "outfit_calendar_outfit_day_idx");
+  assert.equal((err.cause as Error).message, "duplicate");
+});
+
 test("meteo e suggerimenti validano coordinate e messaggio", async () => {
   const weather = await app.inject({ method: "GET", url: "/weather?lat=999&lon=9", headers: auth() });
   assert.equal(weather.statusCode, 400);

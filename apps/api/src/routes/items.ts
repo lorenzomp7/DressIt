@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { ItemUpdateSchema } from "../domain.js";
+import { DaySchema, dayIn, ItemUpdateSchema, TimeZoneSchema, wearDayError } from "../domain.js";
 import { trackAi } from "../repositories/aiEvents.js";
 import * as items from "../repositories/items.js";
 import { AiError, tagGarment } from "../services/ai.js";
@@ -81,18 +81,36 @@ export default async function itemRoutes(app: FastifyInstance) {
     return reply.code(204).send();
   });
 
-  /** Mark the items of a chosen outfit as worn today (feeds variety in suggestions). */
+  /** Confirm the garments of a look as worn today or on a past day (feeds variety in suggestions). */
   app.post("/items/wear", async (request, reply) => {
     const body = z.object({
       itemIds: z.array(z.uuid()).min(1).max(20),
-      timezone: z.string().max(64).refine((value) => {
-        try { new Intl.DateTimeFormat("it-IT", { timeZone: value }); return true; }
-        catch { return false; }
-      }).default("Europe/Rome"),
+      timezone: TimeZoneSchema,
+      date: DaySchema.optional(),
     }).safeParse(request.body);
     if (!body.success) return reply.code(400).send({ error: "Dati non validi" });
-    const updated = await items.markWorn(request.user.sub, body.data.itemIds, body.data.timezone);
-    if (updated === null) return reply.code(404).send({ error: "Uno o più capi non trovati" });
-    return { updated };
+    const { itemIds, timezone } = body.data;
+    const date = body.data.date ?? dayIn(timezone);
+    const dayError = wearDayError(date, timezone);
+    if (dayError) return reply.code(400).send({ error: dayError });
+    const result = await items.markWorn(request.user.sub, itemIds, timezone, date);
+    if (result === null) return reply.code(404).send({ error: "Uno o più capi non trovati" });
+    return { updated: result.count, date, inserted: result.inserted };
+  });
+
+  /** Undo direct confirmations of a day: the listed garments (?itemIds=a,b) or all of that day. */
+  app.delete("/items/wear", async (request, reply) => {
+    const query = z.object({
+      date: DaySchema,
+      itemIds: z
+        .string()
+        .transform((v) => v.split(","))
+        .pipe(z.array(z.uuid()).min(1).max(20))
+        .optional(),
+    }).safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ error: "Dati non validi" });
+    const removed = await items.unmarkWorn(request.user.sub, query.data.date, query.data.itemIds);
+    if (removed === null) return reply.code(404).send({ error: "Uno o più capi non trovati" });
+    return { removed };
   });
 }

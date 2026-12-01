@@ -1,21 +1,116 @@
 "use client";
 
-import { Check, ShoppingBag, TriangleAlert } from "lucide-react";
+import { Bookmark, Check, ShoppingBag, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { Outfit } from "@/lib/types";
 
+/** Per quanto resta visibile «Annulla» dopo una conferma. */
+const UNDO_MS = 6_000;
+
 export function OutfitCard({ outfit }: { outfit: Outfit }) {
   const [state, setState] = useState<"idle" | "saving" | "done" | "error">("idle");
+  /** Cosa annullare finché il pulsante è visibile (null = niente da annullare). */
+  const [undo, setUndo] = useState<(() => Promise<unknown>) | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "error">("idle");
+  /** Id del look salvato da questa card. */
+  const [savedId, setSavedId] = useState<string | null>(null);
+  /** Voce del calendario registrata da questa card prima di salvarla: conta per il look salvato. */
+  const [wornEntryId, setWornEntryId] = useState<string | null>(null);
+  /** Messaggio letto dagli screen reader (regione aria-live) e mostrato sotto i pulsanti. */
+  const [notice, setNotice] = useState<{ text: string; visible: boolean } | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /**
+   * Esiti già visibili sul pulsante restano solo per gli screen reader; errori e annullamenti si vedono.
+   * La regione si svuota e si riscrive dopo un attimo, così anche un messaggio identico viene riletto.
+   */
+  const say = (text: string, visible = true) => {
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    setNotice(null);
+    noticeTimer.current = setTimeout(() => setNotice({ text, visible }), 100);
+  };
+
+  const clearUndo = () => {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    undoTimer.current = null;
+    setUndo(null);
+  };
+  // Timer pulito se la card sparisce (nuova risposta dello stylist, cambio pagina).
+  useEffect(() => () => {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+  }, []);
+
+  function offerUndo(action: () => Promise<unknown>) {
+    clearUndo();
+    setUndo(() => action);
+    undoTimer.current = setTimeout(() => {
+      undoTimer.current = null;
+      setUndo(null);
+    }, UNDO_MS);
+  }
 
   async function wear() {
     setState("saving");
     try {
-      await api.markWorn(outfit.items.map((i) => i.id));
+      // Un evento per look: se la sera cambi abito, i due look restano distinti nella memoria.
+      const slot = new Date().getHours() >= 17 ? "sera" : "giorno";
+      const title = outfit.title.trim().slice(0, 80) || undefined;
+      const res = await api.wearOutfit(
+        savedId ? { outfitId: savedId, slot } : { itemIds: outfit.items.map((i) => i.id), title, slot },
+      );
       setState("done");
+      if (!res.entry.outfitId) setWornEntryId(res.entry.id);
+      // «Annulla» disfa solo ciò che ha fatto questo tocco.
+      if (res.outcome === "creato") {
+        offerUndo(() => api.deleteEntry(res.entry.id).then(() => setWornEntryId(null)));
+      } else if (res.outcome === "confermato") {
+        offerUndo(() => api.unconfirmEntry(res.entry.id));
+      }
+      say(
+        res.outcome === "già indossato"
+          ? "Era già nella memoria di oggi."
+          : `Salvato nella memoria di oggi. Puoi annullare per ${UNDO_MS / 1000} secondi.`,
+        res.outcome === "già indossato",
+      );
     } catch {
       setState("error");
+      say("Registrazione non riuscita: riprova.");
+    }
+  }
+
+  async function saveLook() {
+    setSaveState("saving");
+    try {
+      const saved = await api.createOutfit({
+        title: outfit.title.slice(0, 80) || "Look",
+        source: "ai",
+        itemIds: outfit.items.map((i) => i.id),
+        fromEntryId: wornEntryId ?? undefined,
+      });
+      setSavedId(saved.id);
+      setSaveState("idle");
+      say("Look salvato in «I miei look».", false);
+    } catch {
+      setSaveState("error");
+      say("Salvataggio del look non riuscito: riprova.");
+    }
+  }
+
+  async function runUndo() {
+    if (!undo) return;
+    const action = undo;
+    clearUndo();
+    setState("saving");
+    try {
+      await action();
+      setState("idle");
+      say("Annullato: tolto dalla memoria di oggi.");
+    } catch {
+      setState("done");
+      say("Annullamento non riuscito: il look resta nella memoria di oggi.");
     }
   }
 
@@ -62,23 +157,55 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
           )}
         </div>
       ) : (
+        <>
+          <button
+            type="button"
+            onClick={wear}
+            disabled={state === "saving" || state === "done"}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent disabled:opacity-70"
+          >
+            {state === "done" ? (
+              <>
+                <Check className="size-4" aria-hidden /> Salvato nella memoria di oggi
+              </>
+            ) : state === "error" ? (
+              "Riprova"
+            ) : (
+              "Indosso questo oggi"
+            )}
+          </button>
+          {savedId ? (
+            <p className="mt-2 flex items-center justify-center gap-1.5 py-2 text-sm text-muted">
+              <Check className="size-4" aria-hidden /> Salvato ·{" "}
+              <Link href="/looks" className="font-medium text-accent">
+                I miei look
+              </Link>
+            </p>
+          ) : (
+            <button
+              type="button"
+              onClick={saveLook}
+              disabled={saveState === "saving"}
+              className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium ring-1 ring-line disabled:opacity-70"
+            >
+              <Bookmark className="size-4" aria-hidden />
+              {saveState === "error" ? "Riprova a salvare" : "Salva look"}
+            </button>
+          )}
+        </>
+      )}
+      {undo && (
         <button
           type="button"
-          onClick={wear}
-          disabled={state === "saving" || state === "done"}
-          className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent disabled:opacity-70"
+          onClick={runUndo}
+          className="mt-2 w-full rounded-xl px-4 py-2 text-sm font-medium text-accent ring-1 ring-line"
         >
-          {state === "done" ? (
-            <>
-              <Check className="size-4" aria-hidden /> Salvato nella memoria di oggi
-            </>
-          ) : state === "error" ? (
-            "Riprova"
-          ) : (
-            "Indosso questo oggi"
-          )}
+          Annulla
         </button>
       )}
+      <p role="status" aria-live="polite" className={notice?.visible ? "mt-2 text-center text-xs text-muted" : "sr-only"}>
+        {notice?.text}
+      </p>
     </article>
   );
 }

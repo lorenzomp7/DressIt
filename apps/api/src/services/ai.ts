@@ -323,7 +323,7 @@ export async function suggestOutfits(req: OutfitRequest): Promise<OutfitResponse
       parts: [
         // Capi del giorno prima (modifica 8): parte a sé, prima del contesto, solo se ce ne sono tra quelli passati.
         ...(req.dayBefore?.itemIds.length ? [{ text: `${req.dayBefore.text}: ${req.dayBefore.itemIds.join(", ")}` }] : []),
-        { text: `<contesto>\n${describeContext(req.weather, req.timezone, req.rules, req.rescuedIds)}\nMemoria degli ultimi 30 giorni registrati (utilizzi confermati):\n${JSON.stringify(req.wearHistory)}\n</contesto>\n\n${req.message}` },
+        { text: `<contesto>\n${describeContext(req.weather, req.timezone, req.rules, req.rescuedIds)}\nMemoria degli ultimi 30 giorni registrati (utilizzi confermati; itemIds = tutti i capi del giorno, looks = look interi indossati quel giorno, momento giorno/sera/altro; non riproporli uguali):\n${JSON.stringify(req.wearHistory)}\n</contesto>\n\n${req.message}` },
       ],
     },
   ];

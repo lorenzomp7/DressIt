@@ -16,8 +16,17 @@ export interface Item {
   warmth: number;
   tags: string[];
   description: string;
+  /** Ultimo giorno indossato (YYYY-MM-DD), dallo storico delle conferme. */
   lastWornAt: string | null;
   createdAt: string;
+}
+
+export interface WearConfirmation {
+  updated: number;
+  /** Giorno registrato (YYYY-MM-DD). */
+  date: string;
+  /** Capi registrati da questa conferma (non già confermati quel giorno): quelli che «Annulla» toglie. */
+  inserted: string[];
 }
 
 export interface User {
@@ -69,6 +78,46 @@ export interface Outfit {
   problems?: string[];
   /** Avvisi che non bloccano l'outfit (es. senza scarpe perché nessuna è adatta al meteo). */
   warnings?: string[];
+}
+
+/** Momento della giornata di un look nel calendario. */
+export type Slot = "giorno" | "sera" | "altro";
+
+export const SLOT_LABELS: Record<Slot, string> = { giorno: "Giorno", sera: "Sera", altro: "Altro" };
+
+/** Un look in un giorno: pianificato, indossato, o pianificato in passato e mai confermato. */
+export interface CalendarEntry {
+  id: string;
+  /** null per un look AI non salvato o un look eliminato. */
+  outfitId: string | null;
+  title: string;
+  plannedOn: string | null;
+  wornOn: string | null;
+  slot: Slot;
+  status: "pianificato" | "indossato" | "non indossato";
+  items: Item[];
+}
+
+/** Esito di «L'ho indossato»: decide cosa fa «Annulla». */
+export interface WearOutfitResult {
+  entry: CalendarEntry;
+  outcome: "creato" | "confermato" | "già indossato";
+}
+
+/** Look salvato e riutilizzabile («I miei look»). */
+export interface SavedOutfit {
+  id: string;
+  title: string;
+  source: "ai" | "manuale";
+  favourite: boolean;
+  createdAt: string;
+  /** Capi ancora nell'armadio, nell'ordine del look. */
+  items: Item[];
+  /** Nomi dei capi eliminati dall'armadio dopo il salvataggio. */
+  missingItems: string[];
+  /** Giorni in cui il look è stato indossato e l'ultimo (YYYY-MM-DD). */
+  timesWorn: number;
+  lastWornOn: string | null;
 }
 
 export interface OutfitSuggestion {

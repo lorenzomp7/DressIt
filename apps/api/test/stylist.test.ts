@@ -482,7 +482,7 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
   async function wornOn(userId: string, ids: string[], daysAgo: number) {
     const { markWorn } = await import("../src/repositories/items.js");
     const { localDay } = await import("../src/services/outfitRules.js");
-    assert.equal(await markWorn(userId, ids, "Europe/Rome", localDay("Europe/Rome", -daysAgo)), ids.length);
+    assert.equal((await markWorn(userId, ids, "Europe/Rome", localDay("Europe/Rome", -daysAgo)))?.count, ids.length);
   }
 
   /** Testo di una richiesta a Gemini senza l'escape delle virgolette del JSON. */

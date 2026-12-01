@@ -10,9 +10,11 @@ import adminRoutes from "./routes/admin.js";
 import authRoutes from "./routes/auth.js";
 import healthRoutes from "./routes/health.js";
 import itemRoutes from "./routes/items.js";
+import lookRoutes from "./routes/looks.js";
 import mcpRoutes from "./routes/mcp.js";
 import mismatchRuleRoutes from "./routes/mismatchRules.js";
 import outfitRoutes from "./routes/outfits.js";
+import { ConflictError } from "./repositories/outfits.js";
 import { localStorage } from "./services/storage.js";
 
 export async function buildApp() {
@@ -50,6 +52,9 @@ export async function buildApp() {
   app.setErrorHandler((err, request, reply) => {
     const status = (err as { statusCode?: number }).statusCode ?? 500;
     if (status >= 500) request.log.error({ err }, "unhandled error");
+    if (err instanceof ConflictError) {
+      request.log.warn({ err: err.cause, code: err.code, constraint: err.constraint, detail: err.detail }, "concurrent change: 409");
+    }
     reply.code(status).send({
       error: status >= 500 ? "Errore interno del server" : (err as Error).message,
     });
@@ -60,6 +65,7 @@ export async function buildApp() {
   await app.register(itemRoutes);
   await app.register(outfitRoutes);
   await app.register(mismatchRuleRoutes);
+  await app.register(lookRoutes);
   await app.register(adminRoutes);
   await app.register(mcpRoutes);
 
