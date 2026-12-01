@@ -2,13 +2,13 @@ import { pool } from "../db/pool.js";
 import type { ItemWearStats } from "../services/outfitRules.js";
 
 /**
- * Per ogni capo dell'utente: giorni dall'ultimo utilizzo fino a `today` (null = mai registrato) e giorni
+ * Per ogni capo dell'utente: giorno dell'ultimo utilizzo fino a `today` (null = mai registrato) e giorni
  * di utilizzo negli ultimi 30 e 90 giorni, oggi compreso (modifica 8). `today` è il giorno locale YYYY-MM-DD.
  */
 export async function listWearStats(userId: string, today: string): Promise<Map<string, ItemWearStats>> {
-  const { rows } = await pool.query<{ id: string; days_since: number | null; uses30: number; uses90: number }>(
+  const { rows } = await pool.query<{ id: string; last_worn: string | null; uses30: number; uses90: number }>(
     `SELECT i.id,
-            ($2::date - MAX(h.worn_on))::int AS days_since,
+            MAX(h.worn_on)::text AS last_worn,
             COUNT(DISTINCT h.worn_on) FILTER (WHERE h.worn_on > $2::date - 30)::int AS uses30,
             COUNT(DISTINCT h.worn_on) FILTER (WHERE h.worn_on > $2::date - 90)::int AS uses90
      FROM items i
@@ -17,5 +17,5 @@ export async function listWearStats(userId: string, today: string): Promise<Map<
      GROUP BY i.id`,
     [userId, today],
   );
-  return new Map(rows.map((r) => [r.id, { daysSince: r.days_since, uses30: r.uses30, uses90: r.uses90 }]));
+  return new Map(rows.map((r) => [r.id, { lastWorn: r.last_worn, uses30: r.uses30, uses90: r.uses90 }]));
 }

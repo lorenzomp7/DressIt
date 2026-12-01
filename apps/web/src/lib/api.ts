@@ -148,11 +148,10 @@ export const api = {
   /** Regole «Non abbinare»: coppie di capi o di tipi di capo che lo stylist non propone mai insieme. */
   mismatchRules: {
     list: () => request<{ rules: MismatchRule[]; limit: number }>("/mismatch-rules"),
-    /** Crea la regola, o restituisce quella già presente (anche con i lati invertiti). */
+    /** Crea la regola, o restituisce quella già presente (anche con i lati invertiti) con created false. */
     create: (
       body: { kind: "capo"; itemIds: [string, string] } | { kind: "categoria"; a: CategoryRef; b: CategoryRef },
-    ) =>
-      request<{ rule: MismatchRule }>("/mismatch-rules", { method: "POST", body: json(body) }).then((r) => r.rule),
+    ) => request<{ rule: MismatchRule; created: boolean }>("/mismatch-rules", { method: "POST", body: json(body) }),
     remove: (id: string) => request<void>(`/mismatch-rules/${id}`, { method: "DELETE" }),
   },
 

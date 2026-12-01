@@ -5,13 +5,17 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Spinner } from "@/components/AuthProvider";
 import { api, ApiError } from "@/lib/api";
-import { CATEGORY_LABELS, type Category, type CategoryRef, type Item, type MismatchRule } from "@/lib/types";
+import {
+  CATEGORY_LABELS,
+  subcategoryKey,
+  type Category,
+  type CategoryRef,
+  type Item,
+  type MismatchRule,
+} from "@/lib/types";
 
 /** Da qui in su il contatore si fa notare: molte regole rischiano di bloccare le proposte. */
 const MANY_RULES = 20;
-
-/** Tipo di capo confrontabile, come nell'API: minuscole e spazi singoli. */
-const normSub = (v: string) => v.trim().toLocaleLowerCase("it").replace(/\s+/g, " ");
 
 /** «Scarpe · sandali» o «Capispalla · tutti». */
 const refLabel = (r: CategoryRef) => `${CATEGORY_LABELS[r.category]} · ${r.subcategory || "tutti"}`;
@@ -25,6 +29,9 @@ export default function RulesPage() {
   const [items, setItems] = useState<Item[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Regole in eliminazione: niente doppio tocco (il secondo risponderebbe «Regola non trovata»). */
+  const [removing, setRemoving] = useState<Set<string>>(new Set());
+  const [notice, setNotice] = useState<string | null>(null);
   const [a, setA] = useState<CategoryRef>({ category: "shoes", subcategory: "" });
   const [b, setB] = useState<CategoryRef>({ category: "outerwear", subcategory: "" });
 
@@ -42,7 +49,8 @@ export default function RulesPage() {
   const types = useMemo(() => {
     const byCategory = new Map<Category, Set<string>>();
     for (const i of items) {
-      const sub = normSub(i.subcategory);
+      // Al più 40 caratteri, come le regole: un tipo più lungo non darebbe un errore alla creazione.
+      const sub = subcategoryKey(i.subcategory);
       if (!sub) continue;
       if (!byCategory.has(i.category)) byCategory.set(i.category, new Set());
       byCategory.get(i.category)!.add(sub);
@@ -68,12 +76,21 @@ export default function RulesPage() {
   const sameSides = a.category === b.category && a.subcategory === b.subcategory;
 
   async function remove(rule: MismatchRule) {
+    if (removing.has(rule.id)) return;
     setError(null);
+    setNotice(null);
+    setRemoving((prev) => new Set(prev).add(rule.id));
     try {
       await api.mismatchRules.remove(rule.id);
       setRules((prev) => prev?.filter((r) => r.id !== rule.id) ?? null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Eliminazione non riuscita");
+    } finally {
+      setRemoving((prev) => {
+        const next = new Set(prev);
+        next.delete(rule.id);
+        return next;
+      });
     }
   }
 
@@ -82,8 +99,10 @@ export default function RulesPage() {
     if (sameSides || full) return;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      const rule = await api.mismatchRules.create({ kind: "categoria", a, b });
+      const { rule, created } = await api.mismatchRules.create({ kind: "categoria", a, b });
+      if (!created) setNotice("C'è già questa regola.");
       setRules((prev) => (prev?.some((r) => r.id === rule.id) ? prev : [rule, ...(prev ?? [])]));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Salvataggio non riuscito");
@@ -107,14 +126,18 @@ export default function RulesPage() {
         <p className="text-sm text-muted">
           Troppe regole possono impedire le proposte: se lo stylist non trova outfit, ricontrolla questo elenco.
         </p>
-        <span
+        <p
           className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${
             rules.length >= MANY_RULES ? "bg-danger/10 text-danger" : "bg-subtle text-muted"
           }`}
-          aria-label={`${rules.length} regole su ${limit}`}
         >
-          {rules.length}/{limit}
-        </span>
+          <span aria-hidden>
+            {rules.length}/{limit}
+          </span>
+          <span className="sr-only">
+            {rules.length} regole su {limit}
+          </span>
+        </p>
       </div>
 
       {error && (
@@ -122,6 +145,9 @@ export default function RulesPage() {
           {error}
         </p>
       )}
+      <p role="status" className={notice ? "mb-4 text-sm text-muted" : "sr-only"}>
+        {notice}
+      </p>
 
       {rules.length === 0 && (
         <p className="mb-6 text-sm text-muted">
@@ -140,21 +166,18 @@ export default function RulesPage() {
               r.kind === "capo" ? (
                 <li key={r.id} className="flex items-center gap-3 rounded-2xl bg-surface p-2 ring-1 ring-line">
                   {r.items.map((i, k) => (
-                    <Link key={i.id} href={`/item?id=${i.id}`} className="flex min-w-0 flex-1 items-center gap-2">
+                    <Link key={i.id} href={`/item?id=${i.id}`} className="flex min-h-10 min-w-0 flex-1 items-center gap-2">
                       {k === 1 && <span className="shrink-0 text-muted" aria-hidden>+</span>}
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={i.imageUrl} alt="" className="size-10 shrink-0 rounded-lg bg-subtle object-cover" />
                       <span className="truncate text-sm">{i.name}</span>
                     </Link>
                   ))}
-                  <button
-                    type="button"
+                  <RemoveButton
+                    label={`Elimina la regola ${r.items[0].name} + ${r.items[1].name}`}
+                    busy={removing.has(r.id)}
                     onClick={() => remove(r)}
-                    aria-label={`Elimina la regola ${r.items[0].name} + ${r.items[1].name}`}
-                    className="shrink-0 rounded-full p-2 text-muted"
-                  >
-                    <X className="size-4" aria-hidden />
-                  </button>
+                  />
                 </li>
               ) : null,
             )}
@@ -168,18 +191,15 @@ export default function RulesPage() {
           <ul className="mb-4 space-y-2">
             {typeRules.map((r) =>
               r.kind === "categoria" ? (
-                <li key={r.id} className="flex items-center gap-3 rounded-2xl bg-surface p-3 ring-1 ring-line">
+                <li key={r.id} className="flex items-center gap-3 rounded-2xl bg-surface py-1 pl-3 pr-1 ring-1 ring-line">
                   <span className="min-w-0 flex-1 text-sm">
                     {refLabel(r.categories[0])} <span className="text-muted">+</span> {refLabel(r.categories[1])}
                   </span>
-                  <button
-                    type="button"
+                  <RemoveButton
+                    label={`Elimina la regola ${refLabel(r.categories[0])} + ${refLabel(r.categories[1])}`}
+                    busy={removing.has(r.id)}
                     onClick={() => remove(r)}
-                    aria-label={`Elimina la regola ${refLabel(r.categories[0])} + ${refLabel(r.categories[1])}`}
-                    className="shrink-0 rounded-full p-2 text-muted"
-                  >
-                    <X className="size-4" aria-hidden />
-                  </button>
+                  />
                 </li>
               ) : null,
             )}
@@ -201,6 +221,22 @@ export default function RulesPage() {
         </form>
       </section>
     </>
+  );
+}
+
+/** «×» per eliminare una regola: area di tocco di 40 px, disattivato mentre l'eliminazione è in corso. */
+function RemoveButton({ label, busy, onClick }: { label: string; busy: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      aria-label={label}
+      aria-busy={busy}
+      className="flex size-10 shrink-0 items-center justify-center rounded-full text-muted disabled:opacity-50"
+    >
+      {busy ? <Spinner className="size-4" /> : <X className="size-4" aria-hidden />}
+    </button>
   );
 }
 

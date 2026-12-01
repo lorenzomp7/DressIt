@@ -1,6 +1,6 @@
 // Regole dello stylist applicate nel codice, prima e dopo la chiamata a Gemini.
 // Modulo puro: tipi dal dominio e la funzione pura weatherForRules del meteo, niente config né database.
-import type { Category, Item } from "../domain.js";
+import { FORMALITY, type Category, type Item } from "../domain.js";
 import { weatherForRules, type WeatherSummary } from "./weather.js";
 
 export type OuterwearRule = "obbligatorio" | "facoltativo" | "escluso";
@@ -383,13 +383,15 @@ export function coverage(
   const { eligible, warnings, rescuedIds, rules } = selectEligible(wardrobe, baseRules);
   const counts = countByCategory(eligible);
   const combo = findCombination(eligible, rules, forbidden, rescuedIds);
+  // Ricerca fermata al tetto: si considera possibile e il resto lo fanno validateOutfit e il secondo tentativo.
+  const exists = combo.items !== null || combo.truncated;
 
   const enough = counts.dress >= MIN_DRESSES || (counts.top >= MIN_TOPS && counts.bottom >= MIN_BOTTOMS);
-  const ok = enough && combo !== null;
+  const ok = enough && exists;
   const base = { rules, eligible, counts, warnings, rescuedIds, rulesBlocked: false };
   if (ok) return { ok, possible: true, ...base, missing: [], message: null };
 
-  if (combo === null && forbidden.length > 0 && findCombination(eligible, rules, [], rescuedIds) !== null) {
+  if (!exists && forbidden.length > 0 && findCombination(eligible, rules, [], rescuedIds).items !== null) {
     return {
       ok,
       possible: false,
@@ -403,7 +405,7 @@ export function coverage(
   }
 
   // Senza regole che lo impediscano, una combinazione c'è se ci sono un top e un bottom (l'abito basta già per ok).
-  const possible = combo !== null;
+  const possible = exists;
   if (possible) {
     const missing = (["top", "bottom"] as const).filter((c) => counts[c] < (c === "top" ? MIN_TOPS : MIN_BOTTOMS));
     return { ok, possible, ...base, missing, message: fewItemsMessage(missing, rules) };
@@ -417,11 +419,22 @@ function byLeastRecent(items: Item[]): Item[] {
   return [...items].sort((a, b) => (a.lastWornAt ?? "").localeCompare(b.lastWornAt ?? ""));
 }
 
+/** Tetto ai candidati provati da findCombination: oltre, la ricerca si ferma senza bloccare la richiesta. */
+export const MAX_SEARCH_NODES = 20_000;
+
+export interface Combination {
+  /** La combinazione trovata, o null. */
+  items: Item[] | null;
+  /** Ricerca fermata al tetto: un null non dimostra che non ci siano combinazioni. */
+  truncated: boolean;
+}
+
 /**
- * Una combinazione che passa validateOutfit senza errori, o null se non ce n'è: base top + bottom
- * (poi un abito da solo), scarpe obbligatorie se ce n'è una adatta non in deroga (con sole scarpe in deroga
- * prima con, poi senza), capospalla idem quando è obbligatorio, nessuna coppia vietata.
- * Ricerca a ritroso con potatura (dopo ogni scelta si tolgono i candidati vietati con quella); per ogni
+ * Una combinazione che passa validateOutfit senza errori: base top + bottom (poi un abito da solo), scarpe
+ * obbligatorie se ce n'è una adatta non in deroga (con sole scarpe in deroga prima con, poi senza),
+ * capospalla idem quando è obbligatorio, nessuna coppia vietata.
+ * Prima si tolgono a ripetizione i candidati senza un compagno compatibile in ognuno degli altri ruoli
+ * (arc consistency), poi ricerca a ritroso con potatura e al più `maxNodes` candidati provati. Per ogni
  * ruolo i candidati vanno dal meno usato di recente, quindi senza regole il risultato è il capo meno
  * usato di ogni ruolo.
  */
@@ -430,8 +443,9 @@ export function findCombination(
   rules: LayeringRules,
   forbidden: [string, string][] = [],
   rescuedIds: string[] = [],
-): Item[] | null {
-  const banned = new Set(forbidden.map(pairKey));
+  maxNodes = MAX_SEARCH_NODES,
+): Combination {
+  const banned = bannedPartners(forbidden);
   const rescued = new Set(rescuedIds);
   const pool = (category: Category) => byLeastRecent(eligible.filter((i) => i.category === category));
   /** Ruolo facoltativo, obbligatorio o (con soli capi in deroga) prima con e poi senza. */
@@ -441,29 +455,69 @@ export function findCombination(
     return list.every((i) => rescued.has(i.id)) ? [[category], []] : [[category]];
   };
 
+  const budget = { nodes: maxNodes };
   const bases: Category[][] = [["top", "bottom"], ["dress"]];
   for (const base of bases) {
     for (const shoes of options("shoes", true)) {
       for (const coat of options("outerwear", rules.outerwear === "obbligatorio")) {
-        const found = search([...base, ...shoes, ...coat].map(pool), banned);
-        if (found) return found;
+        const slots = arcConsistent([...base, ...shoes, ...coat].map(pool), banned);
+        if (!slots) continue;
+        const found = search(slots, banned, budget);
+        if (found) return { items: found, truncated: false };
+        if (budget.nodes < 0) return { items: null, truncated: true };
       }
     }
   }
-  return null;
+  return { items: null, truncated: false };
 }
 
 const pairKey = ([a, b]: [string, string]) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
-/** Un capo per ruolo, nell'ordine dei ruoli, senza coppie vietate. */
-function search(slots: Item[][], banned: Set<string>): Item[] | null {
+/** Per ogni capo, i capi con cui non va abbinato. */
+function bannedPartners(forbidden: [string, string][]): Map<string, Set<string>> {
+  const map = new Map<string, Set<string>>();
+  const add = (a: string, b: string) => {
+    if (!map.has(a)) map.set(a, new Set());
+    map.get(a)!.add(b);
+  };
+  for (const [a, b] of forbidden) {
+    add(a, b);
+    add(b, a);
+  }
+  return map;
+}
+
+/** Toglie a ripetizione i candidati vietati con tutti i capi di un altro ruolo; null se un ruolo resta vuoto. */
+function arcConsistent(slots: Item[][], banned: Map<string, Set<string>>): Item[][] | null {
+  let current = slots;
+  for (let changed = true; changed; ) {
+    if (current.some((s) => s.length === 0)) return null;
+    changed = false;
+    const previous = current;
+    current = previous.map((slot, i) => {
+      const kept = slot.filter((x) => {
+        const partners = banned.get(x.id);
+        return !partners || previous.every((other, j) => j === i || other.some((y) => !partners.has(y.id)));
+      });
+      if (kept.length !== slot.length) changed = true;
+      return kept;
+    });
+  }
+  return current.some((s) => s.length === 0) ? null : current;
+}
+
+/** Un capo per ruolo, nell'ordine dei ruoli, senza coppie vietate; null anche quando finiscono i nodi. */
+function search(slots: Item[][], banned: Map<string, Set<string>>, budget: { nodes: number }): Item[] | null {
   const [first, ...rest] = slots;
   if (!first) return [];
   for (const candidate of first) {
-    const pruned = rest.map((s) => s.filter((i) => !banned.has(pairKey([candidate.id, i.id]))));
+    if (--budget.nodes < 0) return null;
+    const partners = banned.get(candidate.id);
+    const pruned = partners ? rest.map((s) => s.filter((i) => !partners.has(i.id))) : rest;
     if (pruned.some((s) => s.length === 0)) continue;
-    const tail = search(pruned, banned);
+    const tail = search(pruned, banned, budget);
     if (tail) return [candidate, ...tail];
+    if (budget.nodes < 0) return null;
   }
   return null;
 }
@@ -471,7 +525,8 @@ function search(slots: Item[][], banned: Set<string>): Item[] | null {
 /**
  * L'outfit composto dal codice quando i capi adatti sono pochi: un top e un bottom, le scarpe se ci sono,
  * il capospalla se oggi è obbligatorio; per ogni ruolo il capo usato meno di recente che rispetta le regole
- * «Non abbinare» (vedi findCombination). Vuoto se nessuna combinazione le rispetta.
+ * «Non abbinare» (vedi findCombination). Vuoto se nessuna combinazione le rispetta o se la ricerca si è
+ * fermata al tetto senza trovarne.
  */
 export function composeOutfit(
   eligible: Item[],
@@ -479,7 +534,7 @@ export function composeOutfit(
   forbidden: [string, string][] = [],
   rescuedIds: string[] = [],
 ): Item[] {
-  return findCombination(eligible, rules, forbidden, rescuedIds) ?? [];
+  return findCombination(eligible, rules, forbidden, rescuedIds).items ?? [];
 }
 
 // ---------------------------------------------------------------------------
@@ -502,9 +557,17 @@ export function normSub(value: string): string {
   return value.trim().toLocaleLowerCase("it").replace(/\s+/g, " ");
 }
 
+/** Lunghezza massima del tipo in una regola: i tipi più lunghi si confrontano sui primi 40 caratteri. */
+export const MAX_RULE_SUBCATEGORY = 40;
+
+/** Il tipo come si salva e si confronta nelle regole: normalizzato e al più 40 caratteri. */
+export function subcategoryKey(value: string): string {
+  return normSub(value).slice(0, MAX_RULE_SUBCATEGORY).trimEnd();
+}
+
 function matchesRef(item: Item, ref: CategoryRef): boolean {
-  const sub = normSub(ref.subcategory);
-  return item.category === ref.category && (sub === "" || normSub(item.subcategory) === sub);
+  const sub = subcategoryKey(ref.subcategory);
+  return item.category === ref.category && (sub === "" || subcategoryKey(item.subcategory) === sub);
 }
 
 /** Le coppie di capi di una regola tra i capi dati (ogni coppia ordinata, capi diversi). */
@@ -552,9 +615,9 @@ export function mismatchLines(rules: MismatchRule[], eligible: Item[]): string[]
 // Varietà (modifica 8, riferimenti: Shimmer Strip, Stylebook, Cladwell)
 // ---------------------------------------------------------------------------
 
-/** Utilizzi di un capo fino a oggi: giorni dall'ultimo (null = mai registrato), giorni d'uso negli ultimi 30 e 90. */
+/** Utilizzi di un capo fino a oggi: giorno dell'ultimo (YYYY-MM-DD, null = mai registrato), giorni d'uso negli ultimi 30 e 90. */
 export interface ItemWearStats {
-  daysSince: number | null;
+  lastWorn: string | null;
   uses30: number;
   uses90: number;
 }
@@ -570,17 +633,32 @@ export function addDays(day: string, days: number): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** Il giorno di calendario (YYYY-MM-DD) nel fuso indicato, spostato di `offset` giorni; fuso non valido: Europe/Rome. */
-export function localDay(timezone: string, offset = 0): string {
+/** Il giorno di calendario (YYYY-MM-DD) di un istante nel fuso indicato; fuso non valido: Europe/Rome. */
+export function dayAt(ms: number, timezone: string): string {
   const format = (timeZone: string) =>
-    new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  let day: string;
+    new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
   try {
-    day = format(timezone);
+    return format(timezone);
   } catch {
-    day = format("Europe/Rome");
+    return format("Europe/Rome");
   }
+}
+
+/** Il giorno di calendario (YYYY-MM-DD) di adesso nel fuso indicato, spostato di `offset` giorni. */
+export function localDay(timezone: string, offset = 0): string {
+  const day = dayAt(Date.now(), timezone);
   return offset ? addDays(day, offset) : day;
+}
+
+/**
+ * Il giorno dell'occasione, se non è adesso: quello della finestra meteo (ora del luogo) oppure, senza
+ * previsione, quello di `at` nel fuso del luogo o dell'utente. null = oggi.
+ */
+export function occasionDay(weather: WeatherSummary | null, at: string | undefined, timezone: string): string | null {
+  const event = weather?.event;
+  if (event) return event.source === "adesso" ? null : event.start.slice(0, 10);
+  const ms = at ? Date.parse(at) : NaN;
+  return Number.isNaN(ms) ? null : dayAt(ms, weather?.timezone ?? timezone);
 }
 
 /** «oggi», «ieri» o «il 25 novembre». */
@@ -629,8 +707,11 @@ export interface ValidationContext {
   rescuedIds?: string[];
   /** Coppie di ID da non abbinare, dalle regole «Non abbinare» dell'utente (vedi expandForbidden). */
   forbiddenPairs?: [string, string][];
-  /** Memoria degli utilizzi per i controlli di varietà: oggi (giorno locale) e i giorni registrati. */
-  variety?: { today: string; history: { date: string; itemIds: string[] }[] };
+  /**
+   * Memoria degli utilizzi per i controlli di varietà: oggi (giorno locale), il giorno dell'occasione
+   * (`day`, se non è oggi: «ieri» diventa il giorno prima dell'occasione) e i giorni registrati.
+   */
+  variety?: { today: string; day?: string; history: { date: string; itemIds: string[] }[] };
 }
 
 export interface OutfitCheck {
@@ -772,48 +853,63 @@ export function validateOutfit(itemIds: string[], ctx: ValidationContext): Outfi
 
   if (ctx.variety) {
     const { today, history } = ctx.variety;
+    const day = ctx.variety.day ?? today;
     const banned = new Set((ctx.forbiddenPairs ?? []).map(pairKey));
-    const yesterday = addDays(today, -1);
-    const wornYesterday = new Set(history.filter((d) => d.date === yesterday).flatMap((d) => d.itemIds));
+    const before = addDays(day, -1);
+    // «ieri» per un'occasione di oggi, «oggi» per una di domani, altrimenti «il giorno prima».
+    const beforeLabel = day === today ? "ieri" : before === today ? "oggi" : "il giorno prima";
+    const beforeForModel = day === today ? "ieri" : `il giorno prima dell'occasione (${before})`;
+    const wornBefore = new Set(history.filter((d) => d.date === before).flatMap((d) => d.itemIds));
+    const level = (i: Item) => FORMALITY.indexOf(i.formality);
 
-    // Un capo della base messo ieri: se c'è un'alternativa adatta della stessa categoria (non di ieri, non in
-    // deroga, non già nell'outfit, senza coppie vietate col resto) si propone la meno usata di recente.
+    // Un capo della base messo il giorno prima: se c'è un'alternativa adatta della stessa categoria (non
+    // messa anch'essa il giorno prima, non in deroga, non già nell'outfit, con formalità entro ±1, senza
+    // coppie vietate col resto) si propone la meno usata di recente; altrimenti si spiega perché resta.
     for (const item of items) {
-      if (!VARIETY_CATEGORIES.has(item.category) || !wornYesterday.has(item.id)) continue;
+      if (!VARIETY_CATEGORIES.has(item.category) || !wornBefore.has(item.id)) continue;
       const rest = items.filter((i) => i.id !== item.id);
-      const others = ctx.eligible.filter(
-        (i) => i.category === item.category && !ids.has(i.id) && !wornYesterday.has(i.id) && !rescued.has(i.id),
-      );
-      const fitting = others.filter((alt) => rest.every((r) => !banned.has(pairKey([alt.id, r.id]))));
+      const others = ctx.eligible.filter((i) => i.category === item.category && !ids.has(i.id) && !rescued.has(i.id));
+      const notWorn = others.filter((i) => !wornBefore.has(i.id));
+      const similar = notWorn.filter((i) => Math.abs(level(i) - level(item)) <= 1);
+      const fitting = similar.filter((alt) => rest.every((r) => !banned.has(pairKey([alt.id, r.id]))));
       const alt = byLeastRecent(fitting)[0];
+      const label = `«${CATEGORY_LABELS[item.category]}»`;
+      const start = `Hai messo «${item.name}» ${beforeLabel}`;
       if (alt) {
         warning(
           "ripetuto_ieri",
-          `Hai messo «${item.name}» ieri: in alternativa c'è «${alt.name}».`,
-          `${withIds([item])} è stato indossato ieri: sostituiscilo con un capo della stessa categoria, ` +
+          `${start}: in alternativa c'è «${alt.name}».`,
+          `${withIds([item])} è stato indossato ${beforeForModel}: sostituiscilo con un capo della stessa categoria, ` +
             `es. ${withIds([alt])}, salvo richiesta esplicita dell'utente.`,
           [item.id, alt.id],
         );
-      } else {
-        const match = others.length > 0 ? " che si abbina con il resto" : "";
-        warning(
-          "ieri_senza_alternativa",
-          `Hai messo «${item.name}» ieri, ma è l'unico capo «${CATEGORY_LABELS[item.category]}» adatto ${forWhen(ctx.rules)}${match}.`,
-          `${withIds([item])} è stato indossato ieri, ma non ha alternative adatte nella stessa categoria.`,
-          [item.id],
-        );
+        continue;
       }
+      const why =
+        others.length === 0
+          ? `è l'unico capo ${label} adatto ${forWhen(ctx.rules)}`
+          : notWorn.length === 0
+            ? `anche gli altri capi ${label} adatti li hai messi ${beforeLabel}`
+            : similar.length === 0
+              ? `gli altri capi ${label} adatti ${forWhen(ctx.rules)} hanno uno stile troppo diverso`
+              : `è l'unico capo ${label} adatto ${forWhen(ctx.rules)} che si abbina con il resto`;
+      warning(
+        "ieri_senza_alternativa",
+        `${start}, ma ${why}.`,
+        `${withIds([item])} è stato indossato ${beforeForModel}, ma non ha alternative adatte nella stessa categoria.`,
+        [item.id],
+      );
     }
 
-    // La stessa base (almeno 2 capi) già indossata in un giorno degli ultimi 14: si segnala il più recente.
+    // La stessa base (almeno 2 capi) già indossata nei 14 giorni fino all'occasione: si segnala il giorno più recente.
     const base = items.filter((i) => VARIETY_CATEGORIES.has(i.category));
     if (base.length >= 2) {
-      const from = addDays(today, -RECENT_COMBINATION_DAYS);
-      const day = history
-        .filter((d) => d.date >= from && d.date <= today && base.every((i) => d.itemIds.includes(i.id)))
+      const from = addDays(day, -RECENT_COMBINATION_DAYS);
+      const worn = history
+        .filter((d) => d.date >= from && d.date <= day && base.every((i) => d.itemIds.includes(i.id)))
         .sort((a, b) => b.date.localeCompare(a.date))[0];
-      if (day) {
-        const when = dayLabel(day.date, today);
+      if (worn) {
+        const when = dayLabel(worn.date, today);
         warning(
           "combinazione_recente",
           `Questa combinazione l'hai già indossata ${when}.`,

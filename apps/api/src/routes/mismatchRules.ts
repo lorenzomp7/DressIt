@@ -3,14 +3,14 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { CATEGORIES } from "../domain.js";
 import * as rules from "../repositories/mismatchRules.js";
-import { normSub } from "../services/outfitRules.js";
+import { subcategoryKey } from "../services/outfitRules.js";
 
 const IdParams = z.object({ id: z.uuid() });
 
 /** Un tipo di capo: categoria e tipo (vuoto = tutta la categoria), normalizzato come nei confronti. */
 const Side = z.object({
   category: z.enum(CATEGORIES),
-  subcategory: z.string().max(40).default("").transform(normSub),
+  subcategory: z.string().max(40).default("").transform(subcategoryKey),
 });
 
 const CreateSchema = z.discriminatedUnion("kind", [
@@ -25,7 +25,7 @@ export default async function mismatchRuleRoutes(app: FastifyInstance) {
     return { rules: await rules.listRules(request.user.sub), limit: rules.MAX_MISMATCH_RULES };
   });
 
-  /** 201 se la regola è nuova, 200 se c'era già (anche con i lati invertiti). */
+  /** 201 se la regola è nuova, 200 se c'era già (anche con i lati invertiti); `created` lo dice anche nel corpo. */
   app.post("/mismatch-rules", async (request, reply) => {
     const body = CreateSchema.safeParse(request.body);
     if (!body.success) return reply.code(400).send({ error: "Dati non validi" });
@@ -48,7 +48,7 @@ export default async function mismatchRuleRoutes(app: FastifyInstance) {
         .code(409)
         .send({ error: `Hai già ${rules.MAX_MISMATCH_RULES} regole: eliminane qualcuna prima di aggiungerne altre.` });
     }
-    return reply.code(result.created ? 201 : 200).send({ rule: result.rule });
+    return reply.code(result.created ? 201 : 200).send({ rule: result.rule, created: result.created });
   });
 
   app.delete("/mismatch-rules/:id", async (request, reply) => {

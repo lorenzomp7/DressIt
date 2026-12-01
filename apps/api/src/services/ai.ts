@@ -211,10 +211,10 @@ export interface OutfitRequest {
   rescuedIds: string[];
   /** Regole «Non abbinare» dell'utente sui capi passati, una per riga (vedi mismatchLines). */
   mismatch?: string[];
-  /** Utilizzi di ogni capo fino a oggi (modifica 8): vanno nel guardaroba come `usi`. */
+  /** Utilizzi di ogni capo fino a oggi (modifica 8): vanno nel guardaroba come `ultimo` e `usi`. */
   wearStats?: Map<string, ItemWearStats>;
-  /** ID dei capi passati che l'utente ha indossato ieri. */
-  yesterdayIds?: string[];
+  /** Capi passati indossati ieri (o il giorno prima dell'occasione), con l'intestazione della riga. */
+  dayBefore?: { text: string; itemIds: string[] };
   /** Secondo tentativo: la risposta precedente e gli errori trovati dal codice da correggere. */
   correction?: { previous: OutfitResponse; text: string };
 }
@@ -232,11 +232,11 @@ Regole:
 - Il guardaroba è già filtrato per il meteo: rispetta le regole nel contesto.
 - Rispetta l'occasione (ufficio → smart_casual/business, palestra → sport, cena elegante → formal).
 - Cura l'armonia dei colori e dei pattern; evita più fantasie in conflitto.
-- Varietà: usa la memoria degli utilizzi confermati (date e ID) e usi = [giorni dall'ultimo utilizzo
-  (null = mai registrato), utilizzi negli ultimi 30 giorni, negli ultimi 90]: privilegia capi con pochi
-  usi e non messi da tempo; non usare i capi indossati ieri (elencati prima del contesto) se c'è
-  un'alternativa adatta nella stessa categoria; non riproporre combinazioni degli ultimi 14 giorni.
-  Il codice controlla e segnala le ripetizioni.
+- Varietà: usa la memoria degli utilizzi confermati (date e ID), ultimo (giorno dell'ultimo utilizzo,
+  null = mai registrato) e usi = [utilizzi negli ultimi 30 giorni, negli ultimi 90]: privilegia capi con
+  pochi usi e non messi da tempo; non usare i capi indossati ieri o il giorno prima dell'occasione
+  (elencati prima del contesto) se c'è un'alternativa adatta nella stessa categoria e di stile simile;
+  non riproporre combinazioni degli ultimi 14 giorni. Il codice controlla e segnala le ripetizioni.
 - La memoria raggruppa i capi per giorno, non necessariamente in un unico outfit.
 - Meteo, occasione e richieste esplicite hanno priorità: con pochi capi puoi ripeterli,
   spiegando brevemente il motivo. Non considerare indossati gli outfit soltanto suggeriti.
@@ -261,8 +261,9 @@ function serializeWardrobe(items: Item[], stats?: Map<string, ItemWearStats>): s
       formality: i.formality,
       warmth: i.warmth,
       tags: i.tags,
-      // [giorni dall'ultimo utilizzo (null = mai), utilizzi negli ultimi 30 giorni, negli ultimi 90]
-      usi: [s?.daysSince ?? null, s?.uses30 ?? 0, s?.uses90 ?? 0],
+      // Una data, non i giorni trascorsi: il guardaroba (prefisso stabile per la cache) non cambia ogni giorno.
+      ultimo: s?.lastWorn ?? null,
+      usi: [s?.uses30 ?? 0, s?.uses90 ?? 0],
     };
   });
   return JSON.stringify(compact);
@@ -320,8 +321,8 @@ export async function suggestOutfits(req: OutfitRequest): Promise<OutfitResponse
     {
       role: "user",
       parts: [
-        // Capi di ieri (modifica 8): parte a sé, prima del contesto, solo se ce ne sono tra quelli passati.
-        ...(req.yesterdayIds?.length ? [{ text: `Capi indossati ieri: ${req.yesterdayIds.join(", ")}` }] : []),
+        // Capi del giorno prima (modifica 8): parte a sé, prima del contesto, solo se ce ne sono tra quelli passati.
+        ...(req.dayBefore?.itemIds.length ? [{ text: `${req.dayBefore.text}: ${req.dayBefore.itemIds.join(", ")}` }] : []),
         { text: `<contesto>\n${describeContext(req.weather, req.timezone, req.rules, req.rescuedIds)}\nMemoria degli ultimi 30 giorni registrati (utilizzi confermati):\n${JSON.stringify(req.wearHistory)}\n</contesto>\n\n${req.message}` },
       ],
     },

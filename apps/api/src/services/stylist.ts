@@ -11,7 +11,9 @@ import {
   correctionPrompt,
   coverage,
   expandForbidden,
+  findCombination,
   localDay,
+  occasionDay,
   mismatchLines,
   validateOutfit,
   type OutfitCheck,
@@ -51,6 +53,9 @@ export interface StylistResult {
   rulesBlocked: boolean;
 }
 
+/** Reply quando le proposte del modello sono state scartate e l'outfit lo compone il codice. */
+const COMPOSED_REPLY = "Ti propongo una combinazione con i capi adatti che non metti da più tempo.";
+
 const RULES_BLOCKED_REPLY =
   "Non sono riuscito a comporre un outfit che rispetti le tue regole «Non abbinare»: " +
   "ricontrollale o descrivi l'occasione in un altro modo.";
@@ -89,6 +94,7 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
     listWearHistory(userId),
     listWearStats(userId, today),
   ]);
+  const day = occasionDay(weather, req.at, req.timezone) ?? today;
 
   // Regole di calore e capospalla nel codice: a Gemini arriva solo il guardaroba adatto a oggi.
   // Sotto 2 top e 2 bottom (e nessun abito) non si paga una chiamata: con almeno un top e un bottom
@@ -102,8 +108,9 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
     rules: cov.rules,
     rescuedIds: cov.rescuedIds,
     forbiddenPairs: forbidden,
-    // Varietà nel codice (modifica 8): capi di ieri con un'alternativa e combinazioni degli ultimi 14 giorni.
-    variety: { today, history: wearHistory },
+    // Varietà nel codice (modifica 8): capi del giorno prima con un'alternativa e combinazioni dei 14 giorni
+    // prima; con un'occasione futura si conta dal suo giorno («ieri» = il giorno prima dell'occasione).
+    variety: { today, day, history: wearHistory },
   };
   if (!cov.ok) {
     await recordAiSkip(userId, cov.rulesBlocked ? "regole" : cov.missing.join(","));
@@ -118,6 +125,10 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
     }
     // Sceglie già i capi meno usati di recente: se resta un capo di ieri, l'avviso lo spiega.
     const composed = composeOutfit(cov.eligible, cov.rules, forbidden, cov.rescuedIds);
+    if (composed.length === 0) {
+      // Ricerca fermata al tetto senza una combinazione: meglio nessuna proposta che una che viola le regole.
+      return { reply: [cov.message!, ...cov.warnings].join(" "), outfits: [], weather, missingCategories: cov.missing, rulesBlocked: false };
+    }
     const check = validateOutfit(composed.map((i) => i.id), ctx);
     const outfit: SuggestedOutfit = {
       title: "Proposta con pochi capi",
@@ -139,7 +150,7 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
   }
 
   const eligibleIds = new Set(cov.eligible.map((i) => i.id));
-  const yesterday = addDays(today, -1);
+  const before = addDays(day, -1);
   const request: OutfitRequest = {
     message: req.message,
     history,
@@ -151,7 +162,10 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
     rescuedIds: cov.rescuedIds,
     mismatch: mismatchLines(mismatchRules, cov.eligible),
     wearStats,
-    yesterdayIds: wearHistory.find((d) => d.date === yesterday)?.itemIds.filter((id) => eligibleIds.has(id)) ?? [],
+    dayBefore: {
+      text: day === today ? "Capi indossati ieri" : `Capi indossati il giorno prima dell'occasione (${before === today ? "oggi" : before})`,
+      itemIds: wearHistory.find((d) => d.date === before)?.itemIds.filter((id) => eligibleIds.has(id)) ?? [],
+    },
   };
 
   // Never trust the model: every outfit is checked in code (existing IDs, structure, today's rules).
@@ -211,14 +225,30 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
 
   // Il modello aveva proposto outfit ma nessuno è rimasto: la sua reply li annuncerebbe a vuoto.
   const emptied = chosen.response.outfits.length > 0 && outfits.length === 0;
-  const rulesBlocked = emptied && forbiddenOutfits > 0;
-  const reply = rulesBlocked
-    ? RULES_BLOCKED_REPLY
-    : emptied
-      ? "Non sono riuscito a comporre un outfit con i capi del tuo armadio: riprova descrivendo l'occasione in un altro modo."
-      : chosen.response.reply;
+  if (emptied && forbiddenOutfits > 0) {
+    // Solo coppie vietate, ma la copertura dice che le regole lasciano combinazioni: la compone il codice,
+    // senza altre chiamate. rulesBlocked solo se non ne trova nessuna.
+    const combo = findCombination(cov.eligible, cov.rules, forbidden, cov.rescuedIds).items;
+    if (!combo) {
+      return { reply: [RULES_BLOCKED_REPLY, ...cov.warnings].join(" "), outfits: [], weather, missingCategories: [], rulesBlocked: true };
+    }
+    const check = validateOutfit(combo.map((i) => i.id), ctx);
+    const outfit: SuggestedOutfit = {
+      title: "Proposta con i capi meno usati",
+      explanation: `Tra i capi adatti ho scelto quelli che non metti da più tempo: ${check.items.map((i) => i.name).join(", ")}.`,
+      missingPiece: null,
+      items: check.items,
+      complete: check.ok,
+      problems: userMessages(check, "errore"),
+      warnings: userMessages(check, "avviso"),
+    };
+    return { reply: [COMPOSED_REPLY, ...cov.warnings].join(" "), outfits: [outfit], weather, missingCategories: [], rulesBlocked: false };
+  }
+  const reply = emptied
+    ? "Non sono riuscito a comporre un outfit con i capi del tuo armadio: riprova descrivendo l'occasione in un altro modo."
+    : chosen.response.reply;
 
-  return { reply: [reply, ...cov.warnings].join(" "), outfits, weather, missingCategories: [], rulesBlocked };
+  return { reply: [reply, ...cov.warnings].join(" "), outfits, weather, missingCategories: [], rulesBlocked: false };
 }
 
 /** L'outfit ha un capo di ieri che ha un'alternativa adatta (modifica 8). */

@@ -29,18 +29,22 @@ Le funzioni di account, guardaroba e AI richiedono la connessione Internet.
 
 Con «Indosso questo oggi» DressIt registra i capi e il giorno nel database del tuo account,
 anche tra sessioni e dispositivi diversi. Lo stylist riceve gli ultimi 30 giorni registrati
-e, per ogni capo, i giorni dall’ultimo utilizzo e gli utilizzi negli ultimi 30 e 90 giorni:
+e, per ogni capo, il giorno dell’ultimo utilizzo e gli utilizzi negli ultimi 30 e 90 giorni:
 preferisce i capi usati poco e non messi da tempo e varia le combinazioni, rispettando meteo,
 occasione e richieste esplicite.
 I suggerimenti non confermati non entrano nella memoria. Conferme ripetute nello stesso
 giorno non duplicano gli utilizzi; il giorno segue il fuso orario del dispositivo.
 La migrazione conserva l’ultimo utilizzo già noto; non ricostruisce lo storico precedente.
 La varietà è controllata anche nel codice, dopo la risposta del modello (capi sopra, sotto e abiti):
-- un capo indossato ieri, se c’è un’alternativa adatta della stessa categoria (non di ieri e senza
-  coppie vietate col resto), viene segnalato con l’alternativa meno usata di recente; se nessun outfit
-  completo è senza capi di ieri, lo stylist chiede una volta al modello di sostituirlo;
-- senza alternative il capo resta, con la spiegazione («è l’unico capo «Sotto» adatto a oggi»);
+- un capo indossato ieri, se c’è un’alternativa adatta della stessa categoria (non di ieri, di stile
+  simile, cioè formalità entro un livello, e senza coppie vietate col resto), viene segnalato con
+  l’alternativa meno usata di recente; se nessun outfit completo è senza capi di ieri, lo stylist chiede
+  una volta al modello di sostituirlo;
+- senza alternative il capo resta, con la spiegazione («è l’unico capo «Sotto» adatto a oggi», «anche
+  gli altri li hai messi ieri», «hanno uno stile troppo diverso»);
 - una combinazione già indossata negli ultimi 14 giorni viene solo segnalata, con la data.
+Per un’occasione futura (selettore «Quando» o ora nel messaggio) i giorni contano da quella: per domani
+il capo «di ieri» è quello messo oggi.
 Non è un divieto assoluto: sono avvisi sull’outfit e una richiesta esplicita dell’utente ha priorità.
 
 ## Regole «Non abbinare»
@@ -51,8 +55,9 @@ Dalla pagina di un capo («Non abbinare con…») si vietano coppie di capi prec
 non solo nel prompt: un outfit con una coppia vietata provoca il secondo tentativo e, se resta,
 viene scartato; l'outfit composto senza Gemini le rispetta. Se con il meteo e le regole non resta
 nessuna combinazione possibile lo stylist non chiama Gemini e invita a ricontrollare le regole
-(link «Controlla le regole» nella chat). Massimo 100 regole per account; eliminare un capo elimina
-le sue regole.
+(link «Controlla le regole» nella chat). Se invece il modello propone solo coppie vietate ma le regole
+lasciano combinazioni possibili, l’outfit lo compone il codice, senza altre chiamate. Massimo 100 regole
+per account; eliminare un capo elimina le sue regole.
 
 ## Dati e servizi esterni
 
@@ -145,7 +150,7 @@ DressIt/
 | `GET` | `/weather?lat&lon` | meteo attuale |
 | `POST` | `/outfits/suggest` | `{ message, history, location?, timezone }` → `{ reply, outfits[] (con complete, problems), weather, missingCategories, rulesBlocked }` |
 | `GET` | `/mismatch-rules` | regole «Non abbinare» `{ rules, limit }`, con nome e foto dei capi |
-| `POST` | `/mismatch-rules` | `{ kind: "capo", itemIds: [a, b] }` o `{ kind: "categoria", a: { category, subcategory? }, b }` → 201 nuova, 200 già presente, 404 capo non tuo, 409 oltre 100 |
+| `POST` | `/mismatch-rules` | `{ kind: "capo", itemIds: [a, b] }` o `{ kind: "categoria", a: { category, subcategory? }, b }` → `{ rule, created }`: 201 nuova, 200 già presente, 404 capo non tuo, 409 oltre 100 |
 | `DELETE` | `/mismatch-rules/:id` | elimina una regola |
 | `POST` | `/mcp` | server MCP (Streamable HTTP, senza sessioni) con `list_items`, `suggest_outfit`, `log_wear`: vedi sotto |
 | `GET` | `/health` | health check (usato dal workflow di deploy) |

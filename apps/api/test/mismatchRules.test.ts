@@ -87,10 +87,12 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
     const first = await call("POST", "/mismatch-rules", { kind: "capo", itemIds: [ids.camicia, ids.jeans] });
     assert.equal(first.statusCode, 201, first.body);
     const rule = first.json().rule;
+    assert.equal(first.json().created, true);
     assert.equal(rule.kind, "capo");
     assert.deepEqual(rule.items.map((i: { id: string }) => i.id), [ids.camicia, ids.jeans]);
     const again = await call("POST", "/mismatch-rules", { kind: "capo", itemIds: [ids.jeans!.toUpperCase(), ids.camicia] });
     assert.equal(again.statusCode, 200);
+    assert.equal(again.json().created, false, "la pagina può dire «C'è già questa regola»");
     assert.equal(again.json().rule.id, rule.id);
     assert.equal(await ruleCount(userId), 1);
   });
@@ -208,5 +210,30 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
     const same = await call("POST", "/mismatch-rules", { kind: "categoria", a: { category: "dress" }, b: { category: "top" } });
     assert.equal(same.statusCode, 200);
     assert.equal(await ruleCount(userId), 100);
+  });
+
+  test("concorrenza: 5 richieste insieme con 99 regole salvate → una sola creata, il limite di 100 tiene", async () => {
+    const { pool } = await import("../src/db/pool.js");
+    const { userId, call } = await user({});
+    await pool.query(
+      `INSERT INTO mismatch_rules (user_id, kind, category_a, subcategory_a, category_b, subcategory_b)
+       SELECT $1, 'categoria', 'top', 'tipo ' || n, 'bottom', '' FROM generate_series(1, 99) AS n`,
+      [userId],
+    );
+    const shoes = ["sandali", "stivali", "mocassini", "sneakers", "ciabatte"];
+    const results = await Promise.all(
+      shoes.map((s) => call("POST", "/mismatch-rules", { kind: "categoria", a: { category: "shoes", subcategory: s }, b: { category: "outerwear" } })),
+    );
+    assert.deepEqual(results.map((r) => r.statusCode).sort(), [201, 409, 409, 409, 409]);
+    assert.equal(await ruleCount(userId), 100);
+  });
+
+  test("tipo di 40 caratteri (il menu tronca i tipi più lunghi): 201", async () => {
+    const { subcategoryKey } = await import("../src/services/outfitRules.js");
+    const { call } = await user({});
+    const key = subcategoryKey("Sneakers basse in tela con suola in gomma naturale bianca");
+    const res = await call("POST", "/mismatch-rules", { kind: "categoria", a: { category: "shoes", subcategory: key }, b: { category: "outerwear" } });
+    assert.equal(res.statusCode, 201, res.body);
+    assert.equal(res.json().rule.categories[0].subcategory, key);
   });
 });

@@ -81,6 +81,12 @@ export interface OutfitSuggestion {
   rulesBlocked?: boolean;
 }
 
+/**
+ * Il tipo di un capo come lo salvano e confrontano le regole (come subcategoryKey nell'API): spazi singoli,
+ * minuscole, al più 40 caratteri.
+ */
+export const subcategoryKey = (v: string) => v.trim().toLocaleLowerCase("it").replace(/\s+/g, " ").slice(0, 40).trimEnd();
+
 /** Un tipo di capo: categoria e tipo (minuscolo); tipo vuoto = tutta la categoria. */
 export interface CategoryRef {
   category: Category;

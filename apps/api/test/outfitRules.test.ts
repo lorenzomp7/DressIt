@@ -8,11 +8,15 @@ import {
   correctionPrompt,
   coverage,
   expandForbidden,
+  findCombination,
   fitsWeather,
   layeringRules,
   localDay,
+  MAX_SEARCH_NODES,
   mismatchLines,
+  occasionDay,
   selectEligible,
+  subcategoryKey,
   validateOutfit,
   type LayeringRules,
   type MismatchRule,
@@ -709,7 +713,9 @@ describe("varietà (modifica 8)", () => {
     const r = check([camicia, chino, boots, trench], wardrobe, yesterday(boots, trench, sneakers), { rescuedIds: [boots.id, trench.id] });
     assert.deepEqual(variety(r), []);
     const both = check([camicia, jeans, sneakers], [camicia, jeans, chino, sneakers], yesterday(jeans, chino));
-    assert.deepEqual(variety(both).map((p) => p.code), ["ieri_senza_alternativa"], "l'altra è anch'essa di ieri");
+    assert.deepEqual(variety(both).map((p) => [p.code, p.message]), [
+      ["ieri_senza_alternativa", "Hai messo «Jeans» ieri, ma anche gli altri capi «Sotto» adatti li hai messi ieri."],
+    ], "l'altra è anch'essa di ieri");
   });
 
   test("combinazione recente: entro 14 giorni sì (il giorno più recente), a 15 no, abito da solo no", () => {
@@ -743,5 +749,150 @@ describe("varietà (modifica 8)", () => {
     assert.match(localDay("Asia/Tokyo"), /^\d{4}-\d{2}-\d{2}$/);
     assert.equal(addDays("2026-03-01", -1), "2026-02-28");
     assert.equal(addDays("2026-12-31", 1), "2027-01-01");
+  });
+});
+
+describe("correzioni dopo revisione e QA (modifiche 33 e 8)", () => {
+  const typed = (category: Category, subcategory: string, extra: Partial<Item> = {}) => ({
+    ...item(category, 2, subcategory),
+    subcategory,
+    ...extra,
+  });
+  const many = (category: Category, n: number, warmth = 2) =>
+    Array.from({ length: n }, (_, k) => ({ ...item(category, warmth, `${category} ${k}`), subcategory: category }));
+
+  test("prestazioni: 100 top, 100 bottom, 50 scarpe, 50 capispalla con scarpe × capispalla vietati, sotto 100 ms", () => {
+    const wardrobe = [...many("top", 100), ...many("bottom", 100), ...many("shoes", 50), ...many("outerwear", 50, 3)];
+    const rule: MismatchRule = {
+      kind: "categoria",
+      categories: [
+        { category: "shoes", subcategory: "" },
+        { category: "outerwear", subcategory: "" },
+      ],
+    };
+    const forbidden = expandForbidden(wardrobe, [rule]);
+    assert.equal(forbidden.length, 2500);
+    const started = performance.now();
+    const c = coverage(wardrobe, weather(15, 63), undefined, forbidden);
+    const composed = composeOutfit(c.eligible, c.rules, forbidden, c.rescuedIds);
+    const ms = performance.now() - started;
+    assert.ok(ms < 100, `coverage e composeOutfit in ${ms.toFixed(1)} ms`);
+    assert.equal(c.rulesBlocked, true, "con la pioggia servono scarpe e capospalla: tutte le coppie sono vietate");
+    assert.deepEqual(composed, []);
+  });
+
+  /**
+   * Tre ruoli a due «colori» con divieti tra capi dello stesso colore in ogni coppia di ruoli: ogni capo ha
+   * compagni compatibili in ogni altro ruolo (l'arc consistency non toglie nulla) ma nessuna terna è valida.
+   */
+  function oddCycle(n: number) {
+    const roles = (["top", "bottom", "shoes"] as const).map((c) => many(c, n));
+    const forbidden: [string, string][] = [];
+    for (let a = 0; a < 3; a++) {
+      for (let b = a + 1; b < 3; b++) {
+        roles[a]!.forEach((x, i) =>
+          roles[b]!.forEach((y, j) => {
+            if (i % 2 === j % 2) forbidden.push(x.id < y.id ? [x.id, y.id] : [y.id, x.id]);
+          }),
+        );
+      }
+    }
+    return { wardrobe: roles.flat(), forbidden };
+  }
+
+  test("oltre il tetto di nodi la ricerca si ferma: truncated, copertura «possibile», composeOutfit vuoto", () => {
+    const small = oddCycle(10);
+    assert.deepEqual(findCombination(small.wardrobe, layeringRules(null), small.forbidden), { items: null, truncated: false });
+    assert.deepEqual(findCombination(small.wardrobe, layeringRules(null), small.forbidden, [], 20), { items: null, truncated: true });
+
+    const big = oddCycle(210);
+    assert.ok(210 * 105 > MAX_SEARCH_NODES, "il caso supera il tetto");
+    const started = performance.now();
+    const c = coverage(big.wardrobe, null, undefined, big.forbidden);
+    assert.equal(c.ok, true, "si chiama l'AI: il resto lo fanno validateOutfit e il secondo tentativo");
+    assert.equal(c.possible, true);
+    assert.equal(c.rulesBlocked, false);
+    assert.deepEqual(composeOutfit(c.eligible, c.rules, big.forbidden, c.rescuedIds), []);
+    assert.ok(performance.now() - started < 2000, "senza bloccare a lungo");
+  });
+
+  test("tipo più lungo di 40 caratteri: la regola col tipo troncato vale per il capo", () => {
+    const long = "Sneakers basse in tela con suola in gomma naturale bianca";
+    const key = subcategoryKey(long);
+    assert.equal(key.length <= 40, true);
+    assert.equal(key, "sneakers basse in tela con suola in gomm");
+    assert.equal(subcategoryKey("  Sandali   "), "sandali");
+    const shoes = typed("shoes", long);
+    const coat = typed("outerwear", "cappotto");
+    const rule: MismatchRule = {
+      kind: "categoria",
+      categories: [
+        { category: "shoes", subcategory: key },
+        { category: "outerwear", subcategory: "cappotto" },
+      ],
+    };
+    assert.deepEqual(expandForbidden([shoes, coat], [rule]), [[shoes.id, coat.id].sort()]);
+  });
+
+  test("varietà con l'occasione domani: «ieri» è oggi e i 14 giorni contano dal giorno dell'occasione", () => {
+    const camicia = typed("top", "camicia");
+    const jeans = typed("bottom", "jeans");
+    const chino = typed("bottom", "chino");
+    const sneakers = typed("shoes", "sneakers");
+    const wardrobe = [camicia, jeans, chino, sneakers];
+    const today = "2026-12-01";
+    const ctx = (day: string, history: { date: string; itemIds: string[] }[]) => ({
+      wardrobe,
+      eligible: wardrobe,
+      rules: { ...layeringRules(null), occasione: "domani 20:00–23:00" },
+      variety: { today, day, history },
+    });
+    const messages = (r: ReturnType<typeof validateOutfit>) => r.problems.map((p) => p.message);
+    const tomorrow = ctx("2026-12-02", [
+      { date: today, itemIds: [jeans.id] },
+      { date: "2026-11-30", itemIds: [camicia.id] },
+    ]);
+    const r = validateOutfit([camicia.id, jeans.id, sneakers.id], tomorrow);
+    assert.deepEqual(messages(r), ["Hai messo «jeans» oggi: in alternativa c'è «chino»."], "la camicia è di due giorni prima");
+    assert.match(r.problems[0]!.modelMessage, /indossato il giorno prima dell'occasione \(2026-12-01\)/);
+
+    const later = validateOutfit([camicia.id, jeans.id, sneakers.id], ctx("2026-12-03", [{ date: "2026-12-02", itemIds: [jeans.id] }]));
+    assert.deepEqual(messages(later), ["Hai messo «jeans» il giorno prima: in alternativa c'è «chino»."]);
+
+    const combo = (date: string) =>
+      messages(validateOutfit([camicia.id, jeans.id, sneakers.id], ctx("2026-12-02", [{ date, itemIds: [camicia.id, jeans.id] }])));
+    assert.deepEqual(combo("2026-11-18"), ["Questa combinazione l'hai già indossata il 18 novembre."], "14 giorni prima dell'occasione");
+    assert.deepEqual(combo("2026-11-17"), [], "15 giorni prima dell'occasione");
+  });
+
+  test("occasionDay: finestra dell'occasione, «adesso», at senza previsione", () => {
+    const w = (event?: Partial<NonNullable<WeatherSummary["event"]>>) =>
+      ({ ...weather(20), timezone: "Europe/Rome", ...(event ? { event } : {}) }) as WeatherSummary;
+    assert.equal(occasionDay(w({ start: "2026-12-02T20:00", source: "selettore" }), undefined, "Europe/Rome"), "2026-12-02");
+    assert.equal(occasionDay(w({ start: "2026-12-01T09:00", source: "adesso" }), "2026-12-03T20:00:00Z", "Europe/Rome"), null);
+    assert.equal(occasionDay(null, "2026-12-02T23:30:00Z", "Europe/Rome"), "2026-12-03", "at nel fuso dell'utente");
+    assert.equal(occasionDay(w(), "2026-12-02T23:30:00Z", "UTC"), "2026-12-03", "at nel fuso del luogo");
+    assert.equal(occasionDay(null, undefined, "Europe/Rome"), null);
+  });
+
+  test("alternativa al capo di ieri solo con formalità entro ±1", () => {
+    const top = typed("top", "camicia", { formality: "casual" });
+    const jeans = typed("bottom", "jeans", { formality: "casual" });
+    const formal = typed("bottom", "pantaloni da smoking", { formality: "formal" });
+    const smart = typed("bottom", "chino", { formality: "smart_casual" });
+    const sneakers = typed("shoes", "sneakers");
+    const check = (wardrobe: Item[]) =>
+      validateOutfit([top.id, jeans.id, sneakers.id], {
+        wardrobe,
+        eligible: wardrobe,
+        rules: layeringRules(null),
+        variety: { today: "2026-12-01", history: [{ date: "2026-11-30", itemIds: [jeans.id] }] },
+      }).problems.map((p) => [p.code, p.message]);
+    assert.deepEqual(check([top, jeans, formal, sneakers]), [
+      ["ieri_senza_alternativa", "Hai messo «jeans» ieri, ma gli altri capi «Sotto» adatti a oggi hanno uno stile troppo diverso."],
+    ]);
+    assert.deepEqual(check([top, jeans, formal, smart, sneakers]), [
+      ["ripetuto_ieri", "Hai messo «jeans» ieri: in alternativa c'è «chino»."],
+    ]);
   });
 });

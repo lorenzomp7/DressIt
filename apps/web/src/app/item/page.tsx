@@ -10,6 +10,7 @@ import {
   CATEGORY_LABELS,
   FORMALITY_LABELS,
   SEASON_LABELS,
+  subcategoryKey,
   type Category,
   type Formality,
   type Item,
@@ -224,9 +225,6 @@ function ItemEditor() {
   );
 }
 
-/** Tipo di capo confrontabile, come nell'API: minuscole e spazi singoli. */
-const normSub = (v: string) => v.trim().toLocaleLowerCase("it").replace(/\s+/g, " ");
-
 /**
  * «Non abbinare con…» (modifica 33): le coppie di questo capo da non proporre mai, eliminabili, più le regole
  * per tipo di capo che lo riguardano (in sola lettura: si gestiscono in /rules).
@@ -238,6 +236,9 @@ function MismatchSection({ item }: { item: Item }) {
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  /** Regole in eliminazione: niente doppio tocco (il secondo risponderebbe «Regola non trovata»). */
+  const [removing, setRemoving] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     api.mismatchRules
@@ -263,7 +264,7 @@ function MismatchSection({ item }: { item: Item }) {
     const other = r.items.find((i) => i.id !== item.id);
     return r.items.some((i) => i.id === item.id) && other ? [{ rule: r, other }] : [];
   });
-  const sub = normSub(item.subcategory);
+  const sub = subcategoryKey(item.subcategory);
   const byType = rules.filter(
     (r) =>
       r.kind === "categoria" &&
@@ -289,8 +290,10 @@ function MismatchSection({ item }: { item: Item }) {
   async function add(other: Item) {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      const rule = await api.mismatchRules.create({ kind: "capo", itemIds: [item.id, other.id] });
+      const { rule, created } = await api.mismatchRules.create({ kind: "capo", itemIds: [item.id, other.id] });
+      if (!created) setNotice("C'è già questa regola.");
       setRules((prev) => (prev?.some((r) => r.id === rule.id) ? prev : [rule, ...(prev ?? [])]));
       setPicking(false);
     } catch (err) {
@@ -301,12 +304,21 @@ function MismatchSection({ item }: { item: Item }) {
   }
 
   async function remove(rule: MismatchRule) {
+    if (removing.has(rule.id)) return;
     setError(null);
+    setNotice(null);
+    setRemoving((prev) => new Set(prev).add(rule.id));
     try {
       await api.mismatchRules.remove(rule.id);
       setRules((prev) => prev?.filter((r) => r.id !== rule.id) ?? null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Eliminazione non riuscita");
+    } finally {
+      setRemoving((prev) => {
+        const next = new Set(prev);
+        next.delete(rule.id);
+        return next;
+      });
     }
   }
 
@@ -320,15 +332,17 @@ function MismatchSection({ item }: { item: Item }) {
       {pairs.length > 0 && (
         <ul className="mb-3 flex flex-wrap gap-2">
           {pairs.map(({ rule, other }) => (
-            <li key={rule.id} className="flex items-center gap-1 rounded-full bg-subtle py-1 pl-3 pr-1 text-sm">
+            <li key={rule.id} className="flex min-h-10 items-center gap-1 rounded-full bg-subtle pl-3 text-sm">
               <span className="max-w-[12rem] truncate">{other.name}</span>
               <button
                 type="button"
                 onClick={() => remove(rule)}
+                disabled={removing.has(rule.id)}
+                aria-busy={removing.has(rule.id)}
                 aria-label={`Togli la regola con ${other.name}`}
-                className="rounded-full p-1 text-muted"
+                className="flex size-10 items-center justify-center rounded-full text-muted disabled:opacity-50"
               >
-                <X className="size-4" aria-hidden />
+                {removing.has(rule.id) ? <Spinner className="size-4" /> : <X className="size-4" aria-hidden />}
               </button>
             </li>
           ))}
@@ -357,13 +371,16 @@ function MismatchSection({ item }: { item: Item }) {
           {error}
         </p>
       )}
+      <p role="status" className={notice ? "mb-3 text-sm text-muted" : "sr-only"}>
+        {notice}
+      </p>
 
       {!picking ? (
         <button
           type="button"
           onClick={openPicker}
           disabled={full}
-          className="rounded-xl px-4 py-2 text-sm font-medium ring-1 ring-line disabled:opacity-60"
+          className="min-h-10 rounded-xl px-4 py-2 text-sm font-medium ring-1 ring-line disabled:opacity-60"
         >
           Non abbinare con…
         </button>
@@ -371,7 +388,7 @@ function MismatchSection({ item }: { item: Item }) {
         <div className="rounded-2xl bg-surface p-3 ring-1 ring-line">
           <div className="mb-2 flex items-center justify-between">
             <p className="text-sm font-medium">Scegli il capo da non abbinare</p>
-            <button type="button" onClick={() => setPicking(false)} className="text-sm text-muted">
+            <button type="button" onClick={() => setPicking(false)} className="min-h-10 px-2 text-sm text-muted">
               Chiudi
             </button>
           </div>
@@ -387,7 +404,7 @@ function MismatchSection({ item }: { item: Item }) {
                     type="button"
                     disabled={busy}
                     onClick={() => add(i)}
-                    className="flex max-w-full items-center gap-2 rounded-xl bg-subtle py-1 pl-1 pr-3 text-sm disabled:opacity-60"
+                    className="flex min-h-10 max-w-full items-center gap-2 rounded-xl bg-subtle py-1 pl-1 pr-3 text-sm disabled:opacity-60"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={i.imageUrl} alt="" className="size-8 shrink-0 rounded-lg object-cover" />
@@ -401,7 +418,7 @@ function MismatchSection({ item }: { item: Item }) {
       )}
       {full && <p className="mt-2 text-xs text-danger">Hai raggiunto il limite di {limit} regole.</p>}
 
-      <Link href="/rules" className="mt-3 block text-sm font-medium text-accent">
+      <Link href="/rules" className="mt-3 flex min-h-10 items-center text-sm font-medium text-accent">
         Gestisci le regole
       </Link>
     </section>
