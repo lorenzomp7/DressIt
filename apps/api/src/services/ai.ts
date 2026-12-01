@@ -207,6 +207,8 @@ export interface OutfitRequest {
   wearHistory: WearDay[];
   /** Regole di oggi calcolate nel codice: il guardaroba passato è già filtrato con queste. */
   rules: LayeringRules;
+  /** ID ammessi in deroga dal codice (nessun capo adatto nella loro categoria). */
+  rescuedIds: string[];
   /** Secondo tentativo: la risposta precedente e gli errori trovati dal codice da correggere. */
   correction?: { previous: OutfitResponse; text: string };
 }
@@ -252,7 +254,12 @@ function serializeWardrobe(items: Item[]): string {
   return JSON.stringify(compact);
 }
 
-function describeContext(weather: WeatherSummary | null, timezone: string, rules: LayeringRules): string {
+function describeContext(
+  weather: WeatherSummary | null,
+  timezone: string,
+  rules: LayeringRules,
+  rescuedIds: string[],
+): string {
   const now = new Date();
   let date: string;
   try {
@@ -281,6 +288,9 @@ function describeContext(weather: WeatherSummary | null, timezone: string, rules
     `Regole di oggi (applicate dal codice): capospalla ${rules.outerwear}; calore capi tra ${rules.warmthMin} e ${rules.warmthMax}; ` +
       `strati ${rules.strati ? "sì" : "no"}; pioggia ${rules.pioggia ? (rules.neve ? "sì (neve)" : "sì") : "no"}`,
   );
+  if (rescuedIds.length > 0) {
+    lines.push(`Capi ammessi in deroga (nessuno adatto in categoria): ${rescuedIds.join(", ")}`);
+  }
   return lines.join("\n");
 }
 
@@ -297,7 +307,7 @@ export async function suggestOutfits(req: OutfitRequest): Promise<OutfitResponse
     {
       role: "user",
       parts: [
-        { text: `<contesto>\n${describeContext(req.weather, req.timezone, req.rules)}\nMemoria degli ultimi 30 giorni registrati (utilizzi confermati):\n${JSON.stringify(req.wearHistory)}\n</contesto>\n\n${req.message}` },
+        { text: `<contesto>\n${describeContext(req.weather, req.timezone, req.rules, req.rescuedIds)}\nMemoria degli ultimi 30 giorni registrati (utilizzi confermati):\n${JSON.stringify(req.wearHistory)}\n</contesto>\n\n${req.message}` },
       ],
     },
   ];

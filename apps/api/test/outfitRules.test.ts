@@ -63,6 +63,7 @@ describe("layeringRules", () => {
       pioggia: false,
       neve: false,
       strati: false,
+      capospallaPerFreddo: false,
     });
   });
 
@@ -179,6 +180,7 @@ describe("selectEligible", () => {
     const ankle = item("shoes", 4, "Polacchini");
     const { eligible, warnings } = selectEligible([boots, ankle], r);
     assert.deepEqual(eligible, [ankle]);
+    assert.deepEqual(selectEligible([boots, ankle], r).rescuedIds, [ankle.id]);
     assert.match(warnings[0]!, /scarpe .*«Polacchini»/);
     assert.deepEqual(selectEligible([], r).warnings, [], "senza scarpe nell'armadio nessun avviso");
   });
@@ -187,9 +189,26 @@ describe("selectEligible", () => {
     const r = layeringRules(weather(28, 63));
     const trench = item("outerwear", 4, "Trench");
     const coat = item("outerwear", 5, "Cappotto");
-    const { eligible, warnings } = selectEligible([trench, coat], r);
+    const { eligible, warnings, rescuedIds, rules } = selectEligible([trench, coat], r);
     assert.deepEqual(eligible, [trench], "il più leggero disponibile");
+    assert.deepEqual(rescuedIds, [trench.id]);
+    assert.equal(rules.outerwear, "obbligatorio");
     assert.match(warnings[0]!, /\(pioggia\).*«Trench»/);
+  });
+
+  test("35 °C con temporale e solo un piumino (calore 5): niente ripescaggio, capospalla facoltativo e ombrello", () => {
+    const r = layeringRules(weather(35, 95));
+    const piumino = item("outerwear", 5, "Piumino");
+    const { eligible, warnings, rescuedIds, rules } = selectEligible([piumino], r);
+    assert.deepEqual(eligible, []);
+    assert.deepEqual(rescuedIds, []);
+    assert.equal(rules.outerwear, "facoltativo");
+    assert.deepEqual(warnings, ["Oggi piove: nessun tuo capospalla è adatto a 35 °C, porta un ombrello."]);
+  });
+
+  test("la temperatura compare tra i motivi del capospalla solo sotto la soglia (10 °C)", () => {
+    assert.match(selectEligible([], layeringRules(weather(11, 63))).warnings[0]!, /capospalla \(pioggia\)/);
+    assert.match(selectEligible([], layeringRules(weather(9, 63))).warnings[0]!, /capospalla \(9 °C e pioggia\)/);
   });
 
   test("capospalla facoltativo o escluso: nessun ripescaggio", () => {
@@ -208,7 +227,7 @@ describe("coverage", () => {
     assert.deepEqual(c.missing, ["bottom"]);
     assert.equal(
       c.message,
-      "Con pochi capi nel tuo armadio ti propongo l'unica combinazione possibile: " +
+      "Con pochi capi nel tuo armadio ti propongo una combinazione con i capi che non metti da più tempo: " +
         "aggiungi un altro capo sotto per avere proposte diverse.",
     );
   });
@@ -402,6 +421,26 @@ describe("validateOutfit", () => {
     assert.deepEqual(r.items, [top, bottom, shoes]);
     assert.equal(r.inventedIds, 1);
     assert.deepEqual(codes(r), ["id_inventato"]);
+  });
+
+  test("scarpe e capospalla ammessi in deroga: se mancano è solo un avviso", () => {
+    const boots = item("shoes", 5, "Stivali");
+    const trench = item("outerwear", 4, "Trench");
+    const light = [top, bottom, boots, trench];
+    const rules = layeringRules(weather(28, 63));
+    const r = validateOutfit([top.id, bottom.id], {
+      wardrobe: light,
+      eligible: light,
+      rules,
+      rescuedIds: [boots.id, trench.id],
+    });
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.problems.map((p) => [p.code, p.severity]), [
+      ["mancano_scarpe", "avviso"],
+      ["manca_capospalla", "avviso"],
+    ]);
+    const strict = validateOutfit([top.id, bottom.id], { wardrobe: light, eligible: light, rules });
+    assert.equal(strict.ok, false, "senza deroga restano errori");
   });
 
   test("coppie vietate (punto 33): il controllo è già pronto", () => {

@@ -182,8 +182,13 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     const { userId, ids, token } = await wardrobe({ maglietta: ["top", 1], camicia: ["top", 2], chino: ["bottom", 2] });
     const res = await suggest(token);
     assert.equal(bodies.length, 0, "il mock di Gemini non deve ricevere richieste");
-    assert.match(res.reply, /^Con pochi capi adatti al meteo ti propongo l'unica combinazione possibile: aggiungi un altro capo sotto/);
+    assert.match(
+      res.reply,
+      /^Con pochi capi adatti al meteo ti propongo una combinazione con i capi che non metti da più tempo: aggiungi un altro capo sotto/,
+    );
     assert.equal(res.outfits.length, 1);
+    assert.equal(res.outfits[0].title, "Proposta con pochi capi");
+    assert.equal(res.outfits[0].missingPiece, null);
     assert.equal(res.outfits[0].complete, true);
     assert.deepEqual(res.outfits[0].items.map((i: { category: string }) => i.category), ["top", "bottom"]);
     assert.ok(res.outfits[0].items.some((i: { id: string }) => i.id === ids.chino));
@@ -195,13 +200,15 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     assert.equal(rows[0].detail, "bottom");
   });
 
-  test("nessun bottom: nessun outfit possibile, la reply dice cosa aggiungere", async () => {
+  test("nessun bottom: nessun outfit possibile, la reply dice cosa aggiungere e riporta gli avvisi", async () => {
+    meteo = { apparent: 6, code: 0 };
     const { userId, token } = await wardrobe({ maglietta: ["top", 1], camicia: ["top", 2], sneakers: ["shoes", 2] });
     const res = await suggest(token);
     assert.equal(bodies.length, 0);
     assert.deepEqual(res.outfits, []);
     assert.deepEqual(res.missingCategories, ["bottom"]);
     assert.match(res.reply, /capi «Sotto» \(pantaloni, gonne o shorts\): non ne hai/);
+    assert.match(res.reply, /capospalla \(6 °C\), ma non ne trovo/);
     assert.equal((await events(userId, 1))[0].kind, "outfit_skipped");
   });
 
@@ -307,6 +314,30 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     const res = await suggest(token);
     assert.equal(bodies.length, 1, "nessun outfit da correggere: nessun secondo tentativo");
     assert.equal(res.reply, "Prego!");
+    await events(userId, 1);
+  });
+
+  test("35 °C con temporale e solo un piumino: niente piumino, outfit completo e invito all'ombrello", async () => {
+    meteo = { apparent: 35, code: 95 };
+    const { ids, token } = await wardrobe({ ...BASE, sneakers: ["shoes", 1], piumino: ["outerwear", 5] });
+    queue.push({ reply: "Leggero.", outfits: [{ title: "Afa", item_ids: [ids.maglietta!, ids.shorts!, ids.sneakers!] }] });
+    const res = await suggest(token);
+    assert.equal(bodies.length, 1, "nessun secondo tentativo");
+    assert.ok(!JSON.stringify(bodies[0]).includes(ids.piumino!));
+    assert.match(JSON.stringify(bodies[0]), /capospalla facoltativo/);
+    assert.equal(res.outfits[0].complete, true);
+    assert.match(res.reply, /Oggi piove: nessun tuo capospalla è adatto a 35 °C, porta un ombrello\./);
+  });
+
+  test("a 35 °C con soli stivali: gli stivali sono ammessi in deroga e l'outfit senza scarpe resta completo", async () => {
+    meteo = { apparent: 35, code: 0 };
+    const { userId, ids, token } = await wardrobe({ ...BASE, sneakers: ["shoes", 5] });
+    queue.push({ reply: "Sandali no.", outfits: [{ title: "Scalzo", item_ids: [ids.maglietta!, ids.shorts!] }] });
+    const res = await suggest(token);
+    assert.equal(bodies.length, 1, "l'avviso sulle scarpe non provoca un secondo tentativo");
+    assert.match(JSON.stringify(bodies[0]), new RegExp(`Capi ammessi in deroga \\(nessuno adatto in categoria\\): ${ids.sneakers}`));
+    assert.equal(res.outfits[0].complete, true);
+    assert.match(res.reply, /Nessuna delle tue scarpe è davvero adatta a 35 °C/);
     await events(userId, 1);
   });
 

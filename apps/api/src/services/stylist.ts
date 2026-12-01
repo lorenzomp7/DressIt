@@ -4,7 +4,6 @@ import { listItems } from "../repositories/items.js";
 import { listWearHistory } from "../repositories/wearHistory.js";
 import { suggestOutfits, type OutfitRequest, type OutfitResponse } from "./ai.js";
 import {
-  CATEGORY_LABELS,
   composeOutfit,
   correctionPrompt,
   coverage,
@@ -68,15 +67,18 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
   // Sotto 2 top e 2 bottom (e nessun abito) non si paga una chiamata: con almeno un top e un bottom
   // il codice compone l'unico outfit possibile, altrimenti si dice cosa aggiungere.
   const cov = coverage(wardrobe, weather);
-  const ctx: ValidationContext = { wardrobe, eligible: cov.eligible, rules: cov.rules };
+  const ctx: ValidationContext = { wardrobe, eligible: cov.eligible, rules: cov.rules, rescuedIds: cov.rescuedIds };
   if (!cov.ok) {
     await recordAiSkip(userId, cov.missing.join(","));
-    if (!cov.possible) return { reply: cov.message!, outfits: [], weather, missingCategories: cov.missing };
+    if (!cov.possible) {
+      return { reply: [cov.message!, ...cov.warnings].join(" "), outfits: [], weather, missingCategories: cov.missing };
+    }
     const check = validateOutfit(composeOutfit(cov.eligible, cov.rules).map((i) => i.id), ctx);
     const outfit: SuggestedOutfit = {
-      title: "L'unica combinazione possibile",
+      title: "Proposta con pochi capi",
       explanation: `Tra i capi adatti ho scelto quelli che non metti da più tempo: ${check.items.map((i) => i.name).join(", ")}.`,
-      missingPiece: `Un altro capo ${cov.missing.map((c) => `«${CATEGORY_LABELS[c]}»`).join(" e uno ")}`,
+      // Cosa aggiungere lo dice già la reply: l'outfit in sé è completo.
+      missingPiece: null,
       items: check.items,
       complete: check.ok,
       problems: userProblems(check),
@@ -98,6 +100,7 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
     timezone: req.timezone,
     wearHistory,
     rules: cov.rules,
+    rescuedIds: cov.rescuedIds,
   };
 
   // Never trust the model: every outfit is checked in code (existing IDs, structure, today's rules).
