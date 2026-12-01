@@ -13,6 +13,7 @@ import itemRoutes from "./routes/items.js";
 import lookRoutes from "./routes/looks.js";
 import mcpRoutes from "./routes/mcp.js";
 import outfitRoutes from "./routes/outfits.js";
+import { ConflictError } from "./repositories/outfits.js";
 import { localStorage } from "./services/storage.js";
 
 export async function buildApp() {
@@ -50,6 +51,9 @@ export async function buildApp() {
   app.setErrorHandler((err, request, reply) => {
     const status = (err as { statusCode?: number }).statusCode ?? 500;
     if (status >= 500) request.log.error({ err }, "unhandled error");
+    if (err instanceof ConflictError) {
+      request.log.warn({ err: err.cause, code: err.code, constraint: err.constraint, detail: err.detail }, "concurrent change: 409");
+    }
     reply.code(status).send({
       error: status >= 500 ? "Errore interno del server" : (err as Error).message,
     });

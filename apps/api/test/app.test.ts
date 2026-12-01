@@ -188,6 +188,24 @@ test("«Indosso questo» vuole un look salvato oppure i capi di una card, non en
   }
 });
 
+test("un ConflictError (corsa tra richieste) risponde 409 con il messaggio, senza dettagli del database", async () => {
+  const { buildApp } = await import("../src/app.js");
+  const { ConflictError } = await import("../src/repositories/outfits.js");
+  const probe = await buildApp();
+  const cause = Object.assign(new Error("deadlock detected"), { code: "40P01", detail: "Process 1 waits for ShareLock" });
+  probe.get("/prova-conflitto", async () => {
+    throw new ConflictError("40P01", cause);
+  });
+  await probe.ready();
+  const res = await probe.inject({ method: "GET", url: "/prova-conflitto" });
+  await probe.close();
+  assert.equal(res.statusCode, 409);
+  assert.deepEqual(res.json(), { error: "Il look o il calendario sono cambiati nel frattempo: riprova." });
+  const err = new ConflictError("23505", Object.assign(new Error("duplicate"), { constraint: "outfit_calendar_outfit_day_idx" }));
+  assert.equal(err.constraint, "outfit_calendar_outfit_day_idx");
+  assert.equal((err.cause as Error).message, "duplicate");
+});
+
 test("meteo e suggerimenti validano coordinate e messaggio", async () => {
   const weather = await app.inject({ method: "GET", url: "/weather?lat=999&lon=9", headers: auth() });
   assert.equal(weather.statusCode, 400);

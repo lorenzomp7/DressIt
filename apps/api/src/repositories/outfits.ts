@@ -40,8 +40,17 @@ const RACE_CODES = new Set(["40P01", "23505", "23514", "23503"]);
 
 export class ConflictError extends Error {
   readonly statusCode = 409;
-  constructor(readonly code: string) {
-    super("Il look o il calendario sono cambiati nel frattempo: riprova.");
+  /** Constraint and detail of the original Postgres error, for the logs (never sent to the client). */
+  readonly constraint?: string;
+  readonly detail?: string;
+  constructor(
+    readonly code: string,
+    cause?: unknown,
+  ) {
+    super("Il look o il calendario sono cambiati nel frattempo: riprova.", { cause });
+    const pg = (cause ?? {}) as { constraint?: string; detail?: string };
+    this.constraint = pg.constraint;
+    this.detail = pg.detail;
   }
 }
 
@@ -60,15 +69,24 @@ export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T |
   } catch (err) {
     await client.query("ROLLBACK");
     const code = (err as { code?: string }).code;
-    throw code && RACE_CODES.has(code) ? new ConflictError(code) : err;
+    throw code && RACE_CODES.has(code) ? new ConflictError(code, err) : err;
   } finally {
     client.release();
   }
 }
 
 /** Namespaces of the transaction-level advisory locks (two-key form, apart from the migrations' lock). */
-export const LOCK_WEAR_DAY = 7301;
+const LOCK_WEAR_DAY = 7301;
 const LOCK_AI_LOOKS = 7302;
+
+/**
+ * Serialise the "wear" requests of one user for one day (and attaching a worn entry to a look), so
+ * a repeated tap waits for the first and finds its entry ("già indossato") instead of racing it.
+ * Taken before any row lock.
+ */
+export async function lockWearDay(client: PoolClient, userId: string, day: string) {
+  await client.query("SELECT pg_advisory_xact_lock($1, hashtext($2))", [LOCK_WEAR_DAY, `${userId}:${day}`]);
+}
 
 /** SQL: the sorted ids of an array parameter, to compare garment sets regardless of order. */
 export const SORTED_IDS = (param: string) => `ARRAY(SELECT x FROM unnest(${param}::uuid[]) AS x ORDER BY x)`;
@@ -172,6 +190,15 @@ export function createOutfit(
   input: OutfitInput,
 ): Promise<{ outfit: SavedOutfit; created: boolean } | null> {
   return withTransaction<{ outfit: SavedOutfit; created: boolean } | null>(async (client) => {
+    // Attaching a worn entry changes that day's memory: same queue as the "wear" requests, taken first.
+    if (input.fromEntryId) {
+      const entry = await client.query<{ worn_on: string | null }>(
+        "SELECT worn_on::text AS worn_on FROM outfit_calendar WHERE user_id = $1 AND id = $2",
+        [userId, input.fromEntryId],
+      );
+      const day = entry.rows[0]?.worn_on;
+      if (day) await lockWearDay(client, userId, day);
+    }
     let id: string | undefined;
     if (input.source === "ai") {
       // Two taps on «Salva look» at once must not create two looks.

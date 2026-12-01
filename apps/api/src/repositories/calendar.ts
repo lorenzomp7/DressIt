@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import { pool } from "../db/pool.js";
 import type { Item, Slot } from "../domain.js";
 import { ITEM_COLUMNS, lockOwnedItems, toItem, type ItemRow } from "./items.js";
-import { LOCK_WEAR_DAY, SORTED_IDS, withTransaction } from "./outfits.js";
+import { ConflictError, lockWearDay, SORTED_IDS, withTransaction } from "./outfits.js";
 
 export type EntryStatus = "pianificato" | "indossato" | "non indossato";
 
@@ -111,14 +111,6 @@ async function lockOutfit(client: PoolClient, userId: string, outfitId: string):
   return rowCount === 1;
 }
 
-/**
- * Serialise the "wear" requests of one user for one day, so a repeated tap waits for the first and
- * finds its entry ("già indossato") instead of racing it. Taken before any row lock.
- */
-async function lockWearDay(client: PoolClient, userId: string, day: string) {
-  await client.query("SELECT pg_advisory_xact_lock($1, hashtext($2))", [LOCK_WEAR_DAY, `${userId}:${day}`]);
-}
-
 /** Copy the look's garments (still the user's) into the history of a confirmed entry. */
 async function copyLookItems(client: PoolClient, userId: string, entryId: string, outfitId: string, day: string) {
   // The garments stay until the copy is committed (a concurrent delete waits).
@@ -146,7 +138,8 @@ async function sameDayOnConflict<T>(run: () => Promise<CalendarResult<T>>): Prom
   try {
     return await run();
   } catch (err) {
-    if ((err as { code?: string }).code === "23505") return { error: "same_day" };
+    // withTransaction wraps the unique violation of (outfit_id, worn_on) in a ConflictError.
+    if (err instanceof ConflictError && err.code === "23505") return { error: "same_day" };
     throw err;
   }
 }
@@ -318,7 +311,8 @@ export function wearSavedOutfit(
 /**
  * "Indosso questo oggi" for a look that was never saved (an AI card): a new worn entry with the
  * card's title. Two different cards on the same day are two entries (each garment still counts once
- * that day); the same garments again that day give back the existing entry ("già indossato").
+ * that day); the same garments again that day give back the existing worn entry ("già indossato"),
+ * even if it has since been saved as a look.
  */
 export function wearItems(
   userId: string,
@@ -331,7 +325,7 @@ export function wearItems(
     if (!owned) return { rollback: { error: "items" } };
     const same = await client.query<{ id: string }>(
       `SELECT c.id FROM outfit_calendar c
-       WHERE c.user_id = $1 AND c.worn_on = $2 AND c.outfit_id IS NULL
+       WHERE c.user_id = $1 AND c.worn_on = $2
          AND ARRAY(SELECT h.item_id FROM item_wear_history h WHERE h.entry_id = c.id ORDER BY h.item_id) = ${SORTED_IDS("$3")}
        ORDER BY c.worn_recorded_at LIMIT 1`,
       [userId, input.day, owned],

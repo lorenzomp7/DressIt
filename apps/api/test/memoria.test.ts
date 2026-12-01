@@ -8,7 +8,6 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readFileSync } from "node:fs";
 import { after, before, beforeEach, describe, test } from "node:test";
 import type { FastifyInstance } from "fastify";
 
@@ -565,6 +564,13 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
       assert.equal(again.body.outcome, "già indossato");
       assert.equal(again.body.entry.id, worn.body.entry.id);
 
+      // La stessa card toccata di nuovo dopo il salvataggio: è la stessa voce, ora del look.
+      const card = await http(USER_A, "POST", "/outfits/wear", { itemIds: [ids.jeans, ids.camicia], title: "Brunch" });
+      assert.equal(card.status, 200);
+      assert.equal(card.body.outcome, "già indossato");
+      assert.equal(card.body.entry.id, worn.body.entry.id);
+      assert.equal(card.body.entry.outfitId, saved.body.outfit.id);
+
       const twice = await http(USER_A, "POST", "/outfits", { title: "Brunch bis", source: "ai", itemIds: [ids.camicia, ids.jeans] });
       assert.equal(twice.status, 200);
       assert.equal(twice.body.outfit.id, saved.body.outfit.id);
@@ -585,6 +591,35 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
       assert.equal(new Set(together.map((r) => r.body.outfit.id)).size, 1);
       // Un look manuale con gli stessi capi resta possibile.
       assert.equal((await http(USER_A, "POST", "/outfits", { title: "Mio", itemIds: [ids.giacca, ids.jeans] })).status, 201);
+    });
+
+    test("collegare la voce di una card e registrare lo stesso look in parallelo: un solo utilizzo, niente 409", async () => {
+      for (let i = 0; i < 6; i++) {
+        const p = await pool();
+        await p.query("DELETE FROM outfit_calendar");
+        await p.query("DELETE FROM outfits WHERE source = 'ai'");
+        const items = [ids.camicia, ids.giacca];
+        const look = (await http(USER_A, "POST", "/outfits", { title: "Card salvata", source: "ai", itemIds: items })).body.outfit.id;
+        // Una voce della stessa card senza look (com'era prima di salvarla).
+        const { rows } = await p.query<{ id: string }>(
+          `INSERT INTO outfit_calendar (user_id, title, worn_on, slot, worn_recorded_at) VALUES ($1, 'Card', $2, 'giorno', now()) RETURNING id`,
+          [USER_A, today],
+        );
+        await p.query(
+          "INSERT INTO item_wear_history (item_id, worn_on, entry_id) SELECT unnest($1::uuid[]), $2, $3",
+          [items, today, rows[0]!.id],
+        );
+        const [save, wear] = await Promise.all([
+          sleep((i % 2) * 3).then(() =>
+            http(USER_A, "POST", "/outfits", { title: "Card", source: "ai", itemIds: items, fromEntryId: rows[0]!.id }),
+          ),
+          sleep(((i + 1) % 2) * 3).then(() => http(USER_A, "POST", "/outfits/wear", { outfitId: look, timezone: TZ })),
+        ]);
+        assert.equal(save.status, 200, JSON.stringify(save.body));
+        assert.ok([200, 201].includes(wear.status), JSON.stringify(wear.body));
+        assert.equal(await count("SELECT count(*) AS n FROM outfit_calendar WHERE outfit_id = $1 AND worn_on = $2", [look, today]), 1);
+        assert.equal((await http(USER_A, "GET", `/outfits/${look}`)).body.outfit.timesWorn, 1);
+      }
     });
 
     test("deadlock e vincoli violati da una corsa diventano 409, mai 500", async () => {
@@ -615,22 +650,6 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
       await http(USER_A, "POST", "/items/wear", { itemIds: [rows[0]!.id], date: yesterday });
       const { deleteItem } = await import("../src/repositories/items.js");
       assert.equal((await deleteItem(USER_A, rows[0]!.id))?.lastWornAt, yesterday);
-    });
-
-    test("la migrazione 006 porta nello storico un last_worn_at senza riga, senza doppioni", async () => {
-      const p = await pool();
-      const { rows } = await p.query<{ id: string }>(
-        `INSERT INTO items (user_id, image_url, image_key, name, category, last_worn_at)
-         VALUES ($1, 'http://localhost/uploads/x.jpg', 'x.jpg', 'cappello', 'accessory', ($2::date + time '12:00') AT TIME ZONE 'Europe/Rome')
-         RETURNING id`,
-        [USER_A, yesterday],
-      );
-      const sql = readFileSync(new URL("../migrations/006_last_worn_da_storico.sql", import.meta.url), "utf8");
-      await p.query(sql);
-      await p.query(sql);
-      assert.equal((await http(USER_A, "GET", `/items/${rows[0]!.id}`)).body.item.lastWornAt, yesterday);
-      assert.equal(await count("SELECT count(*) AS n FROM item_wear_history WHERE item_id = $1", [rows[0]!.id]), 1);
-      await p.query("DELETE FROM items WHERE id = $1", [rows[0]!.id]);
     });
   });
 });

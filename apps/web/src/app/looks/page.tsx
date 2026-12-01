@@ -119,6 +119,8 @@ function LookCard({
       return true;
     } catch (err) {
       onError(errorText(err, fallback));
+      // La voce o il look possono essere cambiati altrove (es. 404 su «Togli»): si ricarica la lista.
+      onChange();
       return false;
     } finally {
       setBusy(false);
@@ -326,6 +328,8 @@ function AgendaRow({
       return true;
     } catch (err) {
       onError(errorText(err, fallback));
+      // La voce o il look possono essere cambiati altrove (es. 404 su «Togli»): si ricarica la lista.
+      onChange();
       return false;
     } finally {
       setBusy(false);

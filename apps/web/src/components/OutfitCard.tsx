@@ -21,8 +21,16 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
   const [wornEntryId, setWornEntryId] = useState<string | null>(null);
   /** Messaggio letto dagli screen reader (regione aria-live) e mostrato sotto i pulsanti. */
   const [notice, setNotice] = useState<{ text: string; visible: boolean } | null>(null);
-  /** Esiti già visibili sul pulsante restano solo per gli screen reader; errori e annullamenti si vedono. */
-  const say = (text: string, visible = true) => setNotice({ text, visible });
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /**
+   * Esiti già visibili sul pulsante restano solo per gli screen reader; errori e annullamenti si vedono.
+   * La regione si svuota e si riscrive dopo un attimo, così anche un messaggio identico viene riletto.
+   */
+  const say = (text: string, visible = true) => {
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    setNotice(null);
+    noticeTimer.current = setTimeout(() => setNotice({ text, visible }), 100);
+  };
 
   const clearUndo = () => {
     if (undoTimer.current) clearTimeout(undoTimer.current);
@@ -32,6 +40,7 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
   // Timer pulito se la card sparisce (nuova risposta dello stylist, cambio pagina).
   useEffect(() => () => {
     if (undoTimer.current) clearTimeout(undoTimer.current);
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
   }, []);
 
   function offerUndo(action: () => Promise<unknown>) {
