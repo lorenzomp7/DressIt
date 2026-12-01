@@ -280,6 +280,9 @@ function describeContext(
     `Regole di oggi (applicate dal codice): capospalla ${rules.outerwear}; calore capi tra ${rules.warmthMin} e ${rules.warmthMax}; ` +
       `strati ${rules.strati ? "sì" : "no"}; pioggia ${rules.pioggia ? (rules.neve ? "sì (neve)" : "sì") : "no"}`,
   );
+  if (rules.stratoRimovibile) {
+    lines.push(`Escursione ${rules.escursioneC} gradi: prevedi uno strato da togliere`);
+  }
   if (rescuedIds.length > 0) {
     lines.push(`Capi ammessi in deroga (nessuno adatto in categoria): ${rescuedIds.join(", ")}`);
   }

@@ -1,12 +1,12 @@
 // Regole dello stylist applicate nel codice, prima e dopo la chiamata a Gemini.
-// Modulo puro: solo tipi dal dominio e dal meteo, niente config né database, così si testa da solo.
+// Modulo puro: tipi dal dominio e la funzione pura weatherForRules del meteo, niente config né database.
 import type { Category, Item } from "../domain.js";
-import type { WeatherSummary } from "./weather.js";
+import { weatherForRules, type WeatherSummary } from "./weather.js";
 
 export type OuterwearRule = "obbligatorio" | "facoltativo" | "escluso";
 export type Band = "caldo" | "tiepido" | "mite" | "freddo";
 
-/** Soglie in °C (temperatura percepita) e codice WMO da cui si considera pioggia. Modificabili in futuro dall'utente. */
+/** Soglie in °C (temperatura percepita) e di pioggia. Modificabili in futuro dall'utente. */
 export interface Thresholds {
   /** Da qui in su: caldo. */
   hot: number;
@@ -20,9 +20,22 @@ export interface Thresholds {
   coat: number;
   /** Codice meteo WMO da cui c'è pioggia (o neve, rovesci, temporale): capospalla obbligatorio. */
   rainCode: number;
+  /** Probabilità di pioggia (%) da cui il capospalla è obbligatorio. */
+  rainProbability: number;
+  /** Escursione (gradi) da cui serve uno strato da togliere. */
+  swingRange: number;
 }
 
-export const DEFAULT_THRESHOLDS: Thresholds = { hot: 25, warm: 18, mild: 12, layers: 15, coat: 10, rainCode: 61 };
+export const DEFAULT_THRESHOLDS: Thresholds = {
+  hot: 25,
+  warm: 18,
+  mild: 12,
+  layers: 15,
+  coat: 10,
+  rainCode: 61,
+  rainProbability: 50,
+  swingRange: 8,
+};
 
 /** Codici WMO di neve (nevicata, granelli, rovesci di neve): nei testi si dice «neve», non «pioggia». */
 const SNOW_CODES: ReadonlySet<number> = new Set([71, 73, 75, 77, 85, 86]);
@@ -30,7 +43,12 @@ const SNOW_CODES: ReadonlySet<number> = new Set([71, 73, 75, 77, 85, 86]);
 export interface LayeringRules {
   /** null senza meteo: nessun filtro. */
   band: Band | null;
+  /** Temperatura percepita dell'occasione (media della finestra) da cui viene la fascia. */
   temperatureC: number | null;
+  /** Percepita più bassa tra uscita e rientro. */
+  swingMinC: number | null;
+  /** Escursione tra uscita e rientro, in gradi. */
+  escursioneC: number | null;
   warmthMin: number;
   warmthMax: number;
   outerwear: OuterwearRule;
@@ -41,24 +59,26 @@ export interface LayeringRules {
   strati: boolean;
   /** Il capospalla è obbligatorio per la temperatura (sotto la soglia), non solo per le precipitazioni. */
   capospallaPerFreddo: boolean;
+  /** Escursione ampia partendo col fresco: serve uno strato da togliere (cardigan, giacca leggera). */
+  stratoRimovibile: boolean;
 }
 
 /**
- * Il meteo ridotto a ciò che serve alle regole. Oggi è il meteo attuale (temperatura percepita e codice WMO);
- * dopo l'unione con la modifica 7 (meteo orario) userà la finestra dell'evento.
+ * Fasce di calore, strati e capospalla (riferimento: Shimmer Strip, outfitEngine.js) sul meteo che
+ * weatherForRules sceglie: la finestra dell'occasione se nota, altrimenti quello di oggi.
+ * - fascia di calore dei capi dalla percepita dell'occasione (media tra minima e massima della finestra);
+ * - capospalla obbligatorio se la minima tra uscita e rientro è sotto i 10 °C o se piove (codice WMO ≥ 61
+ *   o probabilità ≥ 50%); escluso solo se anche la minima è da caldo (≥ 25 °C);
+ * - strati se la minima è sotto i 15 °C; uno strato da togliere se in più l'escursione è di almeno 8 gradi.
  */
-export function rulesInput(weather: WeatherSummary | null): { tempC: number; weatherCode: number } | null {
-  if (!weather) return null;
-  return { tempC: weather.feelsLikeC, weatherCode: weather.weatherCode ?? 0 };
-}
-
-/** Fasce di calore, strati e capospalla per il meteo di oggi (riferimento: Shimmer Strip, outfitEngine.js). */
 export function layeringRules(weather: WeatherSummary | null, t: Thresholds = DEFAULT_THRESHOLDS): LayeringRules {
-  const input = rulesInput(weather);
-  if (!input) {
+  const w = weatherForRules(weather);
+  if (!w) {
     return {
       band: null,
       temperatureC: null,
+      swingMinC: null,
+      escursioneC: null,
       warmthMin: 1,
       warmthMax: 5,
       outerwear: "facoltativo",
@@ -66,38 +86,51 @@ export function layeringRules(weather: WeatherSummary | null, t: Thresholds = DE
       neve: false,
       strati: false,
       capospallaPerFreddo: false,
+      stratoRimovibile: false,
     };
   }
 
-  const temp = input.tempC;
-  const strati = temp < t.layers;
+  const temp = Math.round((w.eventApparentMinC + w.eventApparentMaxC) / 2);
   let band: Band;
   let warmthMin = 1;
   let warmthMax = 5;
-  let outerwear: OuterwearRule = "facoltativo";
   if (temp >= t.hot) {
     band = "caldo";
     warmthMax = 3;
-    outerwear = "escluso";
   } else if (temp >= t.warm) {
     band = "tiepido";
     warmthMax = 4;
   } else if (temp >= t.mild) {
     band = "mite";
-    warmthMin = strati ? 2 : 1;
+    warmthMin = temp < t.layers ? 2 : 1;
   } else {
     band = "freddo";
     warmthMin = 2;
   }
-  const capospallaPerFreddo = temp < t.coat;
-  if (capospallaPerFreddo) outerwear = "obbligatorio";
 
+  const strati = w.swingMinC < t.layers;
+  const capospallaPerFreddo = w.swingMinC < t.coat;
   // Con la pioggia il capospalla serve anche col caldo; il limite di calore resta (un impermeabile leggero).
-  const pioggia = input.weatherCode >= t.rainCode;
-  if (pioggia) outerwear = "obbligatorio";
-  const neve = pioggia && SNOW_CODES.has(input.weatherCode);
+  const pioggia = w.weatherCode >= t.rainCode || w.precipitationProbability >= t.rainProbability;
+  const neve = SNOW_CODES.has(w.weatherCode);
+  let outerwear: OuterwearRule = "facoltativo";
+  if (capospallaPerFreddo || pioggia) outerwear = "obbligatorio";
+  else if (w.swingMinC >= t.hot) outerwear = "escluso";
 
-  return { band, temperatureC: temp, warmthMin, warmthMax, outerwear, pioggia, neve, strati, capospallaPerFreddo };
+  return {
+    band,
+    temperatureC: temp,
+    swingMinC: w.swingMinC,
+    escursioneC: w.rangeC,
+    warmthMin,
+    warmthMax,
+    outerwear,
+    pioggia,
+    neve,
+    strati,
+    capospallaPerFreddo,
+    stratoRimovibile: strati && w.rangeC >= t.swingRange,
+  };
 }
 
 /** Categorie a cui si applica il calore massimo e minimo. Il top non ha minimo: col freddo si copre con gli strati. */
@@ -146,7 +179,7 @@ function closestWarmth(items: Item[], rules: LayeringRules): Item {
 /** Perché oggi serve il capospalla: «6 °C», «pioggia», «neve» o insieme. */
 function outerwearReasons(rules: LayeringRules): string {
   const reasons: string[] = [];
-  if (rules.capospallaPerFreddo) reasons.push(formatTemp(rules));
+  if (rules.capospallaPerFreddo) reasons.push(`${rules.swingMinC} °C`);
   if (rules.pioggia) reasons.push(rules.neve ? "neve" : "pioggia");
   return reasons.join(" e ");
 }

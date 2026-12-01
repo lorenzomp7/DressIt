@@ -9,6 +9,7 @@ import {
   weatherForRules,
   type WeatherSummary,
 } from "../src/services/weather.js";
+import { layeringRules } from "../src/services/outfitRules.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -491,4 +492,47 @@ test("WeatherSummary resta compatibile con i 7 campi di prima", () => {
   assert.equal(rules?.swingMinC, 15);
   assert.equal(rules?.swingMaxC, 25);
   assert.equal(rules?.rangeC, 10);
+});
+
+// Regole dello stylist sul meteo dell'occasione (Piano, voce 7).
+test("regole: mattina 5 °C e pomeriggio 20 °C → strato da togliere e capospalla obbligatorio", () => {
+  const data = hourlyFixture({
+    override: (t) => {
+      if (!t.startsWith("2026-12-01T")) return {};
+      const h = Number(t.slice(11, 13));
+      if (h >= 8 && h <= 11) return { apparent: 5, temp: 6 };
+      if (h >= 12 && h <= 20) return { apparent: 20, temp: 21 };
+      return {};
+    },
+  });
+  const rules = layeringRules(summarizeForecast(data, { at: "2026-12-01T08:00:00+01:00" }));
+  assert.equal(rules.temperatureC, 5);
+  assert.equal(rules.band, "freddo");
+  assert.equal(rules.escursioneC, 15);
+  assert.equal(rules.stratoRimovibile, true);
+  assert.equal(rules.outerwear, "obbligatorio");
+  assert.equal(rules.capospallaPerFreddo, true);
+});
+
+test("regole: at domani 20:00 con pioggia → capospalla obbligatorio anche se adesso è sereno", () => {
+  const data = hourlyFixture({
+    override: (t) => {
+      if (t === "2026-12-01T20:00" || t === "2026-12-01T21:00") return { apparent: 18, temp: 19, precip: 80, code: 63 };
+      return { apparent: 18, temp: 19, precip: 0, code: 0 };
+    },
+  });
+  data.current.weather_code = 0;
+  data.current.apparent_temperature = 18;
+  data.daily.precipitation_probability_max = [0, 0, 0];
+  data.daily.temperature_2m_min = [17, 17, 17];
+
+  const now = layeringRules(summarizeForecast(data));
+  assert.equal(now.pioggia, false, "adesso è sereno");
+  assert.equal(now.outerwear, "facoltativo");
+
+  const evening = layeringRules(summarizeForecast(data, { at: "2026-12-01T20:00:00+01:00" }));
+  assert.equal(evening.pioggia, true);
+  assert.equal(evening.outerwear, "obbligatorio");
+  assert.equal(evening.capospallaPerFreddo, false);
+  assert.equal(evening.band, "tiepido");
 });

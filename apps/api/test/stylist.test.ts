@@ -42,7 +42,7 @@ await new Promise<void>((resolve) => gemini.listen(0, "127.0.0.1", resolve));
 
 // Open-Meteo simulato: @google/genai legge la fetch globale a ogni chiamata, quindi basta avvolgerla
 // e lasciar passare tutto ciò che non va verso api.open-meteo.com.
-let meteo = { apparent: 20, code: 0 };
+let meteo: { apparent: number; code: number; min?: number; max?: number } = { apparent: 20, code: 0 };
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
@@ -50,7 +50,12 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   return new Response(
     JSON.stringify({
       current: { temperature_2m: meteo.apparent, apparent_temperature: meteo.apparent, weather_code: meteo.code, wind_speed_10m: 5 },
-      daily: { temperature_2m_max: [meteo.apparent + 3], temperature_2m_min: [meteo.apparent - 3], precipitation_probability_max: [0] },
+      // Minima del giorno uguale alla percepita: senza previsione oraria le regole usano anche la minima.
+      daily: {
+        temperature_2m_max: [meteo.max ?? meteo.apparent + 3],
+        temperature_2m_min: [meteo.min ?? meteo.apparent],
+        precipitation_probability_max: [0],
+      },
     }),
     { headers: { "content-type": "application/json" } },
   );
@@ -342,6 +347,17 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     assert.match(res.reply, /Nessuna delle tue scarpe è davvero adatta a 35 °C: le più vicine sono «sneakers»\./);
     assert.doesNotMatch(res.reply, /ti propongo/);
     await events(userId, 1);
+  });
+
+  test("escursione ampia: il contesto chiede uno strato da togliere e il capospalla", async () => {
+    meteo = { apparent: 14, code: 0, min: 5, max: 17 };
+    const { ids, token } = await wardrobe({ ...BASE, jeans: ["bottom", 3], giacca: ["outerwear", 3] });
+    queue.push({ reply: "A strati.", outfits: [{ title: "Strati", item_ids: [ids.camicia!, ids.jeans!, ids.sneakers!, ids.giacca!] }] });
+    const res = await suggest(token);
+    const sent = JSON.stringify(bodies[0]);
+    assert.match(sent, /Escursione 12 gradi: prevedi uno strato da togliere/);
+    assert.match(sent, /capospalla obbligatorio/);
+    assert.equal(res.outfits[0].complete, true);
   });
 
   test("il pannello admin conta chiamate saltate, ID inventati, outfit scartati e secondi tentativi", async () => {
