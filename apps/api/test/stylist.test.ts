@@ -300,11 +300,12 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     assert.match(res.outfits[0].problems.join(" "), /scarpe/);
     const rows = await events(userId, 2);
     assert.deepEqual(
-      rows.map((r) => [r.ok, r.retry]),
+      rows.map((r) => [r.ok, r.retry, r.detail]),
       [
-        [true, false],
-        [false, true],
+        [true, false, null],
+        [false, true, "errori"],
       ],
+      "il motivo del secondo tentativo resta anche se fallisce",
     );
   });
 
@@ -472,6 +473,111 @@ describe("stylist con il database di test", { skip: TEST_DB ? false : "TEST_DATA
     assert.match(res.reply, /^Oggi con il meteo e le tue regole «Non abbinare» non resta nessun outfit possibile/);
     const rows = await events(userId, 1);
     assert.deepEqual(rows.map((r) => [r.kind, r.detail]), [["outfit_skipped", "regole"]]);
+  });
+
+  /** Segna i capi come indossati `daysAgo` giorni fa (giorno di Europe/Rome, il fuso di base delle richieste). */
+  async function wornOn(userId: string, ids: string[], daysAgo: number) {
+    const { markWorn } = await import("../src/repositories/items.js");
+    const { localDay } = await import("../src/services/outfitRules.js");
+    assert.equal(await markWorn(userId, ids, "Europe/Rome", localDay("Europe/Rome", -daysAgo)), ids.length);
+  }
+
+  /** Testo di una richiesta a Gemini senza l'escape delle virgolette del JSON. */
+  const plain = (body: unknown) => JSON.stringify(body).replace(/\\"/g, '"');
+
+  test("varietà: il capo di ieri con un'alternativa viene sostituito con un secondo tentativo", async () => {
+    const { userId, ids, token } = await wardrobe(BASE);
+    await wornOn(userId, [ids.shorts!], 1);
+    queue.push(
+      { reply: "Prima.", outfits: [{ title: "Ieri", item_ids: [ids.maglietta!, ids.shorts!, ids.sneakers!] }] },
+      { reply: "Seconda.", outfits: [{ title: "Nuovo", item_ids: [ids.maglietta!, ids.chino!, ids.sneakers!] }] },
+    );
+    const res = await suggest(token);
+    assert.equal(bodies.length, 2);
+    const first = plain(bodies[0]);
+    assert.ok(first.includes(`"id":"${ids.shorts}"`) && first.includes(`"usi":[1,1,1]`), "usi nel guardaroba");
+    assert.ok(first.includes(`"usi":[null,0,0]`), "capo mai indossato");
+    assert.ok(!first.includes("last_worn"));
+    assert.ok(first.includes(`Capi indossati ieri: ${ids.shorts}`));
+    const correction = bodies[1]!.contents.at(-1)!.parts[0]!.text!;
+    assert.match(correction, new RegExp(`«Ieri».*"shorts" \\[${ids.shorts}\\] è stato indossato ieri.*"chino" \\[${ids.chino}\\]`));
+    assert.equal(res.reply, "Seconda.");
+    assert.deepEqual(res.outfits.map((o: { title: string; warnings: string[] }) => [o.title, o.warnings]), [["Nuovo", []]]);
+    const rows = await events(userId, 2);
+    assert.deepEqual(rows.map((r) => [r.retry, r.detail]), [
+      [false, null],
+      [true, "varieta"],
+    ]);
+  });
+
+  test("varietà: senza alternative il capo di ieri resta, con la spiegazione e senza secondo tentativo", async () => {
+    const { userId, ids, token } = await wardrobe({ maglietta: ["top", 1], camicia: ["top", 2], shorts: ["bottom", 1], abito: ["dress", 2], sneakers: ["shoes", 2] });
+    await wornOn(userId, [ids.shorts!], 1);
+    queue.push({ reply: "Ecco.", outfits: [{ title: "Ieri", item_ids: [ids.maglietta!, ids.shorts!, ids.sneakers!] }] });
+    const res = await suggest(token);
+    assert.equal(bodies.length, 1);
+    assert.equal(res.outfits[0].complete, true);
+    assert.deepEqual(res.outfits[0].warnings, ["Hai messo «shorts» ieri, ma è l'unico capo «Sotto» adatto a oggi."]);
+  });
+
+  test("varietà: con un outfit fresco non c'è secondo tentativo, il fresco va prima e l'altro ha l'avviso", async () => {
+    const { userId, ids, token } = await wardrobe(BASE);
+    await wornOn(userId, [ids.shorts!], 1);
+    queue.push({
+      reply: "Due idee.",
+      outfits: [
+        { title: "Ieri", item_ids: [ids.maglietta!, ids.shorts!, ids.sneakers!] },
+        { title: "Fresco", item_ids: [ids.camicia!, ids.chino!, ids.sneakers!] },
+      ],
+    });
+    const res = await suggest(token);
+    assert.equal(bodies.length, 1);
+    assert.deepEqual(res.outfits.map((o: { title: string; warnings: string[] }) => [o.title, o.warnings]), [
+      ["Fresco", []],
+      ["Ieri", ["Hai messo «shorts» ieri: in alternativa c'è «chino»."]],
+    ]);
+  });
+
+  test("varietà: una combinazione indossata 3 giorni fa è segnalata senza secondo tentativo", async () => {
+    const { userId, ids, token } = await wardrobe(BASE);
+    await wornOn(userId, [ids.camicia!, ids.chino!, ids.sneakers!], 3);
+    const { localDay } = await import("../src/services/outfitRules.js");
+    const label = new Date(`${localDay("Europe/Rome", -3)}T00:00:00Z`).toLocaleDateString("it-IT", {
+      day: "numeric",
+      month: "long",
+      timeZone: "UTC",
+    });
+    queue.push({ reply: "Ecco.", outfits: [{ title: "Di nuovo", item_ids: [ids.camicia!, ids.chino!, ids.sneakers!] }] });
+    const res = await suggest(token);
+    assert.equal(bodies.length, 1);
+    assert.equal(res.outfits[0].complete, true);
+    assert.deepEqual(res.outfits[0].warnings, [`Questa combinazione l'hai già indossata il ${label}.`]);
+  });
+
+  test("varietà nel ramo composto: sceglie l'altro top senza chiamate e spiega il bottom di ieri", async () => {
+    const { userId, ids, token } = await wardrobe({ maglietta: ["top", 1], camicia: ["top", 2], chino: ["bottom", 2], sneakers: ["shoes", 2] });
+    await wornOn(userId, [ids.camicia!], 10);
+    await wornOn(userId, [ids.maglietta!, ids.chino!], 1);
+    const res = await suggest(token);
+    assert.equal(bodies.length, 0);
+    assert.deepEqual(res.outfits[0].items.map((i: { id: string }) => i.id), [ids.camicia, ids.chino, ids.sneakers]);
+    assert.deepEqual(res.outfits[0].warnings, ["Hai messo «chino» ieri, ma è l'unico capo «Sotto» adatto a oggi."]);
+  });
+
+  test("statistiche d'uso: oggi, 29, 30, 89 e 90 giorni fa → 0 giorni, 2 usi in 30, 4 in 90; capi altrui esclusi", async () => {
+    const { listWearStats } = await import("../src/repositories/wearStats.js");
+    const { localDay } = await import("../src/services/outfitRules.js");
+    const { userId, ids } = await wardrobe({ usato: ["top", 2], nuovo: ["top", 2] });
+    const other = await wardrobe({ altrui: ["top", 2] });
+    for (const days of [0, 29, 30, 89, 90]) await wornOn(userId, [ids.usato!], days);
+    await wornOn(other.userId, [other.ids.altrui!], 0);
+    const stats = await listWearStats(userId, localDay("Europe/Rome"));
+    assert.deepEqual(Object.fromEntries(stats), {
+      [ids.usato!]: { daysSince: 0, uses30: 2, uses90: 4 },
+      [ids.nuovo!]: { daysSince: null, uses30: 0, uses90: 0 },
+    });
+    const past = await listWearStats(userId, localDay("Europe/Rome", -30));
+    assert.deepEqual(past.get(ids.usato!), { daysSince: 0, uses30: 1, uses90: 3 }, "i giorni dopo `today` non contano");
   });
 
   test("il pannello admin conta chiamate saltate, ID inventati, outfit scartati e secondi tentativi", async () => {

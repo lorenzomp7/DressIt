@@ -15,7 +15,8 @@ export interface AiEventExtra {
 
 /**
  * Runs an AI call and records outcome + latency in ai_events for the admin dashboard.
- * `extra` is computed from the result after the call; on error it gets undefined and only `retry` is kept.
+ * `extra` is computed from the result after the call; on error it gets undefined and only `retry` and `detail`
+ * (why the call was made, e.g. the second attempt's "errori" or "varieta") are kept.
  * Logging never affects the user request: a failed insert is only reported to the console.
  */
 export async function trackAi<T>(
@@ -44,7 +45,7 @@ export async function trackAi<T>(
     } catch (err) {
       console.error("ai_events extra failed", err);
     }
-    if (!ok) more = { retry: more.retry };
+    if (!ok) more = { retry: more.retry, detail: more.detail };
     pool
       .query(
         `INSERT INTO ai_events (user_id, kind, model, ok, status_code, error, latency_ms,

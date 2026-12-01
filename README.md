@@ -29,12 +29,19 @@ Le funzioni di account, guardaroba e AI richiedono la connessione Internet.
 
 Con «Indosso questo oggi» DressIt registra i capi e il giorno nel database del tuo account,
 anche tra sessioni e dispositivi diversi. Lo stylist riceve gli ultimi 30 giorni registrati
-e l’ultimo utilizzo di ogni capo: preferisce alternative ai capi degli ultimi 3 giorni
-e varia le combinazioni, rispettando meteo, occasione e richieste esplicite.
+e, per ogni capo, i giorni dall’ultimo utilizzo e gli utilizzi negli ultimi 30 e 90 giorni:
+preferisce i capi usati poco e non messi da tempo e varia le combinazioni, rispettando meteo,
+occasione e richieste esplicite.
 I suggerimenti non confermati non entrano nella memoria. Conferme ripetute nello stesso
 giorno non duplicano gli utilizzi; il giorno segue il fuso orario del dispositivo.
 La migrazione conserva l’ultimo utilizzo già noto; non ricostruisce lo storico precedente.
-La preferenza per la varietà è applicata dal modello AI, non è un divieto assoluto.
+La varietà è controllata anche nel codice, dopo la risposta del modello (capi sopra, sotto e abiti):
+- un capo indossato ieri, se c’è un’alternativa adatta della stessa categoria (non di ieri e senza
+  coppie vietate col resto), viene segnalato con l’alternativa meno usata di recente; se nessun outfit
+  completo è senza capi di ieri, lo stylist chiede una volta al modello di sostituirlo;
+- senza alternative il capo resta, con la spiegazione («è l’unico capo «Sotto» adatto a oggi»);
+- una combinazione già indossata negli ultimi 14 giorni viene solo segnalata, con la data.
+Non è un divieto assoluto: sono avvisi sull’outfit e una richiesta esplicita dell’utente ha priorità.
 
 ## Regole «Non abbinare»
 
@@ -65,7 +72,7 @@ Open-Meteo.
 
 **Flusso "aggiungi capo":** foto dal browser (ridimensionata lato client) → `POST /items` → `sharp` ruota (EXIF), toglie i metadati GPS e ridimensiona a 1024px → **in parallelo** Gemini estrae dalla foto gli attributi in JSON strutturato e l'immagine va su Cloudinary → riga salvata in Postgres.
 
-**Flusso "cosa mi metto?":** la chat invia messaggio, storico e posizione (facoltativa) → l'API carica il guardaroba, legge il meteo da Open-Meteo e **applica nel codice le regole di calore e capospalla** (`services/outfitRules.ts`, sul meteo dell'occasione: fascia di calore dalla finestra dell'occasione, capospalla obbligatorio se tra uscita e rientro si scende sotto 10 °C o piove, escluso solo se anche la minima è sopra 25 °C, uno strato da togliere con un'escursione di almeno 8 gradi) (se nessuna scarpa è adatta resta la più vicina; se serve un capospalla e nessuno è adatto resta il più vicino solo se fuori di un livello di calore, altrimenti diventa facoltativo; sempre con un avviso) → se restano meno di 2 top o 2 bottom (e nessun abito) non chiama Gemini: con almeno un capo sopra e uno sotto compone nel codice una combinazione con i capi usati meno di recente (che rispetta le regole «Non abbinare»), altrimenti indica cosa aggiungere; se sono le regole «Non abbinare» a non lasciare nessuna combinazione, invita a ricontrollarle → altrimenti chiede a Gemini uno o più outfit in JSON strutturato → **ogni outfit è controllato nel codice** (solo ID dell'utente, abito oppure top + bottom, un capo per categoria, scarpe e capospalla quando servono, nessuna coppia vietata dalle regole «Non abbinare»): se qualcuno non passa c'è **un solo secondo tentativo** con gli errori spiegati al modello (vince la risposta con più outfit validi), poi l'outfit arriva marcato «incompleto» e senza «Indosso questo oggi».
+**Flusso "cosa mi metto?":** la chat invia messaggio, storico e posizione (facoltativa) → l'API carica il guardaroba, legge il meteo da Open-Meteo e **applica nel codice le regole di calore e capospalla** (`services/outfitRules.ts`, sul meteo dell'occasione: fascia di calore dalla finestra dell'occasione, capospalla obbligatorio se tra uscita e rientro si scende sotto 10 °C o piove, escluso solo se anche la minima è sopra 25 °C, uno strato da togliere con un'escursione di almeno 8 gradi) (se nessuna scarpa è adatta resta la più vicina; se serve un capospalla e nessuno è adatto resta il più vicino solo se fuori di un livello di calore, altrimenti diventa facoltativo; sempre con un avviso) → se restano meno di 2 top o 2 bottom (e nessun abito) non chiama Gemini: con almeno un capo sopra e uno sotto compone nel codice una combinazione con i capi usati meno di recente (che rispetta le regole «Non abbinare»), altrimenti indica cosa aggiungere; se sono le regole «Non abbinare» a non lasciare nessuna combinazione, invita a ricontrollarle → altrimenti chiede a Gemini uno o più outfit in JSON strutturato → **ogni outfit è controllato nel codice** (solo ID dell'utente, abito oppure top + bottom, un capo per categoria, scarpe e capospalla quando servono, nessuna coppia vietata dalle regole «Non abbinare»): se qualcuno non passa, o se nessun outfit completo evita i capi di ieri che hanno un'alternativa, c'è **un solo secondo tentativo** con errori e capi di ieri spiegati al modello (vince la risposta con più outfit validi, poi senza capi di ieri), poi l'outfit arriva marcato «incompleto» e senza «Indosso questo oggi»; gli outfit con una coppia vietata vengono scartati e capi di ieri e combinazioni recenti diventano avvisi sull'outfit.
 
 ## Stack del progetto
 

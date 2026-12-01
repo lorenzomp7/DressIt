@@ -18,7 +18,7 @@ import {
   type Item,
 } from "../domain.js";
 import type { WearDay } from "../repositories/wearHistory.js";
-import type { LayeringRules } from "./outfitRules.js";
+import type { ItemWearStats, LayeringRules } from "./outfitRules.js";
 import { describeWeather, type WeatherSummary } from "./weather.js";
 
 const ai = new GoogleGenAI({
@@ -211,6 +211,10 @@ export interface OutfitRequest {
   rescuedIds: string[];
   /** Regole «Non abbinare» dell'utente sui capi passati, una per riga (vedi mismatchLines). */
   mismatch?: string[];
+  /** Utilizzi di ogni capo fino a oggi (modifica 8): vanno nel guardaroba come `usi`. */
+  wearStats?: Map<string, ItemWearStats>;
+  /** ID dei capi passati che l'utente ha indossato ieri. */
+  yesterdayIds?: string[];
   /** Secondo tentativo: la risposta precedente e gli errori trovati dal codice da correggere. */
   correction?: { previous: OutfitResponse; text: string };
 }
@@ -228,9 +232,11 @@ Regole:
 - Il guardaroba è già filtrato per il meteo: rispetta le regole nel contesto.
 - Rispetta l'occasione (ufficio → smart_casual/business, palestra → sport, cena elegante → formal).
 - Cura l'armonia dei colori e dei pattern; evita più fantasie in conflitto.
-- Usa la memoria degli utilizzi confermati (date e ID) e last_worn per variare: privilegia
-  capi mai usati o usati meno spesso, evita quelli di ieri e degli ultimi 3 giorni se ci sono
-  alternative adatte, ed evita di riproporre le stesse combinazioni recenti.
+- Varietà: usa la memoria degli utilizzi confermati (date e ID) e usi = [giorni dall'ultimo utilizzo
+  (null = mai registrato), utilizzi negli ultimi 30 giorni, negli ultimi 90]: privilegia capi con pochi
+  usi e non messi da tempo; non usare i capi indossati ieri (elencati prima del contesto) se c'è
+  un'alternativa adatta nella stessa categoria; non riproporre combinazioni degli ultimi 14 giorni.
+  Il codice controlla e segnala le ripetizioni.
 - La memoria raggruppa i capi per giorno, non necessariamente in un unico outfit.
 - Meteo, occasione e richieste esplicite hanno priorità: con pochi capi puoi ripeterli,
   spiegando brevemente il motivo. Non considerare indossati gli outfit soltanto suggeriti.
@@ -240,21 +246,25 @@ Regole:
 - Se l'utente fa una domanda che non richiede outfit (es. "grazie"), rispondi e lascia outfits vuoto.
 - Rispondi sempre in italiano, con tono amichevole e conciso (massimo 3-4 frasi nella reply).`;
 
-function serializeWardrobe(items: Item[]): string {
-  const compact = items.map((i) => ({
-    id: i.id,
-    name: i.name,
-    category: i.category,
-    subcategory: i.subcategory,
-    colors: i.colors,
-    pattern: i.pattern,
-    material: i.material,
-    seasons: i.seasons,
-    formality: i.formality,
-    warmth: i.warmth,
-    tags: i.tags,
-    last_worn: i.lastWornAt ? i.lastWornAt.slice(0, 10) : null,
-  }));
+function serializeWardrobe(items: Item[], stats?: Map<string, ItemWearStats>): string {
+  const compact = items.map((i) => {
+    const s = stats?.get(i.id);
+    return {
+      id: i.id,
+      name: i.name,
+      category: i.category,
+      subcategory: i.subcategory,
+      colors: i.colors,
+      pattern: i.pattern,
+      material: i.material,
+      seasons: i.seasons,
+      formality: i.formality,
+      warmth: i.warmth,
+      tags: i.tags,
+      // [giorni dall'ultimo utilizzo (null = mai), utilizzi negli ultimi 30 giorni, negli ultimi 90]
+      usi: [s?.daysSince ?? null, s?.uses30 ?? 0, s?.uses90 ?? 0],
+    };
+  });
   return JSON.stringify(compact);
 }
 
@@ -300,7 +310,7 @@ export async function suggestOutfits(req: OutfitRequest): Promise<OutfitResponse
   const mismatch = req.mismatch?.length
     ? `\n\nAbbinamenti vietati dall'utente (mai nello stesso outfit):\n${req.mismatch.map((l) => `- ${l}`).join("\n")}`
     : "";
-  const systemInstruction = `${STYLIST_SYSTEM}\n\nGuardaroba dell'utente (${req.wardrobe.length} capi):\n${serializeWardrobe(req.wardrobe)}${mismatch}`;
+  const systemInstruction = `${STYLIST_SYSTEM}\n\nGuardaroba dell'utente (${req.wardrobe.length} capi):\n${serializeWardrobe(req.wardrobe, req.wearStats)}${mismatch}`;
 
   const contents: Content[] = [
     ...req.history.map((t) => ({
@@ -310,6 +320,8 @@ export async function suggestOutfits(req: OutfitRequest): Promise<OutfitResponse
     {
       role: "user",
       parts: [
+        // Capi di ieri (modifica 8): parte a sé, prima del contesto, solo se ce ne sono tra quelli passati.
+        ...(req.yesterdayIds?.length ? [{ text: `Capi indossati ieri: ${req.yesterdayIds.join(", ")}` }] : []),
         { text: `<contesto>\n${describeContext(req.weather, req.timezone, req.rules, req.rescuedIds)}\nMemoria degli ultimi 30 giorni registrati (utilizzi confermati):\n${JSON.stringify(req.wearHistory)}\n</contesto>\n\n${req.message}` },
       ],
     },

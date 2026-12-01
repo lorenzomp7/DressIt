@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Category, Item } from "../src/domain.js";
 import {
+  addDays,
   composeOutfit,
   correctionPrompt,
   coverage,
   expandForbidden,
   fitsWeather,
   layeringRules,
+  localDay,
   mismatchLines,
   selectEligible,
   validateOutfit,
@@ -632,5 +634,114 @@ describe("regole «Non abbinare» (modifica 33)", () => {
       eligible,
     );
     assert.deepEqual(lines, [`${camicia.id} + ${chino.id}`, "top «camicia» + bottom (tutti)"]);
+  });
+});
+
+describe("varietà (modifica 8)", () => {
+  const TODAY = "2026-12-01";
+  const named = (category: Category, name: string, lastWornAt: string | null = null) => ({
+    ...item(category, 2, name),
+    lastWornAt,
+  });
+  const camicia = named("top", "Camicia");
+  const jeans = named("bottom", "Jeans", "2026-11-30T12:00:00Z");
+  const chino = named("bottom", "Chino", "2026-11-20T12:00:00Z");
+  const cargo = named("bottom", "Cargo", "2026-10-01T12:00:00Z");
+  const sneakers = named("shoes", "Sneakers", "2026-11-30T12:00:00Z");
+  const yesterday = (...items: Item[]) => [{ date: "2026-11-30", itemIds: items.map((i) => i.id) }];
+
+  function check(
+    ids: Item[],
+    wardrobe: Item[],
+    history: { date: string; itemIds: string[] }[],
+    extra: { rules?: LayeringRules; forbiddenPairs?: [string, string][]; rescuedIds?: string[] } = {},
+  ) {
+    return validateOutfit(
+      ids.map((i) => i.id),
+      {
+        wardrobe,
+        eligible: wardrobe,
+        rules: extra.rules ?? layeringRules(null),
+        rescuedIds: extra.rescuedIds,
+        forbiddenPairs: extra.forbiddenPairs,
+        variety: { today: TODAY, history },
+      },
+    );
+  }
+  const variety = (r: ReturnType<typeof validateOutfit>) =>
+    r.problems.filter((p) => ["ripetuto_ieri", "ieri_senza_alternativa", "combinazione_recente"].includes(p.code));
+
+  test("capo di ieri con alternative: si propone la meno usata di recente, è solo un avviso", () => {
+    const r = check([camicia, jeans, sneakers], [camicia, jeans, chino, cargo, sneakers], yesterday(jeans, sneakers));
+    assert.equal(r.ok, true);
+    const [p, ...rest] = variety(r);
+    assert.deepEqual(rest, []);
+    assert.equal(p!.code, "ripetuto_ieri");
+    assert.equal(p!.severity, "avviso");
+    assert.equal(p!.message, "Hai messo «Jeans» ieri: in alternativa c'è «Cargo».");
+    assert.match(p!.modelMessage, new RegExp(`"Jeans" \\[${jeans.id}\\].*es\\. "Cargo" \\[${cargo.id}\\], salvo richiesta esplicita`));
+    assert.deepEqual(p!.itemIds, [jeans.id, cargo.id]);
+  });
+
+  test("capo di ieri senza alternative: mantenuto con la spiegazione (oggi o occasione)", () => {
+    const r = check([camicia, jeans, sneakers], [camicia, jeans, sneakers], yesterday(jeans));
+    assert.deepEqual(variety(r).map((p) => [p.code, p.message]), [
+      ["ieri_senza_alternativa", "Hai messo «Jeans» ieri, ma è l'unico capo «Sotto» adatto a oggi."],
+    ]);
+    const evening = { ...layeringRules(null), occasione: "domani 20:00–23:00" };
+    const r2 = check([camicia, jeans, sneakers], [camicia, jeans, sneakers], yesterday(jeans), { rules: evening });
+    assert.equal(variety(r2)[0]!.message, "Hai messo «Jeans» ieri, ma è l'unico capo «Sotto» adatto all'occasione.");
+  });
+
+  test("alternativa esclusa da una regola «Non abbinare»: «che si abbina con il resto»", () => {
+    const r = check([camicia, jeans, sneakers], [camicia, jeans, chino, sneakers], yesterday(jeans), {
+      forbiddenPairs: [[camicia.id, chino.id].sort() as [string, string]],
+    });
+    assert.deepEqual(variety(r).map((p) => p.message), [
+      "Hai messo «Jeans» ieri, ma è l'unico capo «Sotto» adatto a oggi che si abbina con il resto.",
+    ]);
+  });
+
+  test("scarpe e capospalla di ieri (anche in deroga) e alternative già indossate ieri: nessun ripetuto_ieri", () => {
+    const boots = named("shoes", "Stivali");
+    const trench = named("outerwear", "Trench");
+    const wardrobe = [camicia, jeans, chino, sneakers, boots, trench];
+    const r = check([camicia, chino, boots, trench], wardrobe, yesterday(boots, trench, sneakers), { rescuedIds: [boots.id, trench.id] });
+    assert.deepEqual(variety(r), []);
+    const both = check([camicia, jeans, sneakers], [camicia, jeans, chino, sneakers], yesterday(jeans, chino));
+    assert.deepEqual(variety(both).map((p) => p.code), ["ieri_senza_alternativa"], "l'altra è anch'essa di ieri");
+  });
+
+  test("combinazione recente: entro 14 giorni sì (il giorno più recente), a 15 no, abito da solo no", () => {
+    const wardrobe = [camicia, jeans, chino, sneakers];
+    const day = (date: string, ...items: Item[]) => ({ date, itemIds: items.map((i) => i.id) });
+    const r14 = check([camicia, chino, sneakers], wardrobe, [day(addDays(TODAY, -14), camicia, chino, sneakers)]);
+    assert.deepEqual(variety(r14).map((p) => [p.code, p.severity, p.message]), [
+      ["combinazione_recente", "avviso", "Questa combinazione l'hai già indossata il 17 novembre."],
+    ]);
+    assert.deepEqual(variety(check([camicia, chino, sneakers], wardrobe, [day(addDays(TODAY, -15), camicia, chino)])), []);
+    const recent = check([camicia, chino], wardrobe, [day(addDays(TODAY, -10), camicia, chino), day(TODAY, camicia, chino)]);
+    assert.equal(variety(recent)[0]!.message, "Questa combinazione l'hai già indossata oggi.");
+    const dress = named("dress", "Abito");
+    const alone = check([dress, sneakers], [dress, sneakers], [day(addDays(TODAY, -3), dress, sneakers)]);
+    assert.deepEqual(variety(alone), [], "un solo capo della base non è una combinazione");
+    assert.equal(variety(check([camicia, chino], wardrobe, [day(addDays(TODAY, -2), camicia)])).length, 0, "serve tutta la base");
+  });
+
+  test("correctionPrompt include i capi di ieri sostituibili, non le combinazioni recenti", () => {
+    const history = [...yesterday(jeans), { date: "2026-11-25", itemIds: [camicia.id, jeans.id] }];
+    const r = check([camicia, jeans, sneakers], [camicia, jeans, chino, sneakers], history);
+    assert.deepEqual(variety(r).map((p) => p.code), ["ripetuto_ieri", "combinazione_recente"]);
+    const text = correctionPrompt([{ title: "Ufficio", problems: r.problems }]);
+    assert.match(text, /«Ufficio»: "Jeans" .* sostituiscilo con un capo della stessa categoria/);
+    assert.doesNotMatch(text, /combinazione/i);
+  });
+
+  test("localDay: fuso non valido → Europe/Rome; addDays attraversa mesi e anni", () => {
+    assert.equal(localDay("Europa/Atlantide"), localDay("Europe/Rome"));
+    assert.equal(localDay("Europe/Rome", -1), addDays(localDay("Europe/Rome"), -1));
+    assert.match(localDay("Asia/Tokyo"), /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(addDays("2026-03-01", -1), "2026-02-28");
+    assert.equal(addDays("2026-12-31", 1), "2027-01-01");
   });
 });

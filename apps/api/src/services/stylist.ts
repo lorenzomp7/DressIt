@@ -3,12 +3,15 @@ import { recordAiSkip, trackAi } from "../repositories/aiEvents.js";
 import { listItems } from "../repositories/items.js";
 import { listRules } from "../repositories/mismatchRules.js";
 import { listWearHistory } from "../repositories/wearHistory.js";
+import { listWearStats } from "../repositories/wearStats.js";
 import { suggestOutfits, type OutfitRequest, type OutfitResponse } from "./ai.js";
 import {
+  addDays,
   composeOutfit,
   correctionPrompt,
   coverage,
   expandForbidden,
+  localDay,
   mismatchLines,
   validateOutfit,
   type OutfitCheck,
@@ -55,7 +58,8 @@ const RULES_BLOCKED_REPLY =
 /**
  * The stylist for one user, shared by POST /outfits/suggest and the MCP tool suggest_outfit:
  * wardrobe, wear memory and weather → rules and coverage in code → Gemini → each outfit checked in code
- * (one corrective retry if some fail) → outfits made only of the user's own garments.
+ * (one corrective retry if some fail, or if every complete outfit repeats a garment worn yesterday that has
+ * an alternative) → outfits made only of the user's own garments, never with a pair the user forbade.
  * With too few suitable garments there is no Gemini call (see coverage()).
  * AiError from the model propagates to the caller.
  */
@@ -76,9 +80,15 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
   while (history[0]?.role === "assistant") history = history.slice(1);
 
   const previousText = req.history.findLast((m) => m.role === "user")?.content;
-  const weather = req.location
-    ? await getWeather(req.location.lat, req.location.lon, { at: req.at, text: req.message, previousText })
-    : null;
+  // «Oggi» per la varietà nel fuso dell'utente (non validato dalla rotta: ripiego su Europe/Rome).
+  const today = localDay(req.timezone);
+  const [weather, wearHistory, wearStats] = await Promise.all([
+    req.location
+      ? getWeather(req.location.lat, req.location.lon, { at: req.at, text: req.message, previousText })
+      : Promise.resolve(null),
+    listWearHistory(userId),
+    listWearStats(userId, today),
+  ]);
 
   // Regole di calore e capospalla nel codice: a Gemini arriva solo il guardaroba adatto a oggi.
   // Sotto 2 top e 2 bottom (e nessun abito) non si paga una chiamata: con almeno un top e un bottom
@@ -92,6 +102,8 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
     rules: cov.rules,
     rescuedIds: cov.rescuedIds,
     forbiddenPairs: forbidden,
+    // Varietà nel codice (modifica 8): capi di ieri con un'alternativa e combinazioni degli ultimi 14 giorni.
+    variety: { today, history: wearHistory },
   };
   if (!cov.ok) {
     await recordAiSkip(userId, cov.rulesBlocked ? "regole" : cov.missing.join(","));
@@ -104,6 +116,7 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
         rulesBlocked: cov.rulesBlocked,
       };
     }
+    // Sceglie già i capi meno usati di recente: se resta un capo di ieri, l'avviso lo spiega.
     const composed = composeOutfit(cov.eligible, cov.rules, forbidden, cov.rescuedIds);
     const check = validateOutfit(composed.map((i) => i.id), ctx);
     const outfit: SuggestedOutfit = {
@@ -125,7 +138,8 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
     };
   }
 
-  const wearHistory = await listWearHistory(userId);
+  const eligibleIds = new Set(cov.eligible.map((i) => i.id));
+  const yesterday = addDays(today, -1);
   const request: OutfitRequest = {
     message: req.message,
     history,
@@ -136,27 +150,40 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
     rules: cov.rules,
     rescuedIds: cov.rescuedIds,
     mismatch: mismatchLines(mismatchRules, cov.eligible),
+    wearStats,
+    yesterdayIds: wearHistory.find((d) => d.date === yesterday)?.itemIds.filter((id) => eligibleIds.has(id)) ?? [],
   };
 
   // Never trust the model: every outfit is checked in code (existing IDs, structure, today's rules).
   const ask = (r: OutfitRequest) => async () => checked(await suggestOutfits(r), ctx);
   let chosen = await trackAi(userId, "outfit", ask(request), metrics);
-  const invalid = chosen.response.outfits
-    .map((o, i) => ({ title: o.title, problems: chosen.checks[i]!.problems }))
-    .filter((_, i) => !chosen.checks[i]!.ok);
+  const first = chosen;
+  const hasErrors = first.checks.some((c) => !c.ok);
+  // Varietà: si chiede un'alternativa solo se nessun outfit completo è «fresco» (senza capi di ieri
+  // sostituibili) ma ce n'è uno completo con un capo di ieri; altrimenti bastano gli avvisi.
+  const needsVariety = first.fresh === 0 && first.checks.some((c) => c.ok && repeatsYesterday(c));
 
-  if (invalid.length > 0) {
-    // Un solo secondo tentativo, con gli errori spiegati al modello; se fallisce, per qualunque motivo,
-    // resta il primo. Vince chi ha più outfit validi, poi più outfit mostrabili; a parità il secondo.
+  if (hasErrors || needsVariety) {
+    // Un solo secondo tentativo, con errori e capi di ieri spiegati al modello; se fallisce, per qualunque
+    // motivo, resta il primo. Vince chi ha più outfit validi, poi più freschi, poi più mostrabili; a parità il secondo.
+    const toFix = first.response.outfits
+      .map((o, i) => ({ title: o.title, problems: first.checks[i]!.problems, check: first.checks[i]! }))
+      .filter(({ check }) => !check.ok || repeatsYesterday(check));
+    const detail = [
+      toFix.some(({ check }) => !check.ok) && "errori",
+      toFix.some(({ check }) => repeatsYesterday(check)) && "varieta",
+    ]
+      .filter(Boolean)
+      .join("+");
     try {
-      const correction = { previous: chosen.response, text: correctionPrompt(invalid) };
+      const correction = { previous: first.response, text: correctionPrompt(toFix) };
       const second = await trackAi(userId, "outfit", ask({ ...request, correction }), (c) => ({
         retry: true,
+        detail,
         ...metrics(c),
       }));
-      if (second.valid > chosen.valid || (second.valid === chosen.valid && second.shown >= chosen.shown)) {
-        chosen = second;
-      }
+      const score = (c: Checked) => [c.valid, c.fresh, c.shown];
+      if (compareScores(score(second), score(first)) >= 0) chosen = second;
     } catch (err) {
       console.error("secondo tentativo dello stylist non riuscito, resta il primo", err);
     }
@@ -175,9 +202,12 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
       complete: check.ok,
       problems: userMessages(check, "errore"),
       warnings: userMessages(check, "avviso"),
+      repeated: repeatsYesterday(check),
     }))
-    .sort((a, b) => Number(b.complete) - Number(a.complete))
-    .slice(0, 3);
+    // Prima i completi, poi quelli senza capi di ieri sostituibili.
+    .sort((a, b) => Number(b.complete) - Number(a.complete) || Number(a.repeated) - Number(b.repeated))
+    .slice(0, 3)
+    .map(({ repeated: _, ...o }) => o);
 
   // Il modello aveva proposto outfit ma nessuno è rimasto: la sua reply li annuncerebbe a vuoto.
   const emptied = chosen.response.outfits.length > 0 && outfits.length === 0;
@@ -189,6 +219,17 @@ export async function suggestForUser(userId: string, req: StylistRequest): Promi
       : chosen.response.reply;
 
   return { reply: [reply, ...cov.warnings].join(" "), outfits, weather, missingCategories: [], rulesBlocked };
+}
+
+/** L'outfit ha un capo di ieri che ha un'alternativa adatta (modifica 8). */
+function repeatsYesterday(check: OutfitCheck): boolean {
+  return check.problems.some((p) => p.code === "ripetuto_ieri");
+}
+
+/** Confronto lessicografico di due punteggi: positivo se il primo è migliore. */
+function compareScores(a: number[], b: number[]): number {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! - b[i]!;
+  return 0;
 }
 
 /** L'outfit mette insieme una coppia vietata dalle regole «Non abbinare». */
@@ -206,6 +247,8 @@ interface Checked {
   checks: OutfitCheck[];
   /** Outfit che hanno passato il controllo. */
   valid: number;
+  /** Outfit validi senza capi di ieri sostituibili. */
+  fresh: number;
   /** Outfit con almeno un capo dell'armadio e senza coppie vietate (quelli che si possono mostrare). */
   shown: number;
 }
@@ -216,6 +259,7 @@ function checked(response: OutfitResponse, ctx: ValidationContext): Checked {
     response,
     checks,
     valid: checks.filter((c) => c.ok).length,
+    fresh: checks.filter((c) => c.ok && !repeatsYesterday(c)).length,
     shown: checks.filter((c) => c.items.length > 0 && !violatesRules(c)).length,
   };
 }

@@ -549,6 +549,49 @@ export function mismatchLines(rules: MismatchRule[], eligible: Item[]): string[]
 }
 
 // ---------------------------------------------------------------------------
+// Varietà (modifica 8, riferimenti: Shimmer Strip, Stylebook, Cladwell)
+// ---------------------------------------------------------------------------
+
+/** Utilizzi di un capo fino a oggi: giorni dall'ultimo (null = mai registrato), giorni d'uso negli ultimi 30 e 90. */
+export interface ItemWearStats {
+  daysSince: number | null;
+  uses30: number;
+  uses90: number;
+}
+
+/** Categorie della base dell'outfit, su cui si controllano i capi di ieri e le combinazioni recenti. */
+export const VARIETY_CATEGORIES: ReadonlySet<Category> = new Set(["top", "bottom", "dress"]);
+
+/** Giorni indietro in cui una combinazione già indossata viene segnalata. */
+export const RECENT_COMBINATION_DAYS = 14;
+
+/** Giorno YYYY-MM-DD più `days` giorni. */
+export function addDays(day: string, days: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Il giorno di calendario (YYYY-MM-DD) nel fuso indicato, spostato di `offset` giorni; fuso non valido: Europe/Rome. */
+export function localDay(timezone: string, offset = 0): string {
+  const format = (timeZone: string) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  let day: string;
+  try {
+    day = format(timezone);
+  } catch {
+    day = format("Europe/Rome");
+  }
+  return offset ? addDays(day, offset) : day;
+}
+
+/** «oggi», «ieri» o «il 25 novembre». */
+function dayLabel(day: string, today: string): string {
+  if (day === today) return "oggi";
+  if (day === addDays(today, -1)) return "ieri";
+  const date = new Date(`${day}T00:00:00Z`);
+  return `il ${date.toLocaleDateString("it-IT", { day: "numeric", month: "long", timeZone: "UTC" })}`;
+}
+
+// ---------------------------------------------------------------------------
 // Controllo di ogni outfit restituito dall'AI
 // ---------------------------------------------------------------------------
 
@@ -561,7 +604,10 @@ export type ProblemCode =
   | "doppione"
   | "mancano_scarpe"
   | "manca_capospalla"
-  | "coppia_vietata";
+  | "coppia_vietata"
+  | "ripetuto_ieri"
+  | "ieri_senza_alternativa"
+  | "combinazione_recente";
 
 export interface OutfitProblem {
   code: ProblemCode;
@@ -583,6 +629,8 @@ export interface ValidationContext {
   rescuedIds?: string[];
   /** Coppie di ID da non abbinare, dalle regole «Non abbinare» dell'utente (vedi expandForbidden). */
   forbiddenPairs?: [string, string][];
+  /** Memoria degli utilizzi per i controlli di varietà: oggi (giorno locale) e i giorni registrati. */
+  variety?: { today: string; history: { date: string; itemIds: string[] }[] };
 }
 
 export interface OutfitCheck {
@@ -722,14 +770,70 @@ export function validateOutfit(itemIds: string[], ctx: ValidationContext): Outfi
     }
   }
 
+  if (ctx.variety) {
+    const { today, history } = ctx.variety;
+    const banned = new Set((ctx.forbiddenPairs ?? []).map(pairKey));
+    const yesterday = addDays(today, -1);
+    const wornYesterday = new Set(history.filter((d) => d.date === yesterday).flatMap((d) => d.itemIds));
+
+    // Un capo della base messo ieri: se c'è un'alternativa adatta della stessa categoria (non di ieri, non in
+    // deroga, non già nell'outfit, senza coppie vietate col resto) si propone la meno usata di recente.
+    for (const item of items) {
+      if (!VARIETY_CATEGORIES.has(item.category) || !wornYesterday.has(item.id)) continue;
+      const rest = items.filter((i) => i.id !== item.id);
+      const others = ctx.eligible.filter(
+        (i) => i.category === item.category && !ids.has(i.id) && !wornYesterday.has(i.id) && !rescued.has(i.id),
+      );
+      const fitting = others.filter((alt) => rest.every((r) => !banned.has(pairKey([alt.id, r.id]))));
+      const alt = byLeastRecent(fitting)[0];
+      if (alt) {
+        warning(
+          "ripetuto_ieri",
+          `Hai messo «${item.name}» ieri: in alternativa c'è «${alt.name}».`,
+          `${withIds([item])} è stato indossato ieri: sostituiscilo con un capo della stessa categoria, ` +
+            `es. ${withIds([alt])}, salvo richiesta esplicita dell'utente.`,
+          [item.id, alt.id],
+        );
+      } else {
+        const match = others.length > 0 ? " che si abbina con il resto" : "";
+        warning(
+          "ieri_senza_alternativa",
+          `Hai messo «${item.name}» ieri, ma è l'unico capo «${CATEGORY_LABELS[item.category]}» adatto ${forWhen(ctx.rules)}${match}.`,
+          `${withIds([item])} è stato indossato ieri, ma non ha alternative adatte nella stessa categoria.`,
+          [item.id],
+        );
+      }
+    }
+
+    // La stessa base (almeno 2 capi) già indossata in un giorno degli ultimi 14: si segnala il più recente.
+    const base = items.filter((i) => VARIETY_CATEGORIES.has(i.category));
+    if (base.length >= 2) {
+      const from = addDays(today, -RECENT_COMBINATION_DAYS);
+      const day = history
+        .filter((d) => d.date >= from && d.date <= today && base.every((i) => d.itemIds.includes(i.id)))
+        .sort((a, b) => b.date.localeCompare(a.date))[0];
+      if (day) {
+        const when = dayLabel(day.date, today);
+        warning(
+          "combinazione_recente",
+          `Questa combinazione l'hai già indossata ${when}.`,
+          `La combinazione ${withIds(base)} è già stata indossata ${when}.`,
+          base.map((i) => i.id),
+        );
+      }
+    }
+  }
+
   return { ok: !problems.some((p) => p.severity === "errore"), items, problems, inventedIds };
 }
 
-/** Testo per il secondo tentativo: gli errori di ogni outfit da correggere, spiegati al modello (con gli ID). */
+/**
+ * Testo per il secondo tentativo: gli errori di ogni outfit da correggere, più i capi di ieri che hanno
+ * un'alternativa (ripetuto_ieri), spiegati al modello con gli ID. Le combinazioni recenti restano solo avvisi.
+ */
 export function correctionPrompt(invalid: { title: string; problems: OutfitProblem[] }[]): string {
-  const lines = invalid.map(
-    (o) => `- «${o.title}»: ${o.problems.filter((p) => p.severity === "errore").map((p) => p.modelMessage).join(" ")}`,
-  );
+  const toFix = (p: OutfitProblem) => p.severity === "errore" || p.code === "ripetuto_ieri";
+  const lines = invalid.map((o) => `- «${o.title}»: ${o.problems.filter(toFix).map((p) => p.modelMessage).join(" ")}`);
   return (
     "Alcuni outfit della tua risposta precedente non rispettano le regole:\n" +
     `${lines.join("\n")}\n\n` +
