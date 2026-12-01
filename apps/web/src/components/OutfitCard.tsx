@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ShoppingBag } from "lucide-react";
+import { Check, ShoppingBag, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
@@ -42,22 +42,43 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
           Per completarlo: {outfit.missingPiece}
         </p>
       )}
-      <button
-        type="button"
-        onClick={wear}
-        disabled={state === "saving" || state === "done"}
-        className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent disabled:opacity-70"
-      >
-        {state === "done" ? (
-          <>
-            <Check className="size-4" aria-hidden /> Salvato nella memoria di oggi
-          </>
-        ) : state === "error" ? (
-          "Riprova"
-        ) : (
-          "Indosso questo oggi"
-        )}
-      </button>
+      {outfit.warnings?.map((w, i) => (
+        <p key={i} className="mt-2 flex items-start gap-1.5 text-xs text-fg">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          {w}
+        </p>
+      ))}
+      {outfit.complete === false ? (
+        <div className="mt-3 rounded-xl bg-subtle p-3 text-sm">
+          <p className="flex items-center gap-1.5 font-semibold text-danger">
+            <TriangleAlert className="size-4 shrink-0" aria-hidden /> Outfit incompleto
+          </p>
+          {outfit.problems && outfit.problems.length > 0 && (
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-fg">
+              {outfit.problems.map((p, i) => (
+                <li key={i}>{p}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={wear}
+          disabled={state === "saving" || state === "done"}
+          className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent disabled:opacity-70"
+        >
+          {state === "done" ? (
+            <>
+              <Check className="size-4" aria-hidden /> Salvato nella memoria di oggi
+            </>
+          ) : state === "error" ? (
+            "Riprova"
+          ) : (
+            "Indosso questo oggi"
+          )}
+        </button>
+      )}
     </article>
   );
 }

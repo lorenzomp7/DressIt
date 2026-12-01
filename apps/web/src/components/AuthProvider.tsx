@@ -107,11 +107,15 @@ export function useAuth(): AuthState {
   return ctx;
 }
 
-export function Spinner({ className = "" }: { className?: string }) {
+/**
+ * `decorative`: solo grafica (aria-hidden), per uno spinner dentro un controllo che annuncia già lo stato
+ * (es. un pulsante con aria-busy); altrimenti è una regione «Caricamento» per gli screen reader.
+ */
+export function Spinner({ className = "", decorative = false }: { className?: string; decorative?: boolean }) {
+  const a11y = decorative ? { "aria-hidden": true } : { role: "status", "aria-label": "Caricamento" };
   return (
     <span
-      role="status"
-      aria-label="Caricamento"
+      {...a11y}
       className={`inline-block size-6 animate-spin rounded-full border-2 border-current border-t-transparent text-accent ${className}`}
     />
   );

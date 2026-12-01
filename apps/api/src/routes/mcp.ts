@@ -10,6 +10,7 @@ import { CATEGORIES, FORMALITY, SEASONS, type Item } from "../domain.js";
 import * as items from "../repositories/items.js";
 import { AiError } from "../services/ai.js";
 import { suggestForUser, type StylistResult } from "../services/stylist.js";
+import { EventTimeSchema } from "../services/weather.js";
 
 /** Same budget as POST /outfits/suggest, counted per user: each call spends Gemini tokens. */
 const STYLIST_CALLS_PER_MINUTE = 15;
@@ -77,10 +78,15 @@ function stylistJson(result: StylistResult) {
   return {
     reply: result.reply,
     weather: result.weather,
+    missingCategories: result.missingCategories,
+    rulesBlocked: result.rulesBlocked,
     outfits: result.outfits.map((o) => ({
       title: o.title,
       explanation: o.explanation,
       missingPiece: o.missingPiece,
+      complete: o.complete,
+      problems: o.problems,
+      warnings: o.warnings,
       items: o.items.map((i) => ({ id: i.id, name: i.name, category: i.category, imageUrl: i.imageUrl })),
     })),
   };
@@ -130,7 +136,7 @@ export function buildMcpServer(userId: string): McpServer {
     "suggest_outfit",
     {
       title: "Stylist: proponi un outfit",
-      description: "Chiede allo stylist di DressIt fino a 3 outfit per un'occasione, usando solo i capi dell'utente, la memoria degli ultimi utilizzi e, se c'è una posizione, il meteo. Usa l'AI: non chiamarlo in ciclo.",
+      description: "Chiede allo stylist di DressIt fino a 3 outfit per un'occasione, usando solo i capi dell'utente, la memoria degli ultimi utilizzi e, se c'è una posizione, il meteo. Usa l'AI: non chiamarlo in ciclo. Un outfit con complete false non ha passato il controllo (vedi problems): non registrarlo con log_wear. warnings sono avvisi che non bloccano (es. senza scarpe perché nessuna è adatta al meteo); missingCategories indica cosa aggiungere quando i capi adatti sono pochi. rulesBlocked true: le regole «Non abbinare» dell'utente (coppie di capi o di tipi di capo da non mettere insieme, gestite nella app) hanno impedito ogni proposta; invitalo a ricontrollarle.",
       inputSchema: {
         occasion: z.string().trim().min(1).max(1000).describe("Cosa deve fare l'utente, es. 'cena fuori stasera, elegante ma comodo'"),
         location: z
@@ -138,13 +144,22 @@ export function buildMcpServer(userId: string): McpServer {
           .optional()
           .describe("Posizione per il meteo, facoltativa"),
         timezone: TimeZone,
+        // Validata nel gestore con EventTimeSchema: così l'errore è solo il nostro messaggio, senza il
+        // « at at» che l'SDK aggiunge col nome del campo.
+        at: z.string().max(64).optional().describe(
+          "Data e ora dell'occasione in ISO 8601 con fuso, es. 2026-12-01T20:00+01:00 (al massimo 7 giorni da adesso). La previsione oraria copre oggi, domani e dopodomani: oltre si usa il meteo attuale. Facoltativa: senza, lo stylist la deduce dal testo («stasera», «domani alle 20») o usa le prossime 3 ore",
+        ),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async ({ occasion, location, timezone }) => {
+    async ({ occasion, location, timezone, at }) => {
+      if (at !== undefined) {
+        const checked = EventTimeSchema.safeParse(at);
+        if (!checked.success) return toolError(checked.error.issues[0]?.message ?? "Ora dell'occasione non valida");
+      }
       if (!takeStylistCall(userId)) return toolError("Troppe richieste allo stylist: riprova tra un minuto.");
       try {
-        const result = await suggestForUser(userId, { message: occasion, history: [], location, timezone });
+        const result = await suggestForUser(userId, { message: occasion, history: [], location, timezone, at });
         return json(stylistJson(result));
       } catch (err) {
         if (err instanceof AiError) return toolError(err.message);

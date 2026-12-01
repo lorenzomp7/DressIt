@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, LogOut, ShieldCheck, Sparkles, UserRound } from "lucide-react";
+import { Ban, Camera, LogOut, ShieldCheck, Sparkles, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Spinner, useAuth } from "@/components/AuthProvider";
@@ -35,6 +35,9 @@ export default function WardrobePage() {
           <h1 className="text-2xl font-bold tracking-tight">Il tuo armadio</h1>
         </div>
         <div className="flex items-center gap-1">
+          <Link href="/rules" aria-label="Regole di abbinamento" className="rounded-full p-2 text-muted">
+            <Ban className="size-5" />
+          </Link>
           {user?.isAdmin && (
             <Link href="/admin" aria-label="Pannello admin" className="rounded-full p-2 text-accent">
               <ShieldCheck className="size-5" />

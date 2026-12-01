@@ -18,7 +18,8 @@ import {
   type Item,
 } from "../domain.js";
 import type { WearDay } from "../repositories/wearHistory.js";
-import type { WeatherSummary } from "./weather.js";
+import type { ItemWearStats, LayeringRules } from "./outfitRules.js";
+import { describeWeather, type WeatherSummary } from "./weather.js";
 
 const ai = new GoogleGenAI({
   apiKey: config.GEMINI_API_KEY,
@@ -204,6 +205,18 @@ export interface OutfitRequest {
   weather: WeatherSummary | null;
   timezone: string;
   wearHistory: WearDay[];
+  /** Regole di oggi calcolate nel codice: il guardaroba passato è già filtrato con queste. */
+  rules: LayeringRules;
+  /** ID ammessi in deroga dal codice (nessun capo adatto nella loro categoria). */
+  rescuedIds: string[];
+  /** Regole «Non abbinare» dell'utente sui capi passati, una per riga (vedi mismatchLines). */
+  mismatch?: string[];
+  /** Utilizzi di ogni capo fino a oggi (modifica 8): vanno nel guardaroba come `ultimo` e `usi`. */
+  wearStats?: Map<string, ItemWearStats>;
+  /** Capi passati indossati ieri (o il giorno prima dell'occasione), con l'intestazione della riga. */
+  dayBefore?: { text: string; itemIds: string[] };
+  /** Secondo tentativo: la risposta precedente e gli errori trovati dal codice da correggere. */
+  correction?: { previous: OutfitResponse; text: string };
 }
 
 const STYLIST_SYSTEM = `Sei DressIt, lo stylist personale dell'utente. Il tuo compito è proporre outfit
@@ -213,12 +226,17 @@ Regole:
 - Ogni outfit usa solo ID presenti nel guardaroba, copiati esattamente. Mai inventare capi.
 - Un outfit completo ha di norma: (top + bottom) oppure (dress), più shoes. Aggiungi outerwear se
   fa freddo o piove, e accessori/borse solo se valorizzano il look.
-- Adatta il calore dei capi (warmth 1-5) a temperatura percepita e precipitazioni.
+- Al massimo un capo per categoria (tranne accessori; 2 top solo se servono strati).
+- Non mettere mai nello stesso outfit le coppie vietate dall'utente (elenco sotto il guardaroba):
+  il codice scarta gli outfit che le violano.
+- Il guardaroba è già filtrato per il meteo: rispetta le regole nel contesto.
 - Rispetta l'occasione (ufficio → smart_casual/business, palestra → sport, cena elegante → formal).
 - Cura l'armonia dei colori e dei pattern; evita più fantasie in conflitto.
-- Usa la memoria degli utilizzi confermati (date e ID) e last_worn per variare: privilegia
-  capi mai usati o usati meno spesso, evita quelli di ieri e degli ultimi 3 giorni se ci sono
-  alternative adatte, ed evita di riproporre le stesse combinazioni recenti.
+- Varietà: usa la memoria degli utilizzi confermati (date e ID), ultimo (giorno dell'ultimo utilizzo,
+  null = mai registrato) e usi = [utilizzi negli ultimi 30 giorni, negli ultimi 90]: privilegia capi con
+  pochi usi e non messi da tempo; non usare i capi indossati ieri o il giorno prima dell'occasione
+  (elencati prima del contesto) se c'è un'alternativa adatta nella stessa categoria e di stile simile;
+  non riproporre combinazioni degli ultimi 14 giorni. Il codice controlla e segnala le ripetizioni.
 - La memoria raggruppa i capi per giorno, non necessariamente in un unico outfit.
 - Meteo, occasione e richieste esplicite hanno priorità: con pochi capi puoi ripeterli,
   spiegando brevemente il motivo. Non considerare indossati gli outfit soltanto suggeriti.
@@ -228,25 +246,35 @@ Regole:
 - Se l'utente fa una domanda che non richiede outfit (es. "grazie"), rispondi e lascia outfits vuoto.
 - Rispondi sempre in italiano, con tono amichevole e conciso (massimo 3-4 frasi nella reply).`;
 
-function serializeWardrobe(items: Item[]): string {
-  const compact = items.map((i) => ({
-    id: i.id,
-    name: i.name,
-    category: i.category,
-    subcategory: i.subcategory,
-    colors: i.colors,
-    pattern: i.pattern,
-    material: i.material,
-    seasons: i.seasons,
-    formality: i.formality,
-    warmth: i.warmth,
-    tags: i.tags,
-    last_worn: i.lastWornAt ? i.lastWornAt.slice(0, 10) : null,
-  }));
+function serializeWardrobe(items: Item[], stats?: Map<string, ItemWearStats>): string {
+  const compact = items.map((i) => {
+    const s = stats?.get(i.id);
+    return {
+      id: i.id,
+      name: i.name,
+      category: i.category,
+      subcategory: i.subcategory,
+      colors: i.colors,
+      pattern: i.pattern,
+      material: i.material,
+      seasons: i.seasons,
+      formality: i.formality,
+      warmth: i.warmth,
+      tags: i.tags,
+      // Una data, non i giorni trascorsi: il guardaroba (prefisso stabile per la cache) non cambia ogni giorno.
+      ultimo: s?.lastWorn ?? null,
+      usi: [s?.uses30 ?? 0, s?.uses90 ?? 0],
+    };
+  });
   return JSON.stringify(compact);
 }
 
-function describeContext(weather: WeatherSummary | null, timezone: string): string {
+function describeContext(
+  weather: WeatherSummary | null,
+  timezone: string,
+  rules: LayeringRules,
+  rescuedIds: string[],
+): string {
   const now = new Date();
   let date: string;
   try {
@@ -262,14 +290,16 @@ function describeContext(weather: WeatherSummary | null, timezone: string): stri
     date = now.toLocaleString("it-IT", { timeZone: "Europe/Rome" });
   }
   const lines = [`Data e ora: ${date}`];
-  if (weather) {
-    lines.push(
-      `Meteo: ${weather.description}, ${weather.temperatureC}°C (percepiti ${weather.feelsLikeC}°C), ` +
-        `min ${weather.minC}°C / max ${weather.maxC}°C, probabilità pioggia ${weather.precipitationProbability}%, ` +
-        `vento ${weather.windKmh} km/h`,
-    );
-  } else {
-    lines.push("Meteo: non disponibile (considera la stagione in base alla data)");
+  lines.push(...describeWeather(weather));
+  lines.push(
+    `${rules.perOccasione ? "Regole per l'occasione" : "Regole di oggi"} (applicate dal codice): capospalla ${rules.outerwear}; calore capi tra ${rules.warmthMin} e ${rules.warmthMax}; ` +
+      `strati ${rules.strati ? "sì" : "no"}; pioggia ${rules.pioggia ? (rules.neve ? "sì (neve)" : "sì") : "no"}`,
+  );
+  if (rules.stratoRimovibile) {
+    lines.push(`Escursione ${rules.escursioneC} gradi: prevedi uno strato da togliere`);
+  }
+  if (rescuedIds.length > 0) {
+    lines.push(`Capi ammessi in deroga (nessuno adatto in categoria): ${rescuedIds.join(", ")}`);
   }
   return lines.join("\n");
 }
@@ -277,7 +307,11 @@ function describeContext(weather: WeatherSummary | null, timezone: string): stri
 export async function suggestOutfits(req: OutfitRequest): Promise<OutfitResponse> {
   // Stable prefix first (instructions + wardrobe) so Gemini's implicit caching can reuse it;
   // the volatile context (date, weather) goes into the latest user turn.
-  const systemInstruction = `${STYLIST_SYSTEM}\n\nGuardaroba dell'utente (${req.wardrobe.length} capi):\n${serializeWardrobe(req.wardrobe)}`;
+  // Le regole «Non abbinare» cambiano di rado: stanno nel prefisso stabile, dopo il guardaroba.
+  const mismatch = req.mismatch?.length
+    ? `\n\nAbbinamenti vietati dall'utente (mai nello stesso outfit):\n${req.mismatch.map((l) => `- ${l}`).join("\n")}`
+    : "";
+  const systemInstruction = `${STYLIST_SYSTEM}\n\nGuardaroba dell'utente (${req.wardrobe.length} capi):\n${serializeWardrobe(req.wardrobe, req.wearStats)}${mismatch}`;
 
   const contents: Content[] = [
     ...req.history.map((t) => ({
@@ -287,10 +321,19 @@ export async function suggestOutfits(req: OutfitRequest): Promise<OutfitResponse
     {
       role: "user",
       parts: [
-        { text: `<contesto>\n${describeContext(req.weather, req.timezone)}\nMemoria degli ultimi 30 giorni registrati (utilizzi confermati):\n${JSON.stringify(req.wearHistory)}\n</contesto>\n\n${req.message}` },
+        // Capi del giorno prima (modifica 8): parte a sé, prima del contesto, solo se ce ne sono tra quelli passati.
+        ...(req.dayBefore?.itemIds.length ? [{ text: `${req.dayBefore.text}: ${req.dayBefore.itemIds.join(", ")}` }] : []),
+        { text: `<contesto>\n${describeContext(req.weather, req.timezone, req.rules, req.rescuedIds)}\nMemoria degli ultimi 30 giorni registrati (utilizzi confermati):\n${JSON.stringify(req.wearHistory)}\n</contesto>\n\n${req.message}` },
       ],
     },
   ];
+  if (req.correction) {
+    // Secondo tentativo: la risposta precedente come turno del modello, poi gli errori da correggere.
+    contents.push(
+      { role: "model", parts: [{ text: JSON.stringify(req.correction.previous) }] },
+      { role: "user", parts: [{ text: req.correction.text }] },
+    );
+  }
 
   return generateJson(OutfitResponseSchema, contents, {
     systemInstruction,

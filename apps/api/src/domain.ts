@@ -9,6 +9,7 @@ export const CATEGORIES = [
   "accessory",
   "bag",
 ] as const;
+export type Category = (typeof CATEGORIES)[number];
 export const SEASONS = ["spring", "summer", "autumn", "winter"] as const;
 export const FORMALITY = ["sport", "casual", "smart_casual", "business", "formal"] as const;
 
