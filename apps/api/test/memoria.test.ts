@@ -8,7 +8,8 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, describe, test } from "node:test";
+import { readFileSync } from "node:fs";
+import { after, before, beforeEach, describe, test } from "node:test";
 import type { FastifyInstance } from "fastify";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
@@ -43,8 +44,13 @@ delete process.env.CLOUDINARY_URL;
 
 const { dayIn } = await import("../src/domain.js");
 const TZ = "Europe/Rome";
-const today = dayIn(TZ);
-const yesterday = dayIn(TZ, 1);
+// Calcolati prima di ogni test, non al caricamento: la suite può scavalcare la mezzanotte.
+let today = "";
+let yesterday = "";
+beforeEach(() => {
+  today = dayIn(TZ);
+  yesterday = dayIn(TZ, 1);
+});
 
 let app: FastifyInstance;
 const USER_A = "00000000-0000-4000-8000-0000000000aa";
@@ -64,11 +70,17 @@ after(async () => {
   gemini.close();
 });
 
+let requests = 0;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /** app.inject con il token dell'utente; restituisce stato e JSON. */
 async function http(user: string, method: "GET" | "POST" | "PATCH" | "DELETE", url: string, payload?: unknown) {
   const res = await app.inject({
     method,
     url,
+    // Un indirizzo diverso per richiesta: il limite globale (120 al minuto per IP) non è l'oggetto di
+    // questi test, che fanno molte richieste in pochi secondi.
+    remoteAddress: `10.0.${Math.floor(requests / 250) % 250}.${requests++ % 250}`,
     headers: { authorization: `Bearer ${app.jwt.sign({ sub: user, email: `${user.slice(-2)}@example.test` })}` },
     ...(payload === undefined ? {} : { payload: payload as object }),
   });
@@ -465,6 +477,160 @@ describe("con il database di test", { skip: TEST_DB ? false : "TEST_DATABASE_URL
       assert.equal(res.status, 404);
       const { rows } = await (await db()).query("SELECT count(*)::int AS n FROM outfit_calendar WHERE user_id = $1", [USER_A]);
       assert.equal(rows[0].n, 0);
+    });
+  });
+  describe("correzioni dopo revisione: concorrenza, doppioni, rete di sicurezza", () => {
+    let look = "";
+    const pool = () => db();
+    const count = async (sql: string, params: unknown[] = []) =>
+      Number((await (await pool()).query(sql, params)).rows[0].n);
+    const newLook = async (title: string, itemIds: string[]) =>
+      (await http(USER_A, "POST", "/outfits", { title, itemIds })).body.outfit.id as string;
+
+    before(async () => {
+      const p = await pool();
+      await p.query("DELETE FROM outfit_calendar");
+      await p.query("DELETE FROM item_wear_history");
+      await p.query("DELETE FROM outfits");
+    });
+
+    test("conferma ed eliminazione del look in parallelo: mai 500, stato coerente", async () => {
+      for (let i = 0; i < 6; i++) {
+        look = await newLook(`Corsa ${i}`, [ids.camicia, ids.jeans]);
+        const plan = (await http(USER_A, "POST", "/outfits/calendar", { outfitId: look, plannedOn: today })).body.entry.id;
+        // Ritardi diversi per incrociare le due transazioni in punti diversi.
+        const [confirm, remove] = await Promise.all([
+          http(USER_A, "POST", `/outfits/calendar/${plan}/wear`, { timezone: TZ }),
+          sleep(i * 3).then(() => http(USER_A, "DELETE", `/outfits/${look}`)),
+        ]);
+        assert.ok([200, 404, 409].includes(confirm.status), `conferma ${confirm.status}`);
+        assert.equal(remove.status, 204);
+        // Se la conferma è arrivata prima, la voce resta indossata senza look; altrimenti sparisce.
+        const left = await count("SELECT count(*) AS n FROM outfit_calendar WHERE id = $1", [plan]);
+        assert.equal(left, confirm.status === 200 ? 1 : 0);
+        assert.equal(await count("SELECT count(*) AS n FROM item_wear_history WHERE entry_id = $1", [plan]), left * 2);
+        await (await pool()).query("DELETE FROM outfit_calendar");
+      }
+    });
+
+    test("«Annulla conferma» ed eliminazione del look in parallelo: la voce sparisce, nessun CHECK violato", async () => {
+      for (let i = 0; i < 6; i++) {
+        look = await newLook(`Annulla ${i}`, [ids.giacca]);
+        const plan = (await http(USER_A, "POST", "/outfits/calendar", { outfitId: look, plannedOn: today })).body.entry.id;
+        assert.equal((await http(USER_A, "POST", `/outfits/calendar/${plan}/wear`, { timezone: TZ })).status, 200);
+        const [undo, remove] = await Promise.all([
+          sleep((i % 3) * 3).then(() => http(USER_A, "DELETE", `/outfits/calendar/${plan}/wear`)),
+          sleep(Math.floor(i / 3) * 3).then(() => http(USER_A, "DELETE", `/outfits/${look}`)),
+        ]);
+        assert.equal(undo.status, 200, JSON.stringify(undo.body));
+        assert.equal(remove.status, 204);
+        assert.equal(await count("SELECT count(*) AS n FROM outfit_calendar WHERE id = $1", [plan]), 0);
+        assert.equal(await count("SELECT count(*) AS n FROM item_wear_history WHERE entry_id IS NOT NULL"), 0);
+      }
+    });
+
+    test("la stessa card AI toccata più volte insieme: una voce, le altre «già indossato»", async () => {
+      const orders = [[ids.jeans, ids.giacca], [ids.giacca, ids.jeans], [ids.jeans, ids.giacca, ids.jeans], [ids.giacca, ids.jeans]];
+      const res = await Promise.all(
+        orders.map((itemIds) => http(USER_A, "POST", "/outfits/wear", { itemIds, title: "Card", timezone: TZ })),
+      );
+      assert.deepEqual(res.map((r) => r.status).sort(), [200, 200, 200, 201]);
+      assert.ok(res.filter((r) => r.status === 200).every((r) => r.body.outcome === "già indossato"));
+      assert.equal(new Set(res.map((r) => r.body.entry.id)).size, 1);
+      assert.equal(await count("SELECT count(*) AS n FROM outfit_calendar WHERE outfit_id IS NULL AND worn_on = $1", [today]), 1);
+      // Un'altra card (capi diversi) nello stesso giorno resta un evento a sé.
+      const other = await http(USER_A, "POST", "/outfits/wear", { itemIds: [ids.giacca], title: "Altra", timezone: TZ });
+      assert.equal(other.status, 201);
+    });
+
+    test("lo stesso look salvato registrato più volte insieme: 201 una volta, poi 200 «già indossato»", async () => {
+      look = await newLook("Parallelo", [ids.camicia]);
+      const res = await Promise.all([0, 1, 2, 3].map(() => http(USER_A, "POST", "/outfits/wear", { outfitId: look, timezone: TZ })));
+      assert.deepEqual(res.map((r) => r.status).sort(), [200, 200, 200, 201]);
+      assert.equal(await count("SELECT count(*) AS n FROM outfit_calendar WHERE outfit_id = $1", [look]), 1);
+    });
+
+    test("salvare una card già indossata: il giorno conta per il look e niente doppioni", async () => {
+      const worn = await http(USER_A, "POST", "/outfits/wear", { itemIds: [ids.camicia, ids.jeans], title: "Brunch" });
+      const saved = await http(USER_A, "POST", "/outfits", {
+        title: "Brunch",
+        source: "ai",
+        itemIds: [ids.jeans, ids.camicia],
+        fromEntryId: worn.body.entry.id,
+      });
+      assert.equal(saved.status, 201);
+      assert.equal(saved.body.outfit.timesWorn, 1);
+      assert.equal(saved.body.outfit.lastWornOn, today);
+      const again = await http(USER_A, "POST", "/outfits/wear", { outfitId: saved.body.outfit.id });
+      assert.equal(again.body.outcome, "già indossato");
+      assert.equal(again.body.entry.id, worn.body.entry.id);
+
+      const twice = await http(USER_A, "POST", "/outfits", { title: "Brunch bis", source: "ai", itemIds: [ids.camicia, ids.jeans] });
+      assert.equal(twice.status, 200);
+      assert.equal(twice.body.outfit.id, saved.body.outfit.id);
+      // Una voce non dell'utente o con capi diversi non viene collegata.
+      const foreign = await http(USER_A, "POST", "/outfits", {
+        title: "Giacca",
+        source: "ai",
+        itemIds: [ids.giacca, ids.camicia],
+        fromEntryId: worn.body.entry.id,
+      });
+      assert.equal(foreign.status, 201);
+      assert.equal(foreign.body.outfit.timesWorn, 0);
+
+      const together = await Promise.all(
+        [0, 1, 2].map(() => http(USER_A, "POST", "/outfits", { title: "Insieme", source: "ai", itemIds: [ids.giacca, ids.jeans] })),
+      );
+      assert.deepEqual(together.map((r) => r.status).sort(), [200, 200, 201]);
+      assert.equal(new Set(together.map((r) => r.body.outfit.id)).size, 1);
+      // Un look manuale con gli stessi capi resta possibile.
+      assert.equal((await http(USER_A, "POST", "/outfits", { title: "Mio", itemIds: [ids.giacca, ids.jeans] })).status, 201);
+    });
+
+    test("deadlock e vincoli violati da una corsa diventano 409, mai 500", async () => {
+      const { withTransaction, ConflictError } = await import("../src/repositories/outfits.js");
+      for (const code of ["40P01", "23505", "23514", "23503"]) {
+        await assert.rejects(
+          withTransaction(async () => {
+            throw Object.assign(new Error("corsa"), { code });
+          }),
+          (err: unknown) => err instanceof ConflictError && err.statusCode === 409 && err.code === code,
+        );
+      }
+      await assert.rejects(
+        withTransaction(async () => {
+          throw Object.assign(new Error("altro"), { code: "42P01" });
+        }),
+        (err: unknown) => !(err instanceof ConflictError),
+      );
+    });
+
+    test("eliminare un capo restituisce ancora il suo ultimo utilizzo", async () => {
+      const p = await pool();
+      const { rows } = await p.query<{ id: string }>(
+        `INSERT INTO items (user_id, image_url, image_key, name, category)
+         VALUES ($1, 'http://localhost/uploads/x.jpg', 'x.jpg', 'sciarpa', 'accessory') RETURNING id`,
+        [USER_A],
+      );
+      await http(USER_A, "POST", "/items/wear", { itemIds: [rows[0]!.id], date: yesterday });
+      const { deleteItem } = await import("../src/repositories/items.js");
+      assert.equal((await deleteItem(USER_A, rows[0]!.id))?.lastWornAt, yesterday);
+    });
+
+    test("la migrazione 006 porta nello storico un last_worn_at senza riga, senza doppioni", async () => {
+      const p = await pool();
+      const { rows } = await p.query<{ id: string }>(
+        `INSERT INTO items (user_id, image_url, image_key, name, category, last_worn_at)
+         VALUES ($1, 'http://localhost/uploads/x.jpg', 'x.jpg', 'cappello', 'accessory', ($2::date + time '12:00') AT TIME ZONE 'Europe/Rome')
+         RETURNING id`,
+        [USER_A, yesterday],
+      );
+      const sql = readFileSync(new URL("../migrations/006_last_worn_da_storico.sql", import.meta.url), "utf8");
+      await p.query(sql);
+      await p.query(sql);
+      assert.equal((await http(USER_A, "GET", `/items/${rows[0]!.id}`)).body.item.lastWornAt, yesterday);
+      assert.equal(await count("SELECT count(*) AS n FROM item_wear_history WHERE item_id = $1", [rows[0]!.id]), 1);
+      await p.query("DELETE FROM items WHERE id = $1", [rows[0]!.id]);
     });
   });
 });

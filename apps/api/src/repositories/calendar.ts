@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import { pool } from "../db/pool.js";
 import type { Item, Slot } from "../domain.js";
 import { ITEM_COLUMNS, lockOwnedItems, toItem, type ItemRow } from "./items.js";
-import { withTransaction } from "./outfits.js";
+import { LOCK_WEAR_DAY, SORTED_IDS, withTransaction } from "./outfits.js";
 
 export type EntryStatus = "pianificato" | "indossato" | "non indossato";
 
@@ -28,7 +28,8 @@ export type CalendarError =
   | "already_worn" // voce già confermata
   | "same_day" // stesso look già indossato quel giorno
   | "no_items" // il look non ha più capi
-  | "not_worn"; // voce non confermata
+  | "not_worn" // voce non confermata
+  | "changed"; // la voce è cambiata mentre si aspettava il look
 
 export type CalendarResult<T> = T | { error: CalendarError };
 
@@ -110,8 +111,22 @@ async function lockOutfit(client: PoolClient, userId: string, outfitId: string):
   return rowCount === 1;
 }
 
+/**
+ * Serialise the "wear" requests of one user for one day, so a repeated tap waits for the first and
+ * finds its entry ("già indossato") instead of racing it. Taken before any row lock.
+ */
+async function lockWearDay(client: PoolClient, userId: string, day: string) {
+  await client.query("SELECT pg_advisory_xact_lock($1, hashtext($2))", [LOCK_WEAR_DAY, `${userId}:${day}`]);
+}
+
 /** Copy the look's garments (still the user's) into the history of a confirmed entry. */
 async function copyLookItems(client: PoolClient, userId: string, entryId: string, outfitId: string, day: string) {
+  // The garments stay until the copy is committed (a concurrent delete waits).
+  await client.query(
+    `SELECT i.id FROM outfit_items oi JOIN items i ON i.id = oi.item_id AND i.user_id = $1
+     WHERE oi.outfit_id = $2 ORDER BY i.id FOR SHARE OF i`,
+    [userId, outfitId],
+  );
   const { rowCount } = await client.query(
     `INSERT INTO item_wear_history (item_id, worn_on, entry_id)
      SELECT oi.item_id, $3::date, $4 FROM outfit_items oi JOIN items i ON i.id = oi.item_id AND i.user_id = $1
@@ -163,21 +178,32 @@ export function confirmEntry(
 ): Promise<CalendarResult<CalendarEntry>> {
   return sameDayOnConflict(() =>
     withTransaction<CalendarResult<CalendarEntry>>(async (client) => {
+      await lockWearDay(client, userId, day);
+      // Lock order shared with deleteOutfit: the look first, then the entry (read once unlocked).
+      const peek = await client.query<{ outfit_id: string | null }>(
+        "SELECT outfit_id FROM outfit_calendar WHERE user_id = $1 AND id = $2",
+        [userId, entryId],
+      );
+      if (!peek.rows[0]) return { rollback: { error: "entry" } };
+      const outfitId = peek.rows[0].outfit_id;
+      if (!outfitId) return { rollback: { error: "already_worn" } }; // only worn entries have no look
+      await lockOutfit(client, userId, outfitId);
+
       const { rows } = await client.query<{ outfit_id: string | null; worn_on: string | null }>(
         "SELECT outfit_id, worn_on::text AS worn_on FROM outfit_calendar WHERE user_id = $1 AND id = $2 FOR UPDATE",
         [userId, entryId],
       );
       const entry = rows[0];
-      if (!entry) return { rollback: { error: "entry" } };
-      if (entry.worn_on || !entry.outfit_id) return { rollback: { error: "already_worn" } };
-      await lockOutfit(client, userId, entry.outfit_id);
+      if (!entry) return { rollback: { error: "entry" } }; // plan removed with its look meanwhile
+      if (entry.worn_on) return { rollback: { error: "already_worn" } };
+      if (entry.outfit_id !== outfitId) return { rollback: { error: "changed" } };
       const dup = await client.query("SELECT 1 FROM outfit_calendar WHERE outfit_id = $1 AND worn_on = $2", [
-        entry.outfit_id,
+        outfitId,
         day,
       ]);
       if (dup.rowCount) return { rollback: { error: "same_day" } };
       await setWorn(client, entryId, day);
-      if ((await copyLookItems(client, userId, entryId, entry.outfit_id, day)) === 0) {
+      if ((await copyLookItems(client, userId, entryId, outfitId, day)) === 0) {
         return { rollback: { error: "no_items" } };
       }
       return loadEntry(client, userId, entryId, today);
@@ -195,6 +221,16 @@ export function unconfirmEntry(
   today: string,
 ): Promise<CalendarResult<CalendarEntry | null>> {
   return withTransaction<CalendarResult<CalendarEntry | null>>(async (client) => {
+    // Look first (FOR SHARE: deleting it waits, so the entry can go back to a plan safely), then entry.
+    const peek = await client.query<{ outfit_id: string | null }>(
+      "SELECT outfit_id FROM outfit_calendar WHERE user_id = $1 AND id = $2",
+      [userId, entryId],
+    );
+    if (!peek.rows[0]) return { rollback: { error: "entry" } };
+    const lockedOutfit = peek.rows[0].outfit_id;
+    // If the look was deleted meanwhile, the entry now has no look and is simply removed below.
+    if (lockedOutfit) await lockOutfit(client, userId, lockedOutfit);
+
     const { rows } = await client.query<{ outfit_id: string | null; planned_on: string | null; worn_on: string | null; slot: Slot }>(
       `SELECT outfit_id, planned_on::text AS planned_on, worn_on::text AS worn_on, slot
        FROM outfit_calendar WHERE user_id = $1 AND id = $2 FOR UPDATE`,
@@ -203,6 +239,7 @@ export function unconfirmEntry(
     const entry = rows[0];
     if (!entry) return { rollback: { error: "entry" } };
     if (!entry.worn_on) return { rollback: { error: "not_worn" } };
+    if (entry.outfit_id && entry.outfit_id !== lockedOutfit) return { rollback: { error: "changed" } };
     await client.query("DELETE FROM item_wear_history WHERE entry_id = $1", [entryId]);
 
     const slotTaken =
@@ -241,6 +278,7 @@ export function wearSavedOutfit(
   return sameDayOnConflict(() =>
     withTransaction<R>(async (client) => {
       const { outfitId, day, slot } = input;
+      await lockWearDay(client, userId, day);
       if (!(await lockOutfit(client, userId, outfitId))) return { rollback: { error: "outfit" } };
 
       const worn = await client.query<{ id: string }>(
@@ -279,7 +317,8 @@ export function wearSavedOutfit(
 
 /**
  * "Indosso questo oggi" for a look that was never saved (an AI card): a new worn entry with the
- * card's title. Two cards on the same day are two entries; each garment still counts once that day.
+ * card's title. Two different cards on the same day are two entries (each garment still counts once
+ * that day); the same garments again that day give back the existing entry ("già indossato").
  */
 export function wearItems(
   userId: string,
@@ -287,8 +326,19 @@ export function wearItems(
   today: string,
 ): Promise<CalendarResult<{ entry: CalendarEntry; outcome: WearOutcome }>> {
   return withTransaction<CalendarResult<{ entry: CalendarEntry; outcome: WearOutcome }>>(async (client) => {
+    await lockWearDay(client, userId, input.day);
     const owned = await lockOwnedItems(client, userId, input.itemIds);
     if (!owned) return { rollback: { error: "items" } };
+    const same = await client.query<{ id: string }>(
+      `SELECT c.id FROM outfit_calendar c
+       WHERE c.user_id = $1 AND c.worn_on = $2 AND c.outfit_id IS NULL
+         AND ARRAY(SELECT h.item_id FROM item_wear_history h WHERE h.entry_id = c.id ORDER BY h.item_id) = ${SORTED_IDS("$3")}
+       ORDER BY c.worn_recorded_at LIMIT 1`,
+      [userId, input.day, owned],
+    );
+    if (same.rows[0]) {
+      return { rollback: { entry: await loadEntry(client, userId, same.rows[0].id, today), outcome: "già indossato" } };
+    }
     const { rows } = await client.query<{ id: string }>(
       `INSERT INTO outfit_calendar (user_id, title, worn_on, slot, worn_recorded_at)
        VALUES ($1, $2, $3, $4, now()) RETURNING id`,

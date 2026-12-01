@@ -21,6 +21,8 @@ const CreateOutfitSchema = z.object({
   source: z.enum(["ai", "manuale"]).default("manuale"),
   favourite: z.boolean().default(false),
   itemIds: ItemIdsSchema,
+  /** Voce già indossata di una card AI non salvata, con gli stessi capi: conta per il nuovo look. */
+  fromEntryId: z.uuid().optional(),
 });
 
 const UpdateOutfitSchema = z
@@ -67,6 +69,7 @@ const CALENDAR_ERRORS: Record<calendar.CalendarError, [number, string]> = {
   same_day: [409, "Questo look è già segnato come indossato quel giorno."],
   no_items: [409, "Il look non ha più capi"],
   not_worn: [409, "Questo look non è segnato come indossato."],
+  changed: [409, "Il look o il calendario sono cambiati nel frattempo: riprova."],
 };
 
 function sendCalendarError(reply: FastifyReply, error: calendar.CalendarError) {
@@ -87,8 +90,10 @@ export default async function lookRoutes(app: FastifyInstance) {
   app.post("/outfits", async (request, reply) => {
     const body = CreateOutfitSchema.safeParse(request.body);
     if (!body.success) return reply.code(400).send({ error: "Dati non validi" });
-    const outfit = await outfits.createOutfit(request.user.sub, body.data);
-    return outfit ? reply.code(201).send({ outfit }) : reply.code(404).send(ITEMS_NOT_FOUND);
+    const result = await outfits.createOutfit(request.user.sub, body.data);
+    if (!result) return reply.code(404).send(ITEMS_NOT_FOUND);
+    // A card already saved gives back its look (200) instead of a duplicate.
+    return reply.code(result.created ? 201 : 200).send({ outfit: result.outfit });
   });
 
   // --- Calendario (modifica 3) -------------------------------------------------------------

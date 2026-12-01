@@ -32,6 +32,19 @@ interface OutfitRow {
 
 type Queryable = Pool | PoolClient;
 
+/**
+ * Postgres errors that a race between two requests of the same user can still raise (deadlock,
+ * unique, check or foreign key violated by a concurrent change): the API answers 409, never 500.
+ */
+const RACE_CODES = new Set(["40P01", "23505", "23514", "23503"]);
+
+export class ConflictError extends Error {
+  readonly statusCode = 409;
+  constructor(readonly code: string) {
+    super("Il look o il calendario sono cambiati nel frattempo: riprova.");
+  }
+}
+
 /** Runs `fn` in a transaction; `fn` returns `{ rollback }` to undo without an error. */
 export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T | { rollback: T }>): Promise<T> {
   const client = await pool.connect();
@@ -46,11 +59,19 @@ export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T |
     return result as T;
   } catch (err) {
     await client.query("ROLLBACK");
-    throw err;
+    const code = (err as { code?: string }).code;
+    throw code && RACE_CODES.has(code) ? new ConflictError(code) : err;
   } finally {
     client.release();
   }
 }
+
+/** Namespaces of the transaction-level advisory locks (two-key form, apart from the migrations' lock). */
+export const LOCK_WEAR_DAY = 7301;
+const LOCK_AI_LOOKS = 7302;
+
+/** SQL: the sorted ids of an array parameter, to compare garment sets regardless of order. */
+export const SORTED_IDS = (param: string) => `ARRAY(SELECT x FROM unnest(${param}::uuid[]) AS x ORDER BY x)`;
 
 /** The user's looks (or one of them), favourites first, then the newest. */
 async function loadOutfits(q: Queryable, userId: string, outfitId?: string): Promise<SavedOutfit[]> {
@@ -126,18 +147,55 @@ export interface OutfitInput {
   source: OutfitSource;
   favourite: boolean;
   itemIds: string[];
+  /** A worn calendar entry of an unsaved AI card with the same garments: it becomes this look's. */
+  fromEntryId?: string;
 }
 
-/** Null (and no look created) if any garment is not the user's. */
-export function createOutfit(userId: string, input: OutfitInput): Promise<SavedOutfit | null> {
-  return withTransaction<SavedOutfit | null>(async (client) => {
-    const { rows } = await client.query<{ id: string }>(
-      "INSERT INTO outfits (user_id, title, source, favourite) VALUES ($1, $2, $3, $4) RETURNING id",
-      [userId, input.title, input.source, input.favourite],
-    );
-    const id = rows[0]!.id;
-    if (!(await setOutfitItems(client, userId, id, input.itemIds))) return { rollback: null };
-    return (await loadOutfits(client, userId, id))[0]!;
+/** Attach a worn entry of an unsaved card (same garments, look not yet worn that day) to a look. */
+async function adoptEntry(client: PoolClient, userId: string, outfitId: string, entryId: string, itemIds: string[]) {
+  await client.query(
+    `UPDATE outfit_calendar c SET outfit_id = $3, title = NULL
+     WHERE c.id = $2 AND c.user_id = $1 AND c.outfit_id IS NULL AND c.worn_on IS NOT NULL
+       AND ARRAY(SELECT h.item_id FROM item_wear_history h WHERE h.entry_id = c.id ORDER BY h.item_id) = ${SORTED_IDS("$4")}
+       AND NOT EXISTS (SELECT 1 FROM outfit_calendar d WHERE d.outfit_id = $3 AND d.worn_on = c.worn_on)`,
+    [userId, entryId, outfitId, itemIds],
+  );
+}
+
+/**
+ * Null (and no look created) if any garment is not the user's. An AI card saved twice gives back the
+ * look already saved with the same garments (created: false). With `fromEntryId` the day the card
+ * was already worn counts for the look.
+ */
+export function createOutfit(
+  userId: string,
+  input: OutfitInput,
+): Promise<{ outfit: SavedOutfit; created: boolean } | null> {
+  return withTransaction<{ outfit: SavedOutfit; created: boolean } | null>(async (client) => {
+    let id: string | undefined;
+    if (input.source === "ai") {
+      // Two taps on «Salva look» at once must not create two looks.
+      await client.query("SELECT pg_advisory_xact_lock($1, hashtext($2))", [LOCK_AI_LOOKS, userId]);
+      const same = await client.query<{ id: string }>(
+        `SELECT o.id FROM outfits o
+         WHERE o.user_id = $1 AND o.source = 'ai'
+           AND ARRAY(SELECT oi.item_id FROM outfit_items oi WHERE oi.outfit_id = o.id ORDER BY oi.item_id) = ${SORTED_IDS("$2")}
+         ORDER BY o.created_at LIMIT 1 FOR SHARE`,
+        [userId, input.itemIds],
+      );
+      id = same.rows[0]?.id;
+    }
+    const created = !id;
+    if (!id) {
+      const { rows } = await client.query<{ id: string }>(
+        "INSERT INTO outfits (user_id, title, source, favourite) VALUES ($1, $2, $3, $4) RETURNING id",
+        [userId, input.title, input.source, input.favourite],
+      );
+      id = rows[0]!.id;
+      if (!(await setOutfitItems(client, userId, id, input.itemIds))) return { rollback: null };
+    }
+    if (input.fromEntryId) await adoptEntry(client, userId, id, input.fromEntryId, input.itemIds);
+    return { outfit: (await loadOutfits(client, userId, id))[0]!, created };
   });
 }
 
@@ -170,8 +228,10 @@ export function updateOutfit(
  */
 export function deleteOutfit(userId: string, id: string): Promise<boolean> {
   return withTransaction<boolean>(async (client) => {
+    // Lock order shared with the calendar: the look first, then its entries.
     const found = await client.query("SELECT id FROM outfits WHERE user_id = $1 AND id = $2 FOR UPDATE", [userId, id]);
     if (found.rowCount === 0) return { rollback: false };
+    await client.query("SELECT id FROM outfit_calendar WHERE outfit_id = $1 ORDER BY id FOR UPDATE", [id]);
     await client.query("DELETE FROM outfit_calendar WHERE outfit_id = $1 AND worn_on IS NULL", [id]);
     await client.query(
       `UPDATE outfit_calendar c SET title = COALESCE(c.title, o.title)

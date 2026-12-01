@@ -30,8 +30,12 @@ Con «Indosso questo oggi» DressIt registra i capi e il giorno nel database del
 anche tra sessioni e dispositivi diversi. Lo stylist riceve gli ultimi 30 giorni registrati
 e l’ultimo utilizzo di ogni capo: preferisce alternative ai capi degli ultimi 3 giorni
 e varia le combinazioni, rispettando meteo, occasione e richieste esplicite.
-I suggerimenti non confermati non entrano nella memoria. Conferme ripetute nello stesso
-giorno non duplicano gli utilizzi; il giorno segue il fuso orario del dispositivo.
+I suggerimenti non confermati e i look solo pianificati non entrano nella memoria. Conferme
+ripetute nello stesso giorno non duplicano gli utilizzi; il giorno segue il fuso orario del
+dispositivo. Una conferma si annulla per qualche secondo con «Annulla», e da «I miei look» si
+registrano anche i giorni passati (fino a 30). Più look nello stesso giorno (giorno, sera) sono
+eventi distinti, ma un capo conta una volta al giorno. L'ultimo utilizzo di un capo (`lastWornAt`,
+`YYYY-MM-DD`) si calcola sempre dallo storico.
 La migrazione conserva l’ultimo utilizzo già noto; non ricostruisce lo storico precedente.
 La preferenza per la varietà è applicata dal modello AI, non è un divieto assoluto.
 
@@ -119,10 +123,17 @@ DressIt/
 | `POST` | `/auth/guest` | «Continua come ospite»: crea un utente senza email, `{ token, user }` con `isGuest: true` (massimo 5 l'ora per indirizzo) |
 | `POST` | `/auth/upgrade` | l'ospite crea un account `{ email, password, displayName? }`: stesso utente, stesso armadio |
 | `GET` | `/auth/me` | utente corrente; per gli ospiti anche un `token` rinnovato |
-| `GET` | `/items` · `/items/:id` | guardaroba |
+| `GET` | `/items` · `/items/:id` | guardaroba; `lastWornAt` è il giorno `YYYY-MM-DD` dell'ultimo utilizzo, calcolato dallo storico (prima era un timestamp ISO) |
 | `POST` | `/items` | multipart `image` → tagging AI + salvataggio |
 | `PATCH` · `DELETE` | `/items/:id` | modifica manuale / eliminazione (anche dell'immagine) |
-| `POST` | `/items/wear` | `{ itemIds, timezone? }` → registra i capi indossati nel giorno locale |
+| `POST` | `/items/wear` | `{ itemIds, timezone?, date? }` → registra i capi indossati oggi o in un giorno degli ultimi 30; `{ updated, date, inserted }` |
+| `DELETE` | `/items/wear?date&itemIds=a,b` | annulla le conferme dirette di quel giorno (senza `itemIds`: tutte) → `{ removed }` |
+| `GET` · `POST` | `/outfits` | look salvati · `{ title, itemIds, source?, favourite?, fromEntryId? }` (201, o 200 se la card AI è già salvata) |
+| `GET` · `PATCH` · `DELETE` | `/outfits/:id` | un look: rinomina, preferito, capi (`itemIds` nel nuovo ordine) |
+| `GET` · `POST` | `/outfits/calendar` | `?from&to&timezone` (massimo 62 giorni) → `{ entries }` · `{ outfitId, plannedOn, slot?, timezone? }` pianifica |
+| `POST` · `DELETE` | `/outfits/calendar/:id/wear` | conferma un look pianificato come indossato (`{ date?, timezone? }`) · annulla la conferma |
+| `DELETE` | `/outfits/calendar/:id` | toglie una voce del calendario (e i suoi utilizzi) |
+| `POST` | `/outfits/wear` | `{ outfitId }` oppure `{ itemIds, title? }`, più `date?`, `slot?` (giorno, sera, altro), `timezone?` → `{ entry, outcome }` |
 | `GET` | `/weather?lat&lon` | meteo attuale |
 | `POST` | `/outfits/suggest` | `{ message, history, location?, timezone }` → `{ reply, outfits[], weather }` |
 | `POST` | `/mcp` | server MCP (Streamable HTTP, senza sessioni) con `list_items`, `suggest_outfit`, `log_wear`: vedi sotto |
@@ -138,7 +149,7 @@ giacca blu». È fatto con l'SDK ufficiale `@modelcontextprotocol/sdk` (MIT) e h
 
 | Strumento | Cosa fa |
 |---|---|
-| `list_items` | i tuoi capi, filtrabili per `category`, `season`, `formality` e testo (`search`), fino a `limit` (di base 50) |
+| `list_items` | i tuoi capi, filtrabili per `category`, `season`, `formality` e testo (`search`), fino a `limit` (di base 50); `lastWornAt` è un giorno `YYYY-MM-DD` |
 | `suggest_outfit` | lo stesso stylist della chat: fino a 3 outfit per `occasion`, con il meteo se passi `location` e solo con i tuoi capi; massimo 15 chiamate al minuto per utente |
 | `log_wear` | segna come indossati gli `item_ids` di un look, oggi o in un giorno (`date`) degli ultimi 30; tutto o niente, senza doppioni |
 

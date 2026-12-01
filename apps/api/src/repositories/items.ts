@@ -139,7 +139,8 @@ export async function updateItem(
 
 export async function deleteItem(userId: string, id: string): Promise<Item | null> {
   const { rows } = await pool.query<ItemRow>(
-    "DELETE FROM items WHERE user_id = $1 AND id = $2 RETURNING *",
+    // The history subquery reads the snapshot taken before the delete: lastWornAt is still there.
+    `WITH i AS (DELETE FROM items WHERE user_id = $1 AND id = $2 RETURNING *) SELECT ${ITEM_COLUMNS} FROM i`,
     [userId, id],
   );
   return rows[0] ? toItem(rows[0]) : null;

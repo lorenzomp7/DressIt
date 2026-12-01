@@ -17,6 +17,12 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
   const [saveState, setSaveState] = useState<"idle" | "saving" | "error">("idle");
   /** Id del look salvato da questa card. */
   const [savedId, setSavedId] = useState<string | null>(null);
+  /** Voce del calendario registrata da questa card prima di salvarla: conta per il look salvato. */
+  const [wornEntryId, setWornEntryId] = useState<string | null>(null);
+  /** Messaggio letto dagli screen reader (regione aria-live) e mostrato sotto i pulsanti. */
+  const [notice, setNotice] = useState<{ text: string; visible: boolean } | null>(null);
+  /** Esiti già visibili sul pulsante restano solo per gli screen reader; errori e annullamenti si vedono. */
+  const say = (text: string, visible = true) => setNotice({ text, visible });
 
   const clearUndo = () => {
     if (undoTimer.current) clearTimeout(undoTimer.current);
@@ -47,11 +53,22 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
         savedId ? { outfitId: savedId, slot } : { itemIds: outfit.items.map((i) => i.id), title, slot },
       );
       setState("done");
+      if (!res.entry.outfitId) setWornEntryId(res.entry.id);
       // «Annulla» disfa solo ciò che ha fatto questo tocco.
-      if (res.outcome === "creato") offerUndo(() => api.deleteEntry(res.entry.id));
-      else if (res.outcome === "confermato") offerUndo(() => api.unconfirmEntry(res.entry.id));
+      if (res.outcome === "creato") {
+        offerUndo(() => api.deleteEntry(res.entry.id).then(() => setWornEntryId(null)));
+      } else if (res.outcome === "confermato") {
+        offerUndo(() => api.unconfirmEntry(res.entry.id));
+      }
+      say(
+        res.outcome === "già indossato"
+          ? "Era già nella memoria di oggi."
+          : `Salvato nella memoria di oggi. Puoi annullare per ${UNDO_MS / 1000} secondi.`,
+        res.outcome === "già indossato",
+      );
     } catch {
       setState("error");
+      say("Registrazione non riuscita: riprova.");
     }
   }
 
@@ -62,11 +79,14 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
         title: outfit.title.slice(0, 80) || "Look",
         source: "ai",
         itemIds: outfit.items.map((i) => i.id),
+        fromEntryId: wornEntryId ?? undefined,
       });
       setSavedId(saved.id);
       setSaveState("idle");
+      say("Look salvato in «I miei look».", false);
     } catch {
       setSaveState("error");
+      say("Salvataggio del look non riuscito: riprova.");
     }
   }
 
@@ -78,8 +98,10 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
     try {
       await action();
       setState("idle");
+      say("Annullato: tolto dalla memoria di oggi.");
     } catch {
       setState("done");
+      say("Annullamento non riuscito: il look resta nella memoria di oggi.");
     }
   }
 
@@ -149,6 +171,9 @@ export function OutfitCard({ outfit }: { outfit: Outfit }) {
           Annulla
         </button>
       )}
+      <p role="status" aria-live="polite" className={notice?.visible ? "mt-2 text-center text-xs text-muted" : "sr-only"}>
+        {notice?.text}
+      </p>
     </article>
   );
 }

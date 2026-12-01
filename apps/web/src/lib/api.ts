@@ -155,7 +155,14 @@ export const api = {
 
   listOutfits: () => request<{ outfits: SavedOutfit[] }>("/outfits").then((r) => r.outfits),
   getOutfit: (id: string) => request<{ outfit: SavedOutfit }>(`/outfits/${id}`).then((r) => r.outfit),
-  createOutfit: (body: { title: string; itemIds: string[]; source?: SavedOutfit["source"]; favourite?: boolean }) =>
+  /** Una card AI già salvata restituisce il look esistente; `fromEntryId` collega il giorno già indossato. */
+  createOutfit: (body: {
+    title: string;
+    itemIds: string[];
+    source?: SavedOutfit["source"];
+    favourite?: boolean;
+    fromEntryId?: string;
+  }) =>
     request<{ outfit: SavedOutfit }>("/outfits", { method: "POST", body: json(body) }).then((r) => r.outfit),
   updateOutfit: (id: string, patch: { title?: string; favourite?: boolean; itemIds?: string[] }) =>
     request<{ outfit: SavedOutfit }>(`/outfits/${id}`, { method: "PATCH", body: json(patch) }).then((r) => r.outfit),
