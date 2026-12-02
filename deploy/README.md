@@ -16,7 +16,7 @@ La parte statica del progetto è su **GitHub Pages**; il server gira su una VM O
    Se compare *Out of capacity*, riprova più tardi o scegli un altro *availability domain*.
 3. **Networking → Virtual cloud networks → (la tua VCN) → Security → Security List di default →
    Add Ingress Rules**: sorgente `0.0.0.0/0`, TCP, porte di destinazione `80,443`.
-   (Il firewall interno della VM lo apre da solo `deploy/bootstrap.sh`.)
+   (Il firewall interno della VM lo apre da solo `vm/bootstrap.sh` di BoatRadar.)
 4. Annota l'**IP pubblico** della VM.
 
 Docker, firewall e Caddy (HTTPS automatico con Let's Encrypt) li installa il primo deploy.
@@ -29,7 +29,7 @@ In **Settings → Secrets and variables → Actions**:
 |---|---|---|
 | Variable | `VM_HOST` | IP pubblico della VM, es. `130.61.10.20` |
 | Variable | `VM_USER` | facoltativa, di base `ubuntu` |
-| Secret | `VM_SSH_KEY` | contenuto della chiave privata scaricata al punto 2 |
+| Secret | `VM_SSH_KEY` | chiave privata di deploy **solo di questo progetto**. Dal PC: `ssh-keygen -t ed25519 -f "$HOME\.ssh\dressit_deploy" -C dressit_deploy`, poi `Get-Content "$HOME\.ssh\dressit_deploy.pub" \| ssh oracle "sudo deploy-gate-add-key dressit"` (la chiave può solo pubblicare dressit: cancello delle chiavi, `vm/` di BoatRadar, `deploy/README.md` di BoatRadar) e la chiave privata nel secret |
 | Variable | `API_HOST` | facoltativa: tuo dominio per il server, es. `api.miosito.it` |
 
 Gli altri secret dipendono dal progetto (vedi il README principale).
