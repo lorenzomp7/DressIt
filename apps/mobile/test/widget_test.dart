@@ -70,7 +70,8 @@ void main() {
     final scheda = find.descendant(of: find.byType(ListView).first, matching: find.byType(Scrollable)).first;
     await tester.scrollUntilVisible(find.text('Salva modifiche'), 200, scrollable: scheda);
     expect(find.text('Salva modifiche'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Non abbinare con…').first, 200, scrollable: scheda);
+    // senza .first: su un finder ancora vuoto .first lancia un errore invece di dire «non trovato»
+    await tester.scrollUntilVisible(find.text('Non abbinare con…'), 200, scrollable: scheda);
     expect(find.text('Non abbinare con…'), findsWidgets);
   });
 
