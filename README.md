@@ -207,7 +207,7 @@ Per provare la fotocamera da telefono in locale serve HTTPS (es. `npx next dev -
 
    | Tipo | Nome | Valore |
    |---|---|---|
-   | Variable | `VM_HOST` | IP pubblico della VM |
+   | Secret | `VM_HOST` | IP pubblico della VM (secret e non variabile: GitHub lo nasconde nei log) |
    | Secret | `VM_SSH_KEY` | chiave privata SSH della VM |
    | Secret | `POSTGRES_PASSWORD` | password del database, solo lettere e numeri (es. `openssl rand -hex 24`) |
    | Secret | `JWT_SECRET` | almeno 32 caratteri casuali (es. `openssl rand -hex 32`) |
