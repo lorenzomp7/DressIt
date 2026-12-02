@@ -36,7 +36,7 @@ jobs:
       - name: Build
         env:
           API_HOST: ${{ vars.API_HOST }}
-          VM_HOST: ${{ vars.VM_HOST }}
+          VM_HOST: ${{ vars.VM_HOST || 'IP-DELLA-VM' }}
           NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}
           NEXT_TELEMETRY_DISABLED: "1"
         run: |
