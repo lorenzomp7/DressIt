@@ -1,4 +1,4 @@
-# Backend DressIt sulla VM Oracle: PostgreSQL 16 + API. Caddy (bootstrap.sh di VMGate, deploy con il cancello di VMGate) espone
+# Backend DressIt sulla VM Oracle: PostgreSQL 16 + API. Caddy (bootstrap.sh di GateVM, deploy con il cancello di GateVM) espone
 # l'API in HTTPS raggiungendo il container "dressit-api" sulla rete Docker condivisa "web".
 # Il database non è raggiungibile da fuori: sta solo sulla rete interna del progetto.
 services:
