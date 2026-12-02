@@ -1,6 +1,7 @@
 # Aggiorna API e database sulla VM Oracle Always Free a ogni push su main che tocca l'API.
 # Servono i secret VM_HOST (IP della VM: secret e non variabile, così GitHub lo nasconde nei log pubblici;
-# mai scritto nella repo), VM_SSH_KEY e POSTGRES_PASSWORD, JWT_SECRET e GEMINI_API_KEY. Vedi README → "Deploy".
+# mai scritto nella repo), VM_SSH_KEY e POSTGRES_PASSWORD, JWT_SECRET; GEMINI_API_KEY facoltativa (senza,
+# l'AI resta spenta). Vedi README → "Deploy".
 name: Deploy backend
 
 on:
@@ -66,6 +67,7 @@ jobs:
           put POSTGRES_PASSWORD "$POSTGRES_PASSWORD"
           put JWT_SECRET "$JWT_SECRET"
           put GEMINI_API_KEY "$GEMINI_API_KEY"
+          [ -n "$GEMINI_API_KEY" ] || echo "::warning::Manca il secret GEMINI_API_KEY: l'app parte con l'AI spenta (aggiunta dei capi e stylist rispondono «Assistente AI non attivo»)."
           put CLOUDINARY_URL "$CLOUDINARY_URL"
           put ADMIN_EMAILS "$ADMIN_EMAILS"
           put GEMINI_MODEL "${GEMINI_MODEL:-gemini-3.8-flash}"

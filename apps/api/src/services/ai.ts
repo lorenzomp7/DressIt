@@ -7,7 +7,7 @@ import {
   type GenerateContentConfig,
 } from "@google/genai";
 import { z } from "zod";
-import { config } from "../config.js";
+import { aiEnabled, config } from "../config.js";
 import {
   CATEGORIES,
   clampWarmth,
@@ -21,10 +21,14 @@ import type { WearDay } from "../repositories/wearHistory.js";
 import type { ItemWearStats, LayeringRules } from "./outfitRules.js";
 import { describeWeather, type WeatherSummary } from "./weather.js";
 
-const ai = new GoogleGenAI({
-  apiKey: config.GEMINI_API_KEY,
-  httpOptions: config.GEMINI_BASE_URL ? { baseUrl: config.GEMINI_BASE_URL } : undefined,
-});
+// Without GEMINI_API_KEY (deploy before the key exists) there is no client: every AI request
+// answers 503 instead of the server refusing to start.
+const ai = aiEnabled
+  ? new GoogleGenAI({
+      apiKey: config.GEMINI_API_KEY,
+      httpOptions: config.GEMINI_BASE_URL ? { baseUrl: config.GEMINI_BASE_URL } : undefined,
+    })
+  : null;
 
 export class AiError extends Error {
   constructor(
@@ -77,6 +81,9 @@ async function generateJson<T extends z.ZodType>(
   contents: Content[],
   cfg: Omit<GenerateContentConfig, "responseMimeType" | "responseJsonSchema">,
 ): Promise<z.infer<T>> {
+  if (!ai) {
+    throw new AiError("Assistente AI non attivo: manca la chiave GEMINI_API_KEY sul server.", 503);
+  }
   try {
     const response = await ai.models.generateContent({
       model: config.GEMINI_MODEL,

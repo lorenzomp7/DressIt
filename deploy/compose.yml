@@ -31,7 +31,8 @@ services:
       PORT: "4000"
       DATABASE_URL: postgres://dressit:${POSTGRES_PASSWORD}@db:5432/dressit
       JWT_SECRET: ${JWT_SECRET:?manca il secret JWT_SECRET}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:?manca il secret GEMINI_API_KEY}
+      # facoltativa: senza, l'API parte con l'AI spenta (riconoscimento dei capi e stylist rispondono 503)
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       GUEST_INACTIVE_DAYS: ${GUEST_INACTIVE_DAYS:-90}

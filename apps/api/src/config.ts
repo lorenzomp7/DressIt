@@ -9,7 +9,11 @@ const EnvSchema = z.object({
     .default("false")
     .transform((v) => v === "true"),
   JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
-  GEMINI_API_KEY: z.string().min(1, "GEMINI_API_KEY is required"),
+  /** Without it the API still starts: garment tagging and the stylist answer 503 (AI off). */
+  GEMINI_API_KEY: z
+    .string()
+    .optional()
+    .transform((v) => v?.trim() || undefined),
   GEMINI_MODEL: z.string().default("gemini-3.8-flash"),
   /** Optional override of the Gemini endpoint (e.g. a corporate proxy or a local mock). */
   GEMINI_BASE_URL: z.string().optional(),
@@ -43,6 +47,9 @@ function toOrigin(value: string): string {
   const trimmed = value.trim().replace(/\/$/, "");
   return /^https?:\/\//.test(trimmed) ? trimmed : `https://${trimmed}`;
 }
+
+/** False when GEMINI_API_KEY is missing: the AI features answer «Assistente AI non attivo». */
+export const aiEnabled = Boolean(env.GEMINI_API_KEY);
 
 export const config = {
   ...env,

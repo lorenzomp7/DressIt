@@ -257,7 +257,7 @@ Per provare la fotocamera da telefono in locale serve HTTPS (es. `npx next dev -
    | Secret | `VM_SSH_KEY` | chiave privata SSH della VM |
    | Secret | `POSTGRES_PASSWORD` | password del database, solo lettere e numeri (es. `openssl rand -hex 24`) |
    | Secret | `JWT_SECRET` | almeno 32 caratteri casuali (es. `openssl rand -hex 32`) |
-   | Secret | `GEMINI_API_KEY` | da [Google AI Studio](https://aistudio.google.com/apikey) → *Create API key* |
+   | Secret | `GEMINI_API_KEY` | da [Google AI Studio](https://aistudio.google.com/apikey) → *Create API key*; facoltativa: senza, l'app parte con l'AI spenta (aggiunta dei capi e stylist rispondono «Assistente AI non attivo») |
    | Secret | `CLOUDINARY_URL` | facoltativa: `cloudinary://<key>:<secret>@<cloud_name>`; senza, le foto restano sul disco della VM |
    | Variable | `ADMIN_EMAILS` | email degli amministratori, separate da virgola |
    | Variable | `GEMINI_MODEL` | facoltativa, di base `gemini-3.8-flash` |
@@ -289,7 +289,8 @@ Sulla VM le imposta il workflow a partire da secret e variabili del repo (`deplo
 | Variabile | Da dove arriva | Note |
 |---|---|---|
 | `DATABASE_URL` | automatica | Postgres nel container `dressit-db`, rete interna, nessun SSL necessario |
-| `JWT_SECRET`, `GEMINI_API_KEY` | secret | obbligatorie |
+| `JWT_SECRET` | secret | obbligatoria |
+| `GEMINI_API_KEY` | secret | facoltativa: senza, l'AI resta spenta (503 «Assistente AI non attivo») |
 | `CLOUDINARY_URL` | secret | facoltativa |
 | `ADMIN_EMAILS`, `GEMINI_MODEL` | variabili | facoltative |
 | `GUEST_INACTIVE_DAYS` | variabile, di base `90` | giorni dopo l'ultimo uso in cui scade l'accesso di un ospite; ogni notte gli ospiti più vecchi vengono cancellati con le foto (gli account mai) |
