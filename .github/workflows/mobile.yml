@@ -65,7 +65,9 @@ jobs:
           grep -q "uses-permission: name='android.permission.INTERNET'" badging.txt \
             || { echo "::error::Manca il permesso INTERNET: l'app non raggiungerebbe l'API"; exit 1; }
           "$AAPT" dump resources "$APK" > risorse.txt
-          grep -q "mipmap/ic_launcher_foreground" risorse.txt \
+          # flutter_launcher_icons 0.14 mette il primo piano dell'icona adattiva in drawable-*, non in mipmap-*:
+          # l'icona predefinita di Flutter non ha ic_launcher_foreground in nessuna delle due
+          grep -qE "(mipmap|drawable)/ic_launcher_foreground" risorse.txt \
             || { echo "::error::Manca l'icona di DressIt (ic_launcher_foreground): l'APK ha l'icona predefinita"; exit 1; }
           cp "$APK" DressIt.apk
       - uses: actions/upload-artifact@v4
