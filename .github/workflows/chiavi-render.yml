@@ -38,9 +38,9 @@ jobs:
     timeout-minutes: 5
     env:
       RENDER_API: https://api.render.com/v1
-      # nessun servizio ancora: id e nome si scrivono qui quando il Blueprint (render.yaml) lo crea
-      RENDER_SERVICE_ID: ""
-      RENDER_SERVICE_NAME: ""
+      # servizio creato dal Blueprint (render.yaml); prima di scrivere si controlla che si chiami così
+      RENDER_SERVICE_ID: "srv-dc8844qjnfac73e44d0g"
+      RENDER_SERVICE_NAME: "DressIt"
       CHIAVI: "JWT_SECRET BACKUP_FERNET_KEY RCLONE_DRIVE_TOKEN CLOUDINARY_URL"
       OBBLIGATORIE: "JWT_SECRET"
       EVENTO: ${{ github.event_name }}
