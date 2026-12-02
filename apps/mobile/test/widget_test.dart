@@ -64,7 +64,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Maglione blu'));
     await tester.pumpAndSettle();
+    // La scheda è una ListView: i widget sotto la foto (45 % dello schermo) si costruiscono solo
+    // quando arrivano in vista, quindi prima di cercarli si scorre la lista della scheda.
+    final scheda = find.ancestor(of: find.text('NOME'), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.text('Salva modifiche'), 200, scrollable: scheda);
     expect(find.text('Salva modifiche'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Non abbinare con…').first, 200, scrollable: scheda);
     expect(find.text('Non abbinare con…'), findsWidgets);
   });
 
