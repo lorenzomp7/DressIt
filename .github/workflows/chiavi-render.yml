@@ -12,9 +12,11 @@
 # argomenti dei comandi né nei log; i file si cancellano alla fine. Le variabili di Render non elencate qui non si toccano.
 # Le chiavi in OBBLIGATORIE fermano il workflow se il secret manca (il servizio senza sarebbe insicuro o non partirebbe).
 #
-# Chiavi: GEMINI_API_KEY e JWT_SECRET (obbligatorie: senza, l'API non parte) e CLOUDINARY_URL. Il database è sulla VM:
-# cosa usa la riserva per i dati (e quindi DATABASE_URL e le altre impostazioni) lo decide Lorenzo, «Cose da fare» 50.
-# POSTGRES_PASSWORD e le chiavi del backup restano solo sulla VM.
+# Chiavi: JWT_SECRET (obbligatoria: la stessa della VM, così chi ha fatto l'accesso sulla VM resta dentro anche sulla
+# riserva; Render ne genera una a caso alla creazione, render.yaml), BACKUP_FERNET_KEY e RCLONE_DRIVE_TOKEN (gli stessi
+# del backup della VM: la riserva ripristina l'ultimo backup da Drive a ogni avvio, deploy/render/avvio.sh, scelta del
+# 02/12/2026) e CLOUDINARY_URL. GEMINI_API_KEY no: la riserva è in sola lettura e l'AI scrive. POSTGRES_PASSWORD resta
+# solo sulla VM: la riserva ha un suo Postgres interno, raggiungibile solo dal container.
 name: Chiavi su Render
 
 on:
@@ -36,18 +38,19 @@ jobs:
     timeout-minutes: 5
     env:
       RENDER_API: https://api.render.com/v1
-      # nessun servizio ancora: id e nome si scrivono qui quando Claude lo crea (Piano DressIt 79)
+      # nessun servizio ancora: id e nome si scrivono qui quando il Blueprint (render.yaml) lo crea
       RENDER_SERVICE_ID: ""
       RENDER_SERVICE_NAME: ""
-      CHIAVI: "GEMINI_API_KEY JWT_SECRET CLOUDINARY_URL"
-      OBBLIGATORIE: "GEMINI_API_KEY JWT_SECRET"
+      CHIAVI: "JWT_SECRET BACKUP_FERNET_KEY RCLONE_DRIVE_TOKEN CLOUDINARY_URL"
+      OBBLIGATORIE: "JWT_SECRET"
       EVENTO: ${{ github.event_name }}
     steps:
       - name: Copia le chiavi su Render
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          BACKUP_FERNET_KEY: ${{ secrets.BACKUP_FERNET_KEY }}
+          RCLONE_DRIVE_TOKEN: ${{ secrets.RCLONE_DRIVE_TOKEN }}
           CLOUDINARY_URL: ${{ secrets.CLOUDINARY_URL }}
         run: |
           set -euo pipefail

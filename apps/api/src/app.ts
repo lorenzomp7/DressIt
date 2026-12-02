@@ -15,6 +15,7 @@ import mcpRoutes from "./routes/mcp.js";
 import mismatchRuleRoutes from "./routes/mismatchRules.js";
 import outfitRoutes from "./routes/outfits.js";
 import { ConflictError } from "./repositories/outfits.js";
+import { blockedInReadOnly, READ_ONLY_MESSAGE } from "./readOnly.js";
 import { localStorage } from "./services/storage.js";
 
 export async function buildApp() {
@@ -35,6 +36,14 @@ export async function buildApp() {
     allowedHeaders: ["Content-Type", "Authorization"],
     maxAge: 86400,
   });
+  if (config.READ_ONLY) {
+    // after CORS (the browser can read the 503), before rate limiting and authentication: a change never reaches a route
+    app.addHook("onRequest", async (request, reply) => {
+      if (blockedInReadOnly(request.method, request.url)) {
+        return reply.code(503).header("Retry-After", "300").send({ error: READ_ONLY_MESSAGE, readOnly: true });
+      }
+    });
+  }
   await app.register(rateLimit, { max: 120, timeWindow: "1 minute" });
   await app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
   await app.register(authPlugin);

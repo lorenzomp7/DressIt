@@ -46,11 +46,32 @@ Le chiavi del server si scrivono solo nei secret di GitHub: la VM le riceve da *
 **Chiavi su Render** (`.github/workflows/chiavi-render.yml`), che le copia nell'Environment del servizio di riserva e,
 solo se qualcosa è cambiato, avvia un deploy. Render prende il codice da GitHub senza passare dalle Actions e i secret
 non li vede: per questo serve il workflow. Una volta sola: secret `RENDER_API_KEY` (Render → Account Settings → API
-Keys). Il servizio Render di riserva lo crea Claude e ne scrive id e nome nel workflow, che prima di scrivere controlla il
-nome; finché non c'è, il workflow non fa niente. Chiavi copiate: `GEMINI_API_KEY` e `JWT_SECRET` (obbligatorie: senza,
-l'API non parte) e `CLOUDINARY_URL`. Il database è sulla VM: cosa usa la riserva per i dati (e quindi `DATABASE_URL`,
-`CORS_ORIGIN`, `PUBLIC_API_URL`, `NODE_ENV=production`) si decide prima di creare il servizio. `POSTGRES_PASSWORD` e le
-chiavi del backup restano solo sulla VM.
+Keys). Chiavi copiate: `JWT_SECRET` (obbligatoria, la stessa della VM), `BACKUP_FERNET_KEY` e `RCLONE_DRIVE_TOKEN` (gli
+stessi del backup) e `CLOUDINARY_URL`. `GEMINI_API_KEY` no: la riserva è in sola lettura. `POSTGRES_PASSWORD` resta solo
+sulla VM.
+
+## Riserva su Render in sola lettura
+
+Se la VM non risponde, la riserva su Render (`render.yaml`, piano Free) mostra i dati dell'**ultimo backup** in sola
+lettura (scelta del 02/12/2026). Un solo container (`deploy/render/Dockerfile`): PostgreSQL 16 interno, raggiungibile solo
+da `127.0.0.1`, più l'API. A ogni avvio e a ogni risveglio `deploy/render/avvio.sh`:
+
+1. crea il database interno (il disco di Render non resta: si riparte sempre da capo);
+2. ripristina da Drive l'ultimo backup del database e, se le foto sono sul disco della VM, l'ultimo backup delle foto
+   (`backup.sh restore-db latest` e `restore-uploads latest`);
+3. applica le migrazioni e riscrive gli indirizzi delle foto della VM con quello della riserva (`RENDER_EXTERNAL_URL`);
+4. rende il ruolo del database di sola lettura e avvia l'API con `READ_ONLY=1` (`apps/api/src/readOnly.ts`): letture e
+   accesso funzionano, ogni modifica risponde 503 con «Server di riserva in sola lettura…», nessun lavoro in background;
+   `/health` risponde `{"status":"ok","readOnly":true}`.
+
+Senza `BACKUP_FERNET_KEY` e `RCLONE_DRIVE_TOKEN`, o se il ripristino non riesce, l'API parte con il database vuoto e lo
+scrive nel log. I dati sono quelli dell'ultimo backup (uno al giorno, foto una volta a settimana). Niente Render Postgres:
+quello gratuito scade dopo 30 giorni. Sul piano Free il servizio si addormenta dopo 15 minuti senza richieste e il
+risveglio dura di più per il ripristino.
+
+Creazione (una volta sola): Render → New → Blueprint → `lorenzomp7/DressIt`, branch `main`; poi id e nome del servizio
+vanno in `chiavi-render.yml`. Prova locale dello script: `deploy/render/avvio.sh` con un Postgres 16 e un backup fatto da
+`backup.sh once` (vedi `apps/api/test/render.test.ts` per cosa controlla la CI).
 
 ## Indirizzi
 

@@ -29,6 +29,14 @@ const EnvSchema = z.object({
    * at each app start; guests idle longer are deleted with their photos every night.
    */
   GUEST_INACTIVE_DAYS: z.coerce.number().int().min(7).max(3650).default(90),
+  /**
+   * "1" on the Render standby (deploy/render): the data are the last backup of the VM, so only reads and
+   * logins are allowed, the rest answers 503 (readOnly.ts), and nothing writes in the background.
+   */
+  READ_ONLY: z
+    .enum(["0", "1"])
+    .default("0")
+    .transform((v) => v === "1"),
 });
 
 const parsed = EnvSchema.safeParse(process.env);

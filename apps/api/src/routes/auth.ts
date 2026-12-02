@@ -81,7 +81,8 @@ export default async function authRoutes(app: FastifyInstance) {
   app.get("/auth/me", { onRequest: [app.authenticate] }, async (request, reply) => {
     const user = await findUserById(request.user.sub);
     if (!user) return reply.code(401).send({ error: "Utente non trovato." });
-    await touchUser(user.id);
+    // the standby's database is read-only: the last use is recorded by the VM only
+    if (!config.READ_ONLY) await touchUser(user.id);
     return user.is_guest ? { user: publicUser(user), token: tokenFor(user) } : { user: publicUser(user) };
   });
 }

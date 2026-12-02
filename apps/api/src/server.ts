@@ -12,7 +12,8 @@ try {
   process.exit(1);
 }
 
-const stopGuestCleanup = scheduleGuestCleanup(app.log);
+// the standby (READ_ONLY) never deletes: its data are a copy of the VM's
+const stopGuestCleanup = config.READ_ONLY ? () => {} : scheduleGuestCleanup(app.log);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, async () => {
