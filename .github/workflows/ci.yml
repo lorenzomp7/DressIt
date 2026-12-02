@@ -61,6 +61,34 @@ jobs:
           NEXT_PUBLIC_API_URL: https://dressit-api.example.com
           NEXT_TELEMETRY_DISABLED: "1"
 
+  # Job separato da check: un nuovo avviso high o critical sulle dipendenze di produzione
+  # fa diventare rosso solo l'audit, mentre typecheck, test e build restano visibili.
+  # Le vulnerabilità moderate compaiono nel log ma non fermano il job.
+  audit:
+    name: ${{ matrix.app }} · audit dipendenze di produzione
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, web]
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/${{ matrix.app }}/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Audit dipendenze di produzione
+        run: npm audit --omit=dev --audit-level=high
+
   backup:
     name: backup · dump, cifratura e ripristino
     runs-on: ubuntu-latest

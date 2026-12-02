@@ -9,6 +9,7 @@ Fotografa i tuoi vestiti, l'AI li cataloga e ti suggerisce outfit in base a mete
 - **Stylist in chat:** fino a tre proposte con immagini e spiegazioni, usando i capi del tuo account.
 - **Meteo facoltativo:** la posizione permette di adattare i consigli alle condizioni locali.
 - **Memoria degli utilizzi:** conferma «Indosso questo oggi» per aiutare lo stylist a variare capi e combinazioni.
+- **Regole «Non abbinare»:** due capi precisi (dalla pagina del capo) o due tipi di capo (es. sandali e cappotto, dalla pagina «Non abbinare») che lo stylist non propone mai insieme.
 - **PWA per smartphone:** utilizzabile dal browser e aggiungibile alla schermata Home su Android e iPhone.
 - **Pannello amministratore:** statistiche, utenti, capi e monitoraggio delle chiamate AI.
 
@@ -28,12 +29,47 @@ Le funzioni di account, guardaroba e AI richiedono la connessione Internet.
 
 Con «Indosso questo oggi» DressIt registra i capi e il giorno nel database del tuo account,
 anche tra sessioni e dispositivi diversi. Lo stylist riceve gli ultimi 30 giorni registrati
-e l’ultimo utilizzo di ogni capo: preferisce alternative ai capi degli ultimi 3 giorni
-e varia le combinazioni, rispettando meteo, occasione e richieste esplicite.
-I suggerimenti non confermati non entrano nella memoria. Conferme ripetute nello stesso
-giorno non duplicano gli utilizzi; il giorno segue il fuso orario del dispositivo.
+e, per ogni capo, il giorno dell’ultimo utilizzo e gli utilizzi negli ultimi 30 e 90 giorni:
+preferisce i capi usati poco e non messi da tempo e varia le combinazioni, rispettando meteo,
+occasione e richieste esplicite.
+I suggerimenti non confermati e i look solo pianificati non entrano nella memoria. Conferme
+ripetute nello stesso giorno non duplicano gli utilizzi; il giorno segue il fuso orario del
+dispositivo. Una conferma si annulla per qualche secondo con «Annulla», e da «I miei look» si
+registrano anche i giorni passati (fino a 30). Più look nello stesso giorno (giorno, sera) sono
+eventi distinti, ma un capo conta una volta al giorno. L'ultimo utilizzo di un capo (`lastWornAt`,
+`YYYY-MM-DD`) si calcola sempre dallo storico.
+Per un'occasione di un altro giorno (meteo dell'occasione con un giorno diverso da oggi) la card dello
+stylist propone «Pianifica per domani» (o il giorno) invece di «Indosso questo oggi»: salva il look, se
+non lo è già, e lo mette nel calendario di quel giorno (sera dalle 17). Se prende il posto di un altro
+look pianificato per lo stesso momento lo dice («Sostituisce «Cena» per domani sera») e «Annulla» rimette
+quel look; se nel frattempo il piano è cambiato (per esempio da un'altra scheda) «Annulla» non tocca nulla.
 La migrazione conserva l’ultimo utilizzo già noto; non ricostruisce lo storico precedente.
-La preferenza per la varietà è applicata dal modello AI, non è un divieto assoluto.
+La varietà è controllata anche nel codice, dopo la risposta del modello (capi sopra, sotto e abiti):
+- un capo indossato ieri, se c’è un’alternativa adatta della stessa categoria (non di ieri, di stile
+  simile, cioè formalità entro un livello, e senza coppie vietate col resto), viene segnalato con
+  l’alternativa di calore più vicino e, a parità, meno usata di recente; se nessun outfit completo è
+  senza capi di ieri, lo stylist chiede
+  una volta al modello di sostituirlo;
+- senza alternative il capo resta, con la spiegazione («è l’unico capo «Sotto» adatto a oggi», «anche
+  gli altri li hai messi ieri», «hanno uno stile troppo diverso»);
+- una combinazione già indossata negli ultimi 14 giorni viene solo segnalata, con la data; nei giorni con
+  look registrati il confronto è con ciascun look intero (un look di giorno e uno di sera non formano una
+  combinazione mista), negli altri con tutti i capi del giorno.
+Per un’occasione futura (selettore «Quando» o ora nel messaggio) i giorni contano da quella: per domani
+il capo «di ieri» è quello messo oggi.
+Non è un divieto assoluto: sono avvisi sull’outfit e una richiesta esplicita dell’utente ha priorità.
+
+## Regole «Non abbinare»
+
+Dalla pagina di un capo («Non abbinare con…») si vietano coppie di capi precisi; dalla pagina
+«Non abbinare» (icona nell'armadio) coppie di tipi di capo: una categoria con un tipo
+(es. Scarpe · sandali + Capispalla · cappotto) o tutta la categoria. Le regole valgono nel codice,
+non solo nel prompt: un outfit con una coppia vietata provoca il secondo tentativo e, se resta,
+viene scartato; l'outfit composto senza Gemini le rispetta. Se con il meteo e le regole non resta
+nessuna combinazione possibile lo stylist non chiama Gemini e invita a ricontrollare le regole
+(link «Controlla le regole» nella chat). Se invece il modello propone solo coppie vietate ma le regole
+lasciano combinazioni possibili, l’outfit lo compone il codice, senza altre chiamate. Massimo 100 regole
+per account; eliminare un capo elimina le sue regole.
 
 ## Dati e servizi esterni
 
@@ -53,7 +89,7 @@ Open-Meteo.
 
 **Flusso "aggiungi capo":** foto dal browser (ridimensionata lato client) → `POST /items` → `sharp` ruota (EXIF), toglie i metadati GPS e ridimensiona a 1024px → **in parallelo** Gemini estrae dalla foto gli attributi in JSON strutturato e l'immagine va su Cloudinary → riga salvata in Postgres.
 
-**Flusso "cosa mi metto?":** la chat invia messaggio, storico e posizione (facoltativa) → l'API carica il guardaroba, legge il meteo da Open-Meteo e chiede a Gemini uno o più outfit in JSON strutturato → l'API **scarta ogni ID che non appartiene all'utente** e restituisce capi completi di immagine.
+**Flusso "cosa mi metto?":** la chat invia messaggio, storico e posizione (facoltativa) → l'API carica il guardaroba, legge il meteo da Open-Meteo e **applica nel codice le regole di calore e capospalla** (`services/outfitRules.ts`, sul meteo dell'occasione: fascia di calore dalla finestra dell'occasione, capospalla obbligatorio se tra uscita e rientro si scende sotto 10 °C o piove, escluso solo se anche la minima è sopra 25 °C, uno strato da togliere con un'escursione di almeno 8 gradi) (se nessuna scarpa è adatta resta la più vicina; se serve un capospalla e nessuno è adatto resta il più vicino solo se fuori di un livello di calore, altrimenti diventa facoltativo; sempre con un avviso) → se restano meno di 2 top o 2 bottom (e nessun abito) non chiama Gemini: con almeno un capo sopra e uno sotto compone nel codice una combinazione con i capi usati meno di recente (che rispetta le regole «Non abbinare»), altrimenti indica cosa aggiungere; se sono le regole «Non abbinare» a non lasciare nessuna combinazione, invita a ricontrollarle → altrimenti chiede a Gemini uno o più outfit in JSON strutturato → **ogni outfit è controllato nel codice** (solo ID dell'utente, abito oppure top + bottom, un capo per categoria, scarpe e capospalla quando servono, nessuna coppia vietata dalle regole «Non abbinare»): se qualcuno non passa, o se nessun outfit completo evita i capi di ieri che hanno un'alternativa, c'è **un solo secondo tentativo** con errori e capi di ieri spiegati al modello (vince la risposta con più outfit validi, poi senza capi di ieri), poi l'outfit arriva marcato «incompleto» e senza «Indosso questo oggi»; gli outfit con una coppia vietata vengono scartati e capi di ieri e combinazioni recenti diventano avvisi sull'outfit.
 
 ## Stack del progetto
 
@@ -119,12 +155,22 @@ DressIt/
 | `POST` | `/auth/guest` | «Continua come ospite»: crea un utente senza email, `{ token, user }` con `isGuest: true` (massimo 5 l'ora per indirizzo) |
 | `POST` | `/auth/upgrade` | l'ospite crea un account `{ email, password, displayName? }`: stesso utente, stesso armadio |
 | `GET` | `/auth/me` | utente corrente; per gli ospiti anche un `token` rinnovato |
-| `GET` | `/items` · `/items/:id` | guardaroba |
+| `GET` | `/items` · `/items/:id` | guardaroba; `lastWornAt` è il giorno `YYYY-MM-DD` dell'ultimo utilizzo, calcolato dallo storico (prima era un timestamp ISO) |
 | `POST` | `/items` | multipart `image` → tagging AI + salvataggio |
 | `PATCH` · `DELETE` | `/items/:id` | modifica manuale / eliminazione (anche dell'immagine) |
-| `POST` | `/items/wear` | `{ itemIds, timezone? }` → registra i capi indossati nel giorno locale |
+| `POST` | `/items/wear` | `{ itemIds, timezone?, date? }` → registra i capi indossati oggi o in un giorno degli ultimi 30; `{ updated, date, inserted }` |
+| `DELETE` | `/items/wear?date&itemIds=a,b` | annulla le conferme dirette di quel giorno (senza `itemIds`: tutte) → `{ removed }` |
+| `GET` · `POST` | `/outfits` | look salvati · `{ title, itemIds, source?, favourite?, fromEntryId? }` (201, o 200 se la card AI è già salvata) |
+| `GET` · `PATCH` · `DELETE` | `/outfits/:id` | un look: rinomina, preferito, capi (`itemIds` nel nuovo ordine) |
+| `GET` · `POST` | `/outfits/calendar` | `?from&to&timezone` (massimo 62 giorni) → `{ entries }` · `{ outfitId, plannedOn, slot?, timezone? }` pianifica → `{ entry, replaced }` (`replaced`: `{ outfitId, title }` del piano aperto sostituito nello stesso giorno e momento, o `null`) |
+| `POST` · `DELETE` | `/outfits/calendar/:id/wear` | conferma un look pianificato come indossato (`{ date?, timezone? }`) · annulla la conferma |
+| `DELETE` | `/outfits/calendar/:id` | toglie una voce del calendario (e i suoi utilizzi) |
+| `POST` | `/outfits/wear` | `{ outfitId }` oppure `{ itemIds, title? }`, più `date?`, `slot?` (giorno, sera, altro), `timezone?` → `{ entry, outcome }` |
 | `GET` | `/weather?lat&lon` | meteo attuale |
-| `POST` | `/outfits/suggest` | `{ message, history, location?, timezone }` → `{ reply, outfits[], weather }` |
+| `POST` | `/outfits/suggest` | `{ message, history, location?, timezone }` → `{ reply, outfits[] (con complete, problems), weather, missingCategories, rulesBlocked }` |
+| `GET` | `/mismatch-rules` | regole «Non abbinare» `{ rules, limit }`, con nome e foto dei capi |
+| `POST` | `/mismatch-rules` | `{ kind: "capo", itemIds: [a, b] }` o `{ kind: "categoria", a: { category, subcategory? }, b }` → `{ rule, created }`: 201 nuova, 200 già presente, 404 capo non tuo, 409 oltre 100 |
+| `DELETE` | `/mismatch-rules/:id` | elimina una regola |
 | `POST` | `/mcp` | server MCP (Streamable HTTP, senza sessioni) con `list_items`, `suggest_outfit`, `log_wear`: vedi sotto |
 | `GET` | `/health` | health check (usato dal workflow di deploy) |
 | `GET` | `/admin/stats` · `/admin/users` · `/admin/items` | **solo admin**: statistiche, utenti, ultimi capi analizzati |
@@ -138,7 +184,7 @@ giacca blu». È fatto con l'SDK ufficiale `@modelcontextprotocol/sdk` (MIT) e h
 
 | Strumento | Cosa fa |
 |---|---|
-| `list_items` | i tuoi capi, filtrabili per `category`, `season`, `formality` e testo (`search`), fino a `limit` (di base 50) |
+| `list_items` | i tuoi capi, filtrabili per `category`, `season`, `formality` e testo (`search`), fino a `limit` (di base 50); `lastWornAt` è un giorno `YYYY-MM-DD` |
 | `suggest_outfit` | lo stesso stylist della chat: fino a 3 outfit per `occasion`, con il meteo se passi `location` e solo con i tuoi capi; massimo 15 chiamate al minuto per utente |
 | `log_wear` | segna come indossati gli `item_ids` di un look, oggi o in un giorno (`date`) degli ultimi 30; tutto o niente, senza doppioni |
 

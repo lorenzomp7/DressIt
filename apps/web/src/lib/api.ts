@@ -1,4 +1,20 @@
-import type { AdminItem, AdminStats, AdminUser, Item, OutfitSuggestion, User, Weather } from "./types";
+import type {
+  AdminItem,
+  AdminStats,
+  AdminUser,
+  CalendarEntry,
+  CategoryRef,
+  Item,
+  MismatchRule,
+  OutfitSuggestion,
+  ReplacedPlan,
+  SavedOutfit,
+  Slot,
+  User,
+  Weather,
+  WearConfirmation,
+  WearOutfitResult,
+} from "./types";
 
 // Inlined at build time (the GitHub Pages workflow sets it). A bare host gets https:// added.
 const RAW_API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
@@ -88,6 +104,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 const json = (body: unknown) => JSON.stringify(body);
+/** Fuso orario del dispositivo: decide cosa è «oggi» per le conferme e il calendario. */
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** Giorno YYYY-MM-DD sul dispositivo, spostato di `offsetDays` (negativo = passato). */
+export function localDay(offsetDays = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
 
 export const api = {
   register: (email: string, password: string, displayName?: string) =>
@@ -121,8 +146,59 @@ export const api = {
   updateItem: (id: string, patch: Partial<Item>) =>
     request<{ item: Item }>(`/items/${id}`, { method: "PATCH", body: json(patch) }).then((r) => r.item),
   deleteItem: (id: string) => request<void>(`/items/${id}`, { method: "DELETE" }),
-  markWorn: (itemIds: string[]) =>
-    request<{ updated: number }>("/items/wear", { method: "POST", body: json({ itemIds, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }) }),
+  /** Conferma i capi come indossati oggi o in un giorno passato (YYYY-MM-DD, fino a 30 giorni fa). */
+  markWorn: (itemIds: string[], date?: string) =>
+    request<WearConfirmation>("/items/wear", { method: "POST", body: json({ itemIds, date, timezone: timeZone() }) }),
+  /** Annulla le conferme dirette di un giorno: solo questi capi o, senza elenco, tutte. */
+  unmarkWorn: (date: string, itemIds?: string[]) =>
+    request<{ removed: number }>(
+      `/items/wear?date=${date}${itemIds?.length ? `&itemIds=${itemIds.join(",")}` : ""}`,
+      { method: "DELETE" },
+    ),
+
+  listOutfits: () => request<{ outfits: SavedOutfit[] }>("/outfits").then((r) => r.outfits),
+  getOutfit: (id: string) => request<{ outfit: SavedOutfit }>(`/outfits/${id}`).then((r) => r.outfit),
+  /** Una card AI già salvata restituisce il look esistente; `fromEntryId` collega il giorno già indossato. */
+  createOutfit: (body: {
+    title: string;
+    itemIds: string[];
+    source?: SavedOutfit["source"];
+    favourite?: boolean;
+    fromEntryId?: string;
+  }) =>
+    request<{ outfit: SavedOutfit }>("/outfits", { method: "POST", body: json(body) }).then((r) => r.outfit),
+  updateOutfit: (id: string, patch: { title?: string; favourite?: boolean; itemIds?: string[] }) =>
+    request<{ outfit: SavedOutfit }>(`/outfits/${id}`, { method: "PATCH", body: json(patch) }).then((r) => r.outfit),
+  deleteOutfit: (id: string) => request<void>(`/outfits/${id}`, { method: "DELETE" }),
+
+  /** Look pianificati e indossati tra due giorni (al massimo 62). */
+  calendar: (from: string, to: string) =>
+    request<{ entries: CalendarEntry[] }>(`/outfits/calendar?from=${from}&to=${to}&timezone=${encodeURIComponent(timeZone())}`).then(
+      (r) => r.entries,
+    ),
+  /** Sostituisce il piano aperto dello stesso giorno e momento: `replaced` dice quale look era (o null). */
+  planOutfit: (outfitId: string, plannedOn: string, slot: Slot = "giorno") =>
+    request<{ entry: CalendarEntry; replaced: ReplacedPlan | null }>("/outfits/calendar", {
+      method: "POST",
+      body: json({ outfitId, plannedOn, slot, timezone: timeZone() }),
+    }),
+  /** Conferma un look pianificato come indossato (di base oggi). */
+  confirmEntry: (id: string, date?: string) =>
+    request<{ entry: CalendarEntry }>(`/outfits/calendar/${id}/wear`, {
+      method: "POST",
+      body: json({ date, timezone: timeZone() }),
+    }).then((r) => r.entry),
+  /** Annulla la conferma: torna pianificato o, se non era pianificato, la voce sparisce (null). */
+  unconfirmEntry: (id: string) =>
+    request<{ entry: CalendarEntry | null }>(`/outfits/calendar/${id}/wear?timezone=${encodeURIComponent(timeZone())}`, {
+      method: "DELETE",
+    }).then((r) => r.entry),
+  deleteEntry: (id: string) => request<void>(`/outfits/calendar/${id}`, { method: "DELETE" }),
+  /** «L'ho indossato» per un look salvato (outfitId) o per una card AI non salvata (itemIds + titolo). */
+  wearOutfit: (
+    body: ({ outfitId: string } | { itemIds: string[]; title?: string }) & { date?: string; slot?: Slot },
+  ) =>
+    request<WearOutfitResult>("/outfits/wear", { method: "POST", body: json({ ...body, timezone: timeZone() }) }),
 
   weather: (lat: number, lon: number) =>
     request<{ weather: Weather }>(`/weather?lat=${lat}&lon=${lon}`).then((r) => r.weather),
@@ -131,7 +207,19 @@ export const api = {
     history: { role: "user" | "assistant"; content: string }[];
     location?: { lat: number; lon: number };
     timezone: string;
+    /** When the occasion is (ISO 8601): the stylist uses the forecast for that hour. */
+    at?: string;
   }) => request<OutfitSuggestion>("/outfits/suggest", { method: "POST", body: json(body) }),
+
+  /** Regole «Non abbinare»: coppie di capi o di tipi di capo che lo stylist non propone mai insieme. */
+  mismatchRules: {
+    list: () => request<{ rules: MismatchRule[]; limit: number }>("/mismatch-rules"),
+    /** Crea la regola, o restituisce quella già presente (anche con i lati invertiti) con created false. */
+    create: (
+      body: { kind: "capo"; itemIds: [string, string] } | { kind: "categoria"; a: CategoryRef; b: CategoryRef },
+    ) => request<{ rule: MismatchRule; created: boolean }>("/mismatch-rules", { method: "POST", body: json(body) }),
+    remove: (id: string) => request<void>(`/mismatch-rules/${id}`, { method: "DELETE" }),
+  },
 
   admin: {
     stats: () => request<AdminStats>("/admin/stats"),
