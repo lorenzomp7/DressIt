@@ -1,0 +1,10 @@
+# Generati: android/ lo crea tool/prepara_android.sh (flutter create) a ogni compilazione.
+android/
+ios/
+build/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.metadata
+*.iml
+.idea/

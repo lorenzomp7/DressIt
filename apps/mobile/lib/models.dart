@@ -1,0 +1,213 @@
+// Dati dell'API di DressIt (apps/api), come in apps/web/src/lib/types.ts.
+
+const categoryLabels = <String, String>{
+  'top': 'Sopra',
+  'bottom': 'Sotto',
+  'dress': 'Abiti',
+  'outerwear': 'Capispalla',
+  'shoes': 'Scarpe',
+  'accessory': 'Accessori',
+  'bag': 'Borse',
+};
+
+const seasonLabels = <String, String>{
+  'spring': 'Primavera',
+  'summer': 'Estate',
+  'autumn': 'Autunno',
+  'winter': 'Inverno',
+};
+
+const formalityLabels = <String, String>{
+  'sport': 'Sportivo',
+  'casual': 'Casual',
+  'smart_casual': 'Smart casual',
+  'business': 'Business',
+  'formal': 'Elegante',
+};
+
+String categoryLabel(String c) => categoryLabels[c] ?? c;
+
+List<String> _strings(Object? v) => v is List ? v.map((e) => '$e').toList() : const [];
+
+class User {
+  const User({
+    required this.id,
+    required this.email,
+    required this.displayName,
+    required this.isAdmin,
+    required this.isGuest,
+  });
+
+  final String id;
+
+  /// null per gli ospiti («Continua come ospite»).
+  final String? email;
+  final String? displayName;
+  final bool isAdmin;
+  final bool isGuest;
+
+  factory User.fromJson(Map<String, dynamic> j) => User(
+        id: '${j['id']}',
+        email: j['email'] as String?,
+        displayName: j['displayName'] as String?,
+        isAdmin: j['isAdmin'] == true,
+        isGuest: j['isGuest'] == true,
+      );
+}
+
+class Item {
+  const Item({
+    required this.id,
+    required this.imageUrl,
+    required this.name,
+    required this.category,
+    required this.subcategory,
+    required this.colors,
+    required this.pattern,
+    required this.material,
+    required this.seasons,
+    required this.formality,
+    required this.warmth,
+    required this.tags,
+    required this.description,
+    required this.lastWornAt,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String imageUrl;
+  final String name;
+  final String category;
+  final String subcategory;
+  final List<String> colors;
+  final String pattern;
+  final String material;
+  final List<String> seasons;
+  final String formality;
+  final int warmth;
+  final List<String> tags;
+  final String description;
+
+  /// Ultimo giorno indossato (YYYY-MM-DD).
+  final String? lastWornAt;
+  final String createdAt;
+
+  factory Item.fromJson(Map<String, dynamic> j) => Item(
+        id: '${j['id']}',
+        imageUrl: '${j['imageUrl'] ?? ''}',
+        name: '${j['name'] ?? ''}',
+        category: '${j['category'] ?? 'top'}',
+        subcategory: '${j['subcategory'] ?? ''}',
+        colors: _strings(j['colors']),
+        pattern: '${j['pattern'] ?? ''}',
+        material: '${j['material'] ?? ''}',
+        seasons: _strings(j['seasons']),
+        formality: '${j['formality'] ?? 'casual'}',
+        warmth: (j['warmth'] as num?)?.round() ?? 3,
+        tags: _strings(j['tags']),
+        description: '${j['description'] ?? ''}',
+        lastWornAt: j['lastWornAt'] as String?,
+        createdAt: '${j['createdAt'] ?? ''}',
+      );
+
+  Item copyWith({
+    String? name,
+    String? category,
+    String? subcategory,
+    List<String>? colors,
+    String? pattern,
+    String? material,
+    List<String>? seasons,
+    String? formality,
+    int? warmth,
+    List<String>? tags,
+  }) =>
+      Item(
+        id: id,
+        imageUrl: imageUrl,
+        name: name ?? this.name,
+        category: category ?? this.category,
+        subcategory: subcategory ?? this.subcategory,
+        colors: colors ?? this.colors,
+        pattern: pattern ?? this.pattern,
+        material: material ?? this.material,
+        seasons: seasons ?? this.seasons,
+        formality: formality ?? this.formality,
+        warmth: warmth ?? this.warmth,
+        tags: tags ?? this.tags,
+        description: description,
+        lastWornAt: lastWornAt,
+        createdAt: createdAt,
+      );
+
+  /// Campi modificabili, come li manda «Salva modifiche» della scheda del capo.
+  Map<String, dynamic> editableJson() => {
+        'name': name,
+        'category': category,
+        'subcategory': subcategory,
+        'colors': colors,
+        'pattern': pattern,
+        'material': material,
+        'seasons': seasons,
+        'formality': formality,
+        'warmth': warmth,
+        'tags': tags,
+        'description': description,
+      };
+}
+
+/// Tipo di capo come lo confrontano le regole: minuscolo, spazi singoli, al più 40 caratteri.
+String subcategoryKey(String v) {
+  final s = v.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+  return (s.length > 40 ? s.substring(0, 40) : s).trimRight();
+}
+
+class RuleItem {
+  const RuleItem({required this.id, required this.name, required this.category, required this.imageUrl});
+  final String id;
+  final String name;
+  final String category;
+  final String imageUrl;
+
+  factory RuleItem.fromJson(Map<String, dynamic> j) => RuleItem(
+        id: '${j['id']}',
+        name: '${j['name'] ?? ''}',
+        category: '${j['category'] ?? ''}',
+        imageUrl: '${j['imageUrl'] ?? ''}',
+      );
+}
+
+class CategoryRef {
+  const CategoryRef(this.category, this.subcategory);
+  final String category;
+
+  /// Vuoto = tutta la categoria.
+  final String subcategory;
+
+  factory CategoryRef.fromJson(Map<String, dynamic> j) =>
+      CategoryRef('${j['category']}', '${j['subcategory'] ?? ''}');
+
+  Map<String, dynamic> toJson() => {'category': category, 'subcategory': subcategory};
+
+  String get label => '${categoryLabel(category)} · ${subcategory.isEmpty ? 'tutti' : subcategory}';
+}
+
+/// Regola «Non abbinare»: due capi precisi (kind «capo») o due tipi di capo («categoria»).
+class MismatchRule {
+  const MismatchRule({required this.id, required this.kind, this.items = const [], this.categories = const []});
+  final String id;
+  final String kind;
+  final List<RuleItem> items;
+  final List<CategoryRef> categories;
+
+  factory MismatchRule.fromJson(Map<String, dynamic> j) => MismatchRule(
+        id: '${j['id']}',
+        kind: '${j['kind']}',
+        items: (j['items'] as List? ?? const [])
+            .map((e) => RuleItem.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        categories: (j['categories'] as List? ?? const [])
+            .map((e) => CategoryRef.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+}

@@ -1,0 +1,70 @@
+# App Android di DressIt (Flutter, apps/mobile): analisi, test e APK a ogni push che la tocca.
+# L'app parla con l'API sulla VM: l'indirizzo dressit.<IP con i trattini>.sslip.io si costruisce dal
+# secret VM_HOST (secret e non variabile: GitHub lo nasconde nei log; mai scritto nella repo) e finisce
+# nell'APK con --dart-define=API_URL. La cartella android/ non è nella repo: la genera
+# tool/prepara_android.sh (flutter create, nome «DressIt», permesso Internet, icona).
+name: App Android
+
+on:
+  push:
+    branches: [main, main_claude]
+    paths: [apps/mobile/**, .github/workflows/mobile.yml]
+  pull_request:
+    paths: [apps/mobile/**, .github/workflows/mobile.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      VM_HOST: ${{ secrets.VM_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Analisi
+        run: flutter analyze --no-fatal-infos
+      - name: Test
+        run: flutter test
+      - name: Prepara Android
+        run: bash tool/prepara_android.sh
+      - name: Compila l'APK
+        run: |
+          [ -n "$VM_HOST" ] || { echo "::error::Manca il secret VM_HOST (IP della VM): senza, l'app non trova l'API"; exit 1; }
+          echo "::add-mask::${VM_HOST//./-}"
+          flutter build apk --release --build-number=${{ github.run_number }} \
+            --dart-define=API_URL="https://dressit.${VM_HOST//./-}.sslip.io"
+      # Blocca la build se l'APK non si chiama «DressIt» o ha ancora l'icona predefinita di Flutter.
+      - name: Controlla nome e icona dell'APK
+        run: |
+          AAPT="$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1)"
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          INFO="$("$AAPT" dump badging "$APK")"
+          echo "$INFO" | grep -E "^package|^application-label|^application-icon" | head -8
+          echo "$INFO" | grep -qx "application-label:'DressIt'"
+          echo "$INFO" | grep -q "uses-permission: name='android.permission.INTERNET'"
+          "$AAPT" dump resources "$APK" > risorse.txt
+          grep -q "mipmap/ic_launcher_foreground" risorse.txt
+          cp "$APK" DressIt.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DressIt-apk
+          path: apps/mobile/DressIt.apk
