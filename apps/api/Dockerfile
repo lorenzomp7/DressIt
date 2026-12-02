@@ -16,6 +16,8 @@ COPY package.json ./
 COPY migrations ./migrations
 # Cartella delle foto: sulla VM è un volume Docker, deve appartenere all'utente node.
 RUN mkdir -p uploads && chown node:node uploads
+# file leggibili dall'utente dell'app qualunque sia il loro modo sulla VM (cancello delle chiavi, vm/ di BoatRadar)
+RUN chmod -R a+rX /app
 USER node
 EXPOSE 4000
 CMD ["npm", "start"]
