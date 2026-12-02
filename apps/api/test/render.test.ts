@@ -67,6 +67,13 @@ test("avvio: ripristino dell'ultimo backup, ruolo in sola lettura, API con READ_
   assert.ok(AVVIO.indexOf("migrate.js") < AVVIO.indexOf("default_transaction_read_only"));
 });
 
+test("avvio: il database in /tmp, mai nel PGDATA dell'immagine postgres (VOLUME montato su Render)", () => {
+  // con «${PGDATA:-…}» lo script ereditava /var/lib/postgresql/data e «rm -rf» falliva: Device or resource busy
+  assert.match(AVVIO, /^PGDATA=\/tmp\/pgdata$/m);
+  assert.ok(!AVVIO.includes("${PGDATA:-"));
+  assert.match(DOCKERFILE, /ENV [^\n]*PGDATA=\/tmp\/pgdata/);
+});
+
 test("nessun IP nel Blueprint né nello script di avvio", () => {
   for (const text of [RENDER, AVVIO]) {
     assert.ok(!/\b(?!127\.0\.0\.1\b)\d{1,3}(?:[.-]\d{1,3}){3}\b/.test(text));

@@ -10,7 +10,9 @@ set -eu
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') [riserva] $*"; }
 
-PGDATA="${PGDATA:-/tmp/pgdata}"
+# Sempre /tmp/pgdata, mai il PGDATA dell'immagine postgres (/var/lib/postgresql/data): quella cartella è un VOLUME
+# e su Render è montata, quindi «rm -rf» fallisce con «Device or resource busy» e il servizio non parte.
+PGDATA=/tmp/pgdata
 UPLOAD_DIR="${UPLOAD_DIR:-/var/lib/dressit/uploads}"
 export PGDATA UPLOAD_DIR
 

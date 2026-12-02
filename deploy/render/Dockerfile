@@ -21,7 +21,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
-ENV NODE_ENV=production PORT=4000 UPLOAD_DIR=/var/lib/dressit/uploads
+ENV NODE_ENV=production PORT=4000 UPLOAD_DIR=/var/lib/dressit/uploads PGDATA=/tmp/pgdata
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY apps/api/package.json ./
