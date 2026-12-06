@@ -1,6 +1,7 @@
 // La repo è pubblica: l'IP della VM sta solo nel secret VM_HOST (come in BoatRadar). Nessun file tracciato da git lo
 // scrive, né come IP (al posto del secret o della variabile) né dentro un nome sslip.io; l'unico IP ammesso negli
-// esempi è 130.61.10.20.
+// esempi è 130.61.10.20. Ogni workflow che costruisce un nome da VM_HOST (${VM_HOST//./-}) deve anche nasconderlo
+// nei log con ::add-mask:: (deploy-backend.yml lo usa sempre).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -34,7 +35,14 @@ test("l'IP della VM non è scritto nella repo: solo il secret VM_HOST", () => {
       }
     }
   }
-  for (const f of ["deploy-backend.yml", "pages.yml"]) {
-    assert.match(readFileSync(join(ROOT, ".github/workflows", f), "utf8"), /::add-mask::\$\{VM_HOST\/\/\.\/-\}/, `${f}: ::add-mask::`);
+  const MASCHERA = /::add-mask::\$\{VM_HOST\/\/\.\/-\}/;
+  const workflow = files.filter((f) => f.startsWith(".github/workflows/"));
+  assert.ok(workflow.includes(".github/workflows/deploy-backend.yml"), "deploy-backend.yml deve esistere");
+  assert.match(readFileSync(join(ROOT, ".github/workflows/deploy-backend.yml"), "utf8"), MASCHERA, "deploy-backend.yml: ::add-mask::");
+  for (const f of workflow) {
+    const text = readFileSync(join(ROOT, f), "utf8");
+    if (text.includes("${VM_HOST//./-}")) {
+      assert.match(text, MASCHERA, `${f}: costruisce un nome da VM_HOST, serve ::add-mask::\${VM_HOST//./-}`);
+    }
   }
 });
