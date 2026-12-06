@@ -26,7 +26,8 @@
 <section id="it" aria-labelledby="it-breve">
 <h2 id="it-breve">In breve</h2>
 <ul>
-<li>DressIt non ha account e non ha un server: capi, foto, look e impostazioni restano sul tuo telefono. Lo sviluppatore non li riceve.</li>
+<li><strong>Le versioni di prova che si scaricano oggi usano ancora un account su un server di prova</strong>, finché non esce la nuova versione: vedi <a href="#it-versioni-precedenti">Versioni di prova precedenti</a>.</li>
+<li>Nella nuova versione DressIt non ha account e non ha un server: capi, foto, look e impostazioni restano sul tuo telefono. Lo sviluppatore non li riceve.</li>
 <li>Il backup è cifrato sul telefono con una password che scegli tu. Va su Google Drive solo se colleghi il tuo account Google, in una cartella nascosta riservata a DressIt.</li>
 <li>L'intelligenza artificiale (ML Kit e, sui telefoni compatibili, Gemini Nano) lavora sul telefono: le foto non vengono inviate a servizi di intelligenza artificiale online.</li>
 <li>Per il meteo l'app invia la posizione a Open-Meteo, solo se le dai il permesso.</li>
@@ -38,8 +39,9 @@
 <p>Descrive DressIt nella forma senza account e senza server, che arriva con gli aggiornamenti in corso. Se una funzione descritta qui non c'è ancora nella versione che hai installato, quella funzione non tratta alcun dato. Le versioni di prova precedenti sono descritte nella sezione <a href="#it-versioni-precedenti">Versioni di prova precedenti</a>.</p>
 
 <h2 id="it-chi">Chi sviluppa DressIt</h2>
-<p>DressIt è un progetto personale e gratuito di lorenzomp7, sviluppatore indipendente in Italia. Per qualsiasi domanda o richiesta sulla privacy scrivi a <a href="mailto:il.lori.maino@gmail.com">il.lori.maino@gmail.com</a>.</p>
-<p>Lo sviluppatore non raccoglie e non conserva dati personali di chi usa l'app. I dati restano sul tuo telefono e, se lo scegli, sul tuo Google Drive, dove solo chi conosce la password di backup può leggerli. I servizi esterni elencati più avanti trattano i dati che ricevono secondo le proprie informative.</p>
+<!-- Titolare: unico punto da cambiare per la versione italiana -->
+<p>DressIt è un progetto personale e gratuito di <span class="titolare">lorenzomp7, sviluppatore indipendente in Italia</span>. Per qualsiasi domanda o richiesta sulla privacy scrivi a <a href="mailto:il.lori.maino@gmail.com">il.lori.maino@gmail.com</a>. Se scrivi, la tua email e il messaggio vengono conservati solo per il tempo necessario a risponderti e comunque non oltre 12 mesi.</p>
+<p>Nella nuova versione lo sviluppatore non raccoglie e non conserva dati personali di chi usa l'app. I dati restano sul tuo telefono e, se lo scegli, sul tuo Google Drive, dove solo chi conosce la password di backup può leggerli. I servizi esterni elencati più avanti trattano i dati che ricevono secondo le proprie informative.</p>
 
 <h2 id="it-telefono">Dati che restano sul telefono</h2>
 <p>DressIt salva nella memoria del telefono riservata all'app:</p>
@@ -48,7 +50,7 @@
 <li>outfit, look salvati e regole di abbinamento;</li>
 <li>le impostazioni dell'app, comprese quelle del backup.</li>
 </ul>
-<p>Questi dati non vengono inviati allo sviluppatore. La chiave che cifra i backup resta sul telefono, protetta dal sistema Android. DressIt disattiva il backup automatico di Android: i dati escono dal telefono solo con il backup cifrato descritto qui sotto.</p>
+<p>Nella nuova versione questi dati non vengono inviati allo sviluppatore. La chiave che cifra i backup resta sul telefono, protetta dal sistema Android. DressIt disattiva il backup automatico di Android: i dati escono dal telefono solo con il backup cifrato descritto qui sotto.</p>
 <p>Puoi cancellare i singoli capi nell'app, cancellare i dati di DressIt dalle impostazioni di Android oppure disinstallare l'app: negli ultimi due casi Android cancella tutti i dati dell'app, comprese le copie di backup salvate sul telefono.</p>
 
 <h2 id="it-backup">Backup cifrato</h2>
@@ -61,7 +63,7 @@
 <li>creare, leggere, aggiornare e cancellare i file di backup di DressIt in quella cartella;</li>
 <li>nient'altro: DressIt non vede e non può modificare gli altri file del tuo Drive, e la cartella non compare tra i tuoi file.</li>
 </ul>
-<p>Da Google l'app riceve un token di accesso e l'indirizzo email dell'account collegato, che usa solo per mostrarti dove va il backup. Restano sul telefono.</p>
+<p>Per scegliere l'account DressIt usa l'accesso con Google. Con le autorizzazioni di base <code>openid</code>, <code>email</code> e <code>profile</code> l'app riceve dal telefono l'indirizzo email, il nome e la foto del profilo dell'account scelto, insieme a un token di accesso. Questi dati restano sul telefono, servono solo a mostrarti quale account è collegato e non vengono mai inviati allo sviluppatore.</p>
 <p>Il file arriva su Drive già cifrato. Lo sviluppatore non ha accesso al tuo Drive; Google conserva il file ma non può leggerne il contenuto. Il backup occupa spazio nel tuo Google Drive.</p>
 <p>Puoi scollegare l'account dall'app quando vuoi, oppure revocare l'accesso dalla <a href="https://myaccount.google.com/permissions">pagina delle app collegate al tuo account Google</a>. Il backup già caricato resta sul tuo Drive finché non lo cancelli: puoi farlo dall'app oppure da Google Drive sul web, in Impostazioni → Gestisci app → DressIt → Opzioni, con il comando per eliminare i dati nascosti dell'app (in inglese «Delete hidden app data»).</p>
 
@@ -86,7 +88,7 @@
 
 <h2 id="it-non-fa">Cosa DressIt non fa</h2>
 <ul>
-<li>Non chiede di creare un account e non ha un server proprio.</li>
+<li>Nella nuova versione non chiede di creare un account e non ha un server proprio.</li>
 <li>Non mostra pubblicità e non contiene strumenti di statistica, tracciamento o segnalazione automatica degli errori.</li>
 <li>Non vende dati e non li condivide per pubblicità.</li>
 <li>Non usa i tuoi dati per addestrare modelli di intelligenza artificiale.</li>
@@ -94,8 +96,8 @@
 </ul>
 
 <h2 id="it-google-api">Dati ricevuti dalle API di Google</h2>
-<blockquote lang="en"><p>DressIt's use and transfer of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p></blockquote>
-<p>In italiano: l'uso e il trasferimento da parte di DressIt delle informazioni ricevute dalle API di Google rispetteranno le Norme sui dati utente dei servizi API di Google, compresi i requisiti di Uso limitato. In pratica, i dati ricevuti da Google Drive (i file di backup di DressIt) servono solo a salvare e ripristinare il tuo backup; restano sul tuo telefono e sul tuo Drive, non vengono trasferiti a nessuno, non vengono usati per pubblicità né per addestrare modelli di intelligenza artificiale, e nessuna persona li legge.</p>
+<blockquote lang="en"><p>DressIt's use and transfer to any other app of information received from Google APIs will adhere to <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p></blockquote>
+<p>In italiano: l'uso e il trasferimento a qualsiasi altra app, da parte di DressIt, delle informazioni ricevute dalle API di Google rispetteranno le Norme sui dati utente dei servizi API di Google, compresi i requisiti di Uso limitato. In pratica, i dati ricevuti da Google Drive (i file di backup di DressIt) servono solo a salvare e ripristinare il tuo backup, e i dati del profilo (email, nome e foto) solo a mostrarti l'account collegato; restano sul tuo telefono e sul tuo Drive, non vengono trasferiti a nessuno, non vengono usati per pubblicità né per addestrare modelli di intelligenza artificiale, e nessuna persona li legge.</p>
 
 <h2 id="it-terzi">Servizi esterni</h2>
 <div class="tabella">
@@ -103,10 +105,10 @@
 <caption>Servizi che possono ricevere dati quando usi DressIt o questo sito</caption>
 <thead><tr><th scope="col">Servizio</th><th scope="col">Quando</th><th scope="col">Cosa riceve</th><th scope="col">Informativa</th></tr></thead>
 <tbody>
-<tr><td>Google: accesso all'account e Google Drive</td><td>Solo se colleghi il backup su Drive</td><td>La richiesta di accesso al tuo account e il file di backup cifrato</td><td><a href="https://policies.google.com/privacy">Privacy di Google</a></td></tr>
-<tr><td>Google: ML Kit e Gemini Nano (AICore)</td><td>Quando l'app analizza una foto o prepara un suggerimento</td><td>Dati tecnici di diagnostica e di utilizzo, nessuna foto</td><td><a href="https://developers.google.com/ml-kit/android-data-disclosure">Dati raccolti da ML Kit</a></td></tr>
-<tr><td>Open-Meteo</td><td>Quando l'app mostra il meteo, se hai dato il permesso di posizione</td><td>Coordinate della posizione approssimativa e indirizzo IP</td><td><a href="https://open-meteo.com/en/terms">Condizioni di Open-Meteo</a></td></tr>
-<tr><td>GitHub</td><td>Quando visiti questo sito o scarichi l'APK</td><td>Indirizzo IP, registrato per sicurezza; per scaricare l'APK, il tuo account GitHub</td><td><a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">Privacy di GitHub</a></td></tr>
+<tr><td data-label="Servizio">Google: accesso all'account e Google Drive</td><td data-label="Quando">Solo se colleghi il backup su Drive</td><td data-label="Cosa riceve">La richiesta di accesso al tuo account e il file di backup cifrato</td><td data-label="Informativa"><a href="https://policies.google.com/privacy">Privacy di Google</a></td></tr>
+<tr><td data-label="Servizio">Google: ML Kit e Gemini Nano (AICore)</td><td data-label="Quando">Quando l'app analizza una foto o prepara un suggerimento</td><td data-label="Cosa riceve">Dati tecnici di diagnostica e di utilizzo, nessuna foto</td><td data-label="Informativa"><a href="https://developers.google.com/ml-kit/android-data-disclosure">Dati raccolti da ML Kit</a></td></tr>
+<tr><td data-label="Servizio">Open-Meteo</td><td data-label="Quando">Quando l'app mostra il meteo, se hai dato il permesso di posizione</td><td data-label="Cosa riceve">Coordinate della posizione approssimativa e indirizzo IP</td><td data-label="Informativa"><a href="https://open-meteo.com/en/terms">Condizioni di Open-Meteo</a></td></tr>
+<tr><td data-label="Servizio">GitHub</td><td data-label="Quando">Quando visiti questo sito o scarichi l'APK</td><td data-label="Cosa riceve">Indirizzo IP, registrato per sicurezza; per scaricare l'APK, il tuo account GitHub</td><td data-label="Informativa"><a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">Privacy di GitHub</a></td></tr>
 </tbody>
 </table>
 </div>
@@ -114,11 +116,22 @@
 <h2 id="it-sito">Questo sito</h2>
 <p>Questo sito è statico ed è ospitato da GitHub Pages. Non usa cookie, strumenti di statistica o script di tracciamento e non contiene moduli. GitHub registra l'indirizzo IP di chi visita il sito per motivi di sicurezza. Il file <code>sw.js</code> del sito serve solo a cancellare dal browser i resti della vecchia versione web di DressIt.</p>
 
+<h2 id="it-minori">Minori</h2>
+<p>DressIt non è rivolto a chi ha meno di 14 anni, l'età del consenso digitale in Italia. Nella nuova versione lo sviluppatore non raccoglie dati di nessuno, quindi nemmeno di minori.</p>
+
 <h2 id="it-diritti">I tuoi diritti</h2>
 <p>Secondo il Regolamento europeo sulla protezione dei dati (GDPR) puoi accedere ai tuoi dati, correggerli, cancellarli, limitarne o opporti al trattamento e riceverli in un formato portabile. Poiché i dati di DressIt sono sul tuo telefono e sul tuo Drive, puoi esercitare questi diritti direttamente dall'app e dal tuo account Google; per i dati trattati da Google, Open-Meteo e GitHub puoi rivolgerti a loro. Per qualsiasi richiesta puoi scrivere a <a href="mailto:il.lori.maino@gmail.com">il.lori.maino@gmail.com</a>. Puoi anche presentare reclamo al <a href="https://www.garanteprivacy.it/">Garante per la protezione dei dati personali</a>.</p>
 
 <h2 id="it-versioni-precedenti">Versioni di prova precedenti</h2>
-<p>Prima di questa informativa, a questo indirizzo c'era una versione web di prova di DressIt. Quella versione e le versioni di prova dell'app pubblicate finora (comprese quelle che si scaricano oggi da GitHub, finché non arriva l'aggiornamento) usano un account su un server di prova del progetto: capi e foto vengono inviati a quel server, che per riconoscerli usa il servizio online Gemini API di Google. Quel server verrà spento e i dati che contiene saranno cancellati insieme a lui. Se hai usato quelle versioni e vuoi che i tuoi dati siano cancellati prima, scrivi a <a href="mailto:il.lori.maino@gmail.com">il.lori.maino@gmail.com</a>.</p>
+<p>Prima di questa informativa, a questo indirizzo c'era una versione web di prova di DressIt. Quella versione e le versioni di prova dell'app pubblicate finora (comprese quelle che si scaricano oggi da GitHub, finché non esce la nuova versione) funzionano con un account su un server di prova del progetto, che si trova nell'Unione europea. Quel server tratta:</p>
+<ul>
+<li>i dati dell'account: indirizzo email, nome (facoltativo) e password, conservata cifrata;</li>
+<li>i capi, con le foto e le informazioni che aggiungi, i look e le regole di abbinamento;</li>
+<li>il calendario e la cronologia di cosa hai indossato;</li>
+<li>la posizione, se dai il permesso: l'app la invia al server, che la usa per chiedere il meteo a Open-Meteo.</li>
+</ul>
+<p>Sul server di prova l'analisi delle foto con l'intelligenza artificiale non è mai stata attiva: capi e foto non sono mai stati inviati a servizi di intelligenza artificiale. Il server non ha mai fatto copie di backup dei dati, e il server di riserva è sempre partito senza dati.</p>
+<p>Quando esce la nuova versione, il server di prova viene spento e tutti i dati che contiene vengono cancellati. Se hai usato quelle versioni e vuoi che i tuoi dati siano cancellati prima, scrivi a <a href="mailto:il.lori.maino@gmail.com">il.lori.maino@gmail.com</a>.</p>
 
 <h2 id="it-modifiche">Modifiche a questa informativa</h2>
 <p>Se questa informativa cambia, la nuova versione viene pubblicata su questa pagina con la nuova data. La cronologia delle modifiche è pubblica nella <a href="https://github.com/lorenzomp7/DressIt">repository GitHub di DressIt</a>.</p>
@@ -130,7 +143,8 @@
 
 <h3 id="en-summary">Summary</h3>
 <ul>
-<li>DressIt has no accounts and no server: your clothes, photos, outfits and settings stay on your phone. The developer never receives them.</li>
+<li><strong>The test versions you can download today still use an account on a test server</strong>, until the new version is released: see <a href="#en-earlier">Earlier test versions</a>.</li>
+<li>In the new version DressIt has no accounts and no server: your clothes, photos, outfits and settings stay on your phone. The developer never receives them.</li>
 <li>Backups are encrypted on the phone with a password you choose. They go to Google Drive only if you connect your own Google account, into a hidden folder reserved for DressIt.</li>
 <li>AI features (ML Kit and, on compatible phones, Gemini Nano) run on the phone: photos are not sent to online AI services.</li>
 <li>For the weather, the app sends your location to Open-Meteo, only if you allow it.</li>
@@ -141,14 +155,15 @@
 <p>This policy covers the DressIt Android app (package <code>it.lorenzomp7.dressit</code>) and this website. It describes DressIt in its account-free, server-free form, which is arriving with the current updates. If a feature described here is not yet in the version you installed, that feature processes no data. Earlier test versions are described in <a href="#en-earlier">Earlier test versions</a>.</p>
 
 <h3 id="en-who">Who develops DressIt</h3>
-<p>DressIt is a free personal project by lorenzomp7, an independent developer based in Italy. Contact: <a href="mailto:il.lori.maino@gmail.com">il.lori.maino@gmail.com</a>. The developer does not collect or store personal data of DressIt users. The third-party services listed below process the data they receive under their own policies.</p>
+<!-- Data controller: the only place to change for the English version -->
+<p>DressIt is a free personal project by <span class="titolare">lorenzomp7, an independent developer based in Italy</span>. Contact: <a href="mailto:il.lori.maino@gmail.com">il.lori.maino@gmail.com</a>. If you write, your email and message are kept only as long as needed to reply, and never longer than 12 months. In the new version the developer does not collect or store personal data of DressIt users. The third-party services listed below process the data they receive under their own policies.</p>
 
 <h3 id="en-device">Data stored on your phone</h3>
-<p>DressIt stores in its private app storage the photos of your clothes (taken with the camera or picked from your gallery) with the details you add or the app recognizes, your outfits, saved looks and matching rules, and the app settings, including backup settings. None of this is sent to the developer. The key that encrypts backups stays on the phone, protected by Android. DressIt turns off Android's automatic app backup, so data leaves the phone only through DressIt's encrypted backup. Deleting DressIt's data in Android settings or uninstalling the app removes all app data, including the backups stored on the phone.</p>
+<p>DressIt stores in its private app storage the photos of your clothes (taken with the camera or picked from your gallery) with the details you add or the app recognizes, your outfits, saved looks and matching rules, and the app settings, including backup settings. In the new version none of this is sent to the developer. The key that encrypts backups stays on the phone, protected by Android. DressIt turns off Android's automatic app backup, so data leaves the phone only through DressIt's encrypted backup. You can delete individual clothes in the app, delete DressIt's data in Android settings or uninstall the app: in the last two cases Android removes all app data, including the backups stored on the phone.</p>
 
 <h3 id="en-backup">Encrypted backup and Google Drive</h3>
 <p>When you choose a backup password, DressIt prepares a copy of your data and photos every night, encrypts it on the phone and stores it in its private app storage. You can also create an optional recovery key to open the backup if you forget the password. The password and the recovery key are never sent anywhere; if you lose both, nobody can open the backup for you.</p>
-<p>If you connect your Google account, the same encrypted copy is also uploaded to your Google Drive, into the hidden application data folder reserved for DressIt. DressIt requests only the <code>https://www.googleapis.com/auth/drive.appdata</code> scope, which lets it create, read, update and delete its own backup files in that folder, and nothing else: it cannot see or change any other file in your Drive. From Google, the app receives an access token and the email address of the connected account, used only to show you where the backup goes; both stay on the phone. The developer has no access to your Drive, and Google stores the file but cannot read its encrypted content. The backup uses your Google Drive storage.</p>
+<p>If you connect your Google account, the same encrypted copy is also uploaded to your Google Drive, into the hidden application data folder reserved for DressIt. DressIt requests only the <code>https://www.googleapis.com/auth/drive.appdata</code> scope, which lets it create, read, update and delete its own backup files in that folder, and nothing else: it cannot see or change any other file in your Drive. To choose the account, DressIt uses Google Sign-In: with the basic scopes <code>openid</code>, <code>email</code> and <code>profile</code> the app receives from the phone the email address, name and profile picture of the chosen account, together with an access token. This data stays on the phone, is used only to show you which account is connected and is never sent to the developer. The developer has no access to your Drive, and Google stores the file but cannot read its encrypted content. The backup uses your Google Drive storage.</p>
 <p>You can disconnect your account in the app at any time, or revoke access on your <a href="https://myaccount.google.com/permissions">Google Account connections page</a>. A backup already uploaded stays in your Drive until you delete it, from the app or from Google Drive on the web: Settings → Manage apps → DressIt → Options → Delete hidden app data.</p>
 
 <h3 id="en-ai">On-device AI</h3>
@@ -161,11 +176,11 @@
 <p>Camera, to photograph clothes; photos, chosen by you in the Android photo picker; approximate location (optional), for the weather only; internet, for the weather, the Google Drive backup and ML Kit components.</p>
 
 <h3 id="en-not">What DressIt does not do</h3>
-<p>No accounts and no DressIt server. No ads, no analytics, tracking or automatic crash reporting. No sale of data and no sharing for advertising. No use of your data to train AI models. No access to other files in your Google Drive.</p>
+<p>In the new version, no accounts and no DressIt server. No ads, no analytics, tracking or automatic crash reporting. No sale of data and no sharing for advertising. No use of your data to train AI models. No access to other files in your Google Drive.</p>
 
 <h3 id="en-google-api">Information received from Google APIs</h3>
-<p>DressIt's use and transfer of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
-<p>Data received from Google Drive (DressIt's own backup files) is used only to save and restore your backup. It stays on your phone and in your Drive, is not transferred to anyone, is not used for advertising or to train AI models, and is never read by humans.</p>
+<p>DressIt's use and transfer to any other app of information received from Google APIs will adhere to <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+<p>Data received from Google Drive (DressIt's own backup files) is used only to save and restore your backup, and profile data (email, name and picture) only to show you the connected account. It stays on your phone and in your Drive, is not transferred to anyone, is not used for advertising or to train AI models, and is never read by humans.</p>
 
 <h3 id="en-third">Third-party services</h3>
 <ul>
@@ -178,11 +193,22 @@
 <h3 id="en-site">This website</h3>
 <p>This is a static website hosted on GitHub Pages. It uses no cookies, analytics or tracking scripts and has no forms. GitHub logs visitors' IP addresses for security purposes. The site's <code>sw.js</code> file only removes leftovers of the old DressIt web version from your browser.</p>
 
+<h3 id="en-children">Children</h3>
+<p>DressIt is not directed at children under 14, the age of digital consent in Italy. In the new version the developer collects no data from anyone, including children.</p>
+
 <h3 id="en-rights">Your rights</h3>
 <p>Under the EU General Data Protection Regulation (GDPR) you can access, correct, delete, restrict or object to the processing of your data and receive it in a portable format. Since DressIt data is on your phone and in your Drive, you can exercise these rights directly in the app and in your Google Account; for data processed by Google, Open-Meteo and GitHub, contact them. For any request, write to <a href="mailto:il.lori.maino@gmail.com">il.lori.maino@gmail.com</a>. You can also lodge a complaint with the Italian data protection authority, the <a href="https://www.garanteprivacy.it/">Garante per la protezione dei dati personali</a>.</p>
 
 <h3 id="en-earlier">Earlier test versions</h3>
-<p>Before this policy, this address hosted a test web version of DressIt. That version, and the test versions of the app released so far (including those downloadable from GitHub until the update arrives), use an account on a project test server: clothes and photos are sent to that server, which uses Google's online Gemini API to recognize them. That server will be shut down and the data it holds will be deleted with it. If you used those versions and want your data deleted sooner, write to <a href="mailto:il.lori.maino@gmail.com">il.lori.maino@gmail.com</a>.</p>
+<p>Before this policy, this address hosted a test web version of DressIt. That version, and the test versions of the app released so far (including those downloadable from GitHub until the new version is released), work with an account on a project test server located in the European Union. That server processes:</p>
+<ul>
+<li>account data: email address, name (optional) and password, stored encrypted;</li>
+<li>your clothes, with the photos and details you add, your looks and matching rules;</li>
+<li>the calendar and history of what you wore;</li>
+<li>your location, if you allow it: the app sends it to the server, which uses it to request the weather from Open-Meteo.</li>
+</ul>
+<p>On the test server, AI analysis of photos has never been active: clothes and photos have never been sent to AI services. The server has never made backup copies of the data, and the standby server has always started with no data.</p>
+<p>When the new version is released, the test server is shut down and all the data it holds is deleted. If you used those versions and want your data deleted sooner, write to <a href="mailto:il.lori.maino@gmail.com">il.lori.maino@gmail.com</a>.</p>
 
 <h3 id="en-changes">Changes</h3>
 <p>If this policy changes, the new version is published on this page with a new date. The change history is public in the <a href="https://github.com/lorenzomp7/DressIt">DressIt GitHub repository</a>.</p>

@@ -48,6 +48,16 @@ table { width: 100%; margin: 0.75rem 0; border-collapse: collapse; font-size: 0.
 caption { text-align: left; color: var(--tenue); padding-bottom: 0.25rem; }
 th, td { padding: 0.5rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--linea); }
 .piede { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--linea); color: var(--tenue); font-size: 0.95rem; }
+.avviso { margin: 1rem 0; padding: 0.75rem 1rem; border-left: 4px solid var(--accento); background: var(--superficie); }
+/* Sotto i 600 px la tabella dei servizi esterni diventa una scheda per riga: ogni cella mostra
+   l'intestazione della sua colonna (data-label), le intestazioni vere restano per i lettori di schermo. */
+@media (max-width: 37.5rem) {
+  .tabella table, .tabella caption, .tabella tbody, .tabella tr, .tabella td { display: block; width: 100%; }
+  .tabella thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .tabella tr { margin: 0 0 0.75rem; padding: 0.25rem 0.75rem; border: 1px solid var(--linea); border-radius: 8px; background: var(--superficie); }
+  .tabella td { padding: 0.35rem 0; border-bottom: 0; }
+  .tabella td::before { content: attr(data-label); display: block; color: var(--tenue); font-size: 0.85rem; font-weight: 600; }
+}
 @media (max-width: 30rem) {
   .testata img { width: 64px; height: 64px; }
   h1 { font-size: 1.6rem; }

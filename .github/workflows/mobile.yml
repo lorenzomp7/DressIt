@@ -148,6 +148,13 @@ jobs:
           # l'icona predefinita di Flutter non ha ic_launcher_foreground in nessuna delle due
           grep -qE "(mipmap|drawable)/ic_launcher_foreground" risorse.txt \
             || { echo "::error::Manca l'icona di DressIt (ic_launcher_foreground): l'APK ha l'icona predefinita"; exit 1; }
+          # l'informativa sulla privacy promette che Android non fa il backup automatico dei dati di DressIt
+          # (tool/prepara_android.sh): allowBackup deve essere false (0x0) e le regole di estrazione presenti
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml > manifest.txt
+          grep -qE 'android:allowBackup\([^)]*\)=\(type 0x12\)0x0$' manifest.txt \
+            || { echo "::error::Nel manifest dell'APK android:allowBackup non è false: Android farebbe il backup automatico dei dati, contro l'informativa sulla privacy"; exit 1; }
+          grep -q 'android:dataExtractionRules' manifest.txt \
+            || { echo "::error::Nel manifest dell'APK manca android:dataExtractionRules: su Android 12 e successivi i dati passerebbero da un telefono all'altro"; exit 1; }
           cp "$APK" DressIt.apk
       # Con la chiave fissa l'impronta deve essere esattamente quella di DressIt. Le impronte vanno
       # sempre nel riepilogo del job (la SHA-1 serve per il client OAuth Android su Google Cloud).

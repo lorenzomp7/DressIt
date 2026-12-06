@@ -22,12 +22,13 @@ PAGINE = {"index.html": BASE, "privacy/index.html": BASE + "privacy/", "404.html
 FILE_AMMESSI = set(PAGINE) | {"stile.css", "sw.js", "icon.png"}
 ICONA_APP = REPO / "apps/mobile/assets/icon.png"
 EMAIL = "il.lori.maino@gmail.com"
-LIMITED_USE = ("DressIt's use and transfer of information received from Google APIs will adhere to the "
-               "Google API Services User Data Policy, including the Limited Use requirements.")
+# formula di Google alla lettera (con «to any other app»)
+LIMITED_USE = ("DressIt's use and transfer to any other app of information received from Google APIs will adhere "
+               "to Google API Services User Data Policy, including the Limited Use requirements.")
 URL_NORME_GOOGLE = "https://developers.google.com/terms/api-services-user-data-policy"
 SCOPE_DRIVE = "https://www.googleapis.com/auth/drive.appdata"
 VIETATI = [  # il sito pubblico non deve mai rivelare l'infrastruttura del vecchio backend
-    (re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])"), "un indirizzo IP"),
+    (re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\.?\d)"), "un indirizzo IP"),  # anche a fine frase: «…1.»
     (re.compile(r"sslip\.io|onrender\.com|render\.com", re.I), "un indirizzo del vecchio backend"),
     (re.compile(r"\b(?:VM_HOST|API_HOST|API_URL|NEXT_PUBLIC_\w+)\b"), "una variabile del backend"),
     (re.compile(r"\boracle\b", re.I), "il fornitore della VM"),
@@ -218,13 +219,17 @@ def main() -> int:
                 errore(f"privacy: manca «{parola}»")
         if "it" not in p.id or p.id.get("en") != "en":
             errore("privacy: servono le sezioni id=\"it\" e id=\"en\" lang=\"en\"")
+        # il titolare si cambia in un solo punto per lingua
+        n = (sito / "privacy/index.html").read_text(encoding="utf-8").count('class="titolare"')
+        if n != 2:
+            errore(f"privacy: il titolare deve stare in un solo <span class=\"titolare\"> per lingua (trovati {n})")
 
     if "sw.js" in presenti:
         sw = (sito / "sw.js").read_text(encoding="utf-8")
         for parte in ("skipWaiting(", "unregister(", '"dressit-"'):
             if parte not in sw:
                 errore(f"sw.js: manca {parte}")
-        if re.search(r"addEventListener\(\s*[\"']fetch", sw):
+        if re.search(r"addEventListener\(\s*[\"']fetch|\bonfetch\s*=", sw):
             errore("sw.js: non deve gestire le richieste (fetch)")
 
     if esterni:

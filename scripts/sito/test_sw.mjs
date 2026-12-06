@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const codice = readFileSync(process.argv[2] ?? "site/sw.js", "utf8");
+// nessun gestore fetch, in nessuna forma: addEventListener("fetch") o self.onfetch = …
+assert.doesNotMatch(codice, /addEventListener\(\s*["']fetch|\bonfetch\s*=/, "sw.js non deve gestire le richieste (fetch)");
 const PAGINA = "https://lorenzomp7.github.io/DressIt/";
 
 function ambiente({ cache = [], cacheRotte = false } = {}) {
@@ -22,6 +24,7 @@ function ambiente({ cache = [], cacheRotte = false } = {}) {
     delete: async (nome) => { stato.cancellate.push(nome); return true; },
   };
   vm.runInNewContext(codice, { self, caches, console });
+  stato.self = self;
   return stato;
 }
 
@@ -33,8 +36,11 @@ async function attiva(stato) {
 }
 
 { // si installa subito, cancella solo le cache «dressit-», si disinstalla e ricarica
-  const s = ambiente({ cache: ["dressit-v2-static", "dressit-v2-pages", "dressit-v1-static", "freeway-v3", "boatradar"] });
+  // anche nomi che contengono «dressit» senza iniziare con «dressit-»: sono di altri progetti, restano
+  const s = ambiente({ cache: ["dressit-v2-static", "dressit-v2-pages", "dressit-v1-static", "freeway-v3", "boatradar",
+    "xdressit-altro", "freeway-dressit-copia"] });
   assert.equal(s.gestori.fetch, undefined, "nessun gestore fetch: le richieste vanno alla rete");
+  assert.equal(s.self.onfetch, undefined, "nessun self.onfetch: le richieste vanno alla rete");
   s.gestori.install({ waitUntil() {} });
   assert.equal(s.skipWaiting, 1);
   await attiva(s);

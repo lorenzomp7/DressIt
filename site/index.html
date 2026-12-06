@@ -26,7 +26,8 @@
 
 <section aria-labelledby="cos-e">
 <h2 id="cos-e">Cos'è DressIt</h2>
-<p>DressIt è un'app gratuita per Android che tiene in ordine i tuoi vestiti e ti aiuta a scegliere cosa metterti. Funziona tutta sul telefono: non serve creare un account e non c'è un server di DressIt che riceve i tuoi dati.</p>
+<p>DressIt è un'app gratuita per Android che tiene in ordine i tuoi vestiti e ti aiuta a scegliere cosa metterti. Nella nuova versione funziona tutta sul telefono: non serve creare un account e non c'è un server di DressIt che riceve i tuoi dati.</p>
+<p class="avviso"><strong>Stato:</strong> le versioni di prova che si scaricano oggi usano ancora un account su un server di prova, finché non esce la nuova versione. <a href="#stato">Dettagli</a>.</p>
 </section>
 
 <section aria-labelledby="cosa-fa">
@@ -42,8 +43,8 @@
 
 <section aria-labelledby="dati">
 <h2 id="dati">I tuoi dati e Google Drive</h2>
-<p>Capi, foto, look e impostazioni restano sul tuo telefono. Lo sviluppatore di DressIt non riceve nessuno di questi dati e non può vederli.</p>
-<p>DressIt chiede di accedere al tuo account Google solo se attivi il backup su Google Drive, e solo con l'autorizzazione <code>drive.appdata</code>: l'app può creare, leggere e cancellare i propri file di backup in una cartella nascosta del tuo Drive, riservata a DressIt. Non vede gli altri file del tuo Drive. Il backup viene cifrato sul telefono, con la password di backup che scegli tu, prima di partire: senza quella password o la chiave di recupero nessuno può leggerlo, nemmeno lo sviluppatore o Google.</p>
+<p>Nella nuova versione capi, foto, look e impostazioni restano sul tuo telefono. Lo sviluppatore di DressIt non riceve nessuno di questi dati e non può vederli.</p>
+<p>DressIt chiede di accedere al tuo account Google solo se attivi il backup su Google Drive. Con l'accesso con Google scegli l'account: l'app riceve dal telefono email, nome e foto del profilo (autorizzazioni di base <code>openid</code>, <code>email</code> e <code>profile</code>), che restano sul telefono, servono solo a mostrarti l'account collegato e non vengono mai inviati allo sviluppatore. Sui file chiede solo l'autorizzazione <code>drive.appdata</code>: l'app può creare, leggere e cancellare i propri file di backup in una cartella nascosta del tuo Drive, riservata a DressIt. Non vede gli altri file del tuo Drive. Il backup viene cifrato sul telefono, con la password di backup che scegli tu, prima di partire: senza quella password o la chiave di recupero nessuno può leggerlo, nemmeno lo sviluppatore o Google.</p>
 <p>Tutti i dettagli sono nell'<a href="privacy/">informativa sulla privacy</a>.</p>
 </section>
 
@@ -55,7 +56,7 @@
 
 <section aria-labelledby="stato">
 <h2 id="stato">Stato del progetto</h2>
-<p>DressIt è un progetto personale e gratuito, in sviluppo. L'app sta passando alla forma descritta qui, senza account e senza server: il backup su Google Drive, lo stylist sul telefono e il meteo arrivano con i prossimi aggiornamenti. Le versioni di prova pubblicate finora usano ancora un account su un server di prova, che verrà spento.</p>
+<p>DressIt è un progetto personale e gratuito, in sviluppo. L'app sta passando alla forma descritta qui, senza account e senza server: il backup su Google Drive, lo stylist sul telefono e il meteo arrivano con i prossimi aggiornamenti. Le versioni di prova pubblicate finora usano ancora un account su un server di prova: quando esce la nuova versione il server viene spento e tutti i dati che contiene vengono cancellati (vedi l'<a href="privacy/#it-versioni-precedenti">informativa</a>).</p>
 <p>A questo indirizzo prima c'era una versione web di prova di DressIt, che non esiste più. Se l'avevi aggiunta alla schermata Home, puoi toglierla: tieni premuta l'icona e scegli «Disinstalla» o «Rimuovi».</p>
 </section>
 
@@ -66,10 +67,11 @@
 
 <section id="english" lang="en" aria-labelledby="english-titolo">
 <h2 id="english-titolo">English summary</h2>
-<p>DressIt is a free Android app for your wardrobe: add clothes from photos, build outfits and get suggestions that take the weather into account. Everything runs on your phone. There is no account and no DressIt server, and the developer never receives your clothes, photos or settings.</p>
+<p>DressIt is a free Android app for your wardrobe: add clothes from photos, build outfits and get suggestions that take the weather into account. <strong>Status:</strong> the test versions you can download today still use an account on a test server, until the new version is released.</p>
+<p>In the new version everything runs on your phone. There is no account and no DressIt server, and the developer never receives your clothes, photos or settings.</p>
 <p>Image recognition uses Google ML Kit on the device; on compatible phones, written suggestions come from Gemini Nano, Google's on-device model. Photos are not sent to online AI services. Weather forecasts come from Open-Meteo, which receives your phone's location only if you allow it.</p>
-<p>If you choose a backup password, DressIt saves an encrypted backup on the phone every night and, only if you connect your own Google account, in a hidden DressIt-only folder of your Google Drive. DressIt asks only for the <code>drive.appdata</code> scope: it can create, read and delete its own backup files and cannot see any other file in your Drive. Backups are encrypted on the phone before they leave it.</p>
-<p>The app is not on the Play Store: the signed APK is built on the <a href="https://github.com/lorenzomp7/DressIt">project's GitHub page</a> (Actions, workflow “App Android”, artifact DressIt-apk; GitHub asks you to sign in to download artifacts). DressIt is a personal project in development: some of the features above arrive with the next updates, and the test versions released so far still use an account on a test server that will be shut down.</p>
+<p>If you choose a backup password, DressIt saves an encrypted backup on the phone every night and, only if you connect your own Google account, in a hidden DressIt-only folder of your Google Drive. You choose the account with Google Sign-In: the app receives from the phone your email address, name and profile picture (basic scopes <code>openid</code>, <code>email</code> and <code>profile</code>), which stay on the phone, are used only to show the connected account and are never sent to the developer. For files, DressIt asks only for the <code>drive.appdata</code> scope: it can create, read and delete its own backup files and cannot see any other file in your Drive. Backups are encrypted on the phone before they leave it.</p>
+<p>The app is not on the Play Store: the signed APK is built on the <a href="https://github.com/lorenzomp7/DressIt">project's GitHub page</a> (Actions, workflow “App Android”, artifact DressIt-apk; GitHub asks you to sign in to download artifacts). DressIt is a personal project in development: some of the features above arrive with the next updates, and the test versions released so far still use an account on a test server: when the new version is released, that server is shut down and all the data it holds is deleted (see the <a href="privacy/#en-earlier">privacy policy</a>).</p>
 <p><a href="privacy/#en">Privacy Policy</a> · Contact: <a href="mailto:il.lori.maino@gmail.com">il.lori.maino@gmail.com</a></p>
 </section>
 
