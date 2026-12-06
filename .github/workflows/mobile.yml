@@ -160,11 +160,24 @@ jobs:
           APK=build/app/outputs/flutter-apk/app-release.apk
           "$APKSIGNER" verify --verbose --print-certs "$APK" > firma.txt \
             || { cat firma.txt; echo "::error::apksigner: la firma dell'APK non è valida"; exit 1; }
+          grep 'Verified using' firma.txt || true   # schemi di firma, righe pubbliche
           grep -qx 'Number of signers: 1' firma.txt || { echo "::error::L'APK deve avere un solo firmatario"; exit 1; }
+          # Il prefisso cambia con la versione di apksigner e lo schema: «Signer #1 certificate …» oppure
+          # «Signer (minSdkVersion=…, maxSdkVersion=…) certificate …». Conta solo il valore dopo «digest: »;
+          # se le righe sono più di una devono avere tutte lo stesso valore (un solo certificato).
+          digest() { sed -n "s/^Signer.* certificate $1 digest: \([0-9a-fA-F]*\).*/\1/p" firma.txt | sort -u; }
+          righe_firma() { grep 'Signer' firma.txt || true; }   # per il debug; le «Verified using» sono già sopra
+          SHA256_TUTTE="$(digest SHA-256)"
+          SHA1_TUTTE="$(digest SHA-1)"
+          if [ -z "$SHA256_TUTTE" ] || [ -z "$SHA1_TUTTE" ]; then
+            righe_firma; echo "::error::apksigner non ha stampato le impronte"; exit 1
+          fi
+          if [ "$(wc -l <<<"$SHA256_TUTTE")" != 1 ] || [ "$(wc -l <<<"$SHA1_TUTTE")" != 1 ]; then
+            righe_firma; echo "::error::apksigner stampa impronte diverse: l'APK non è firmato da un solo certificato"; exit 1
+          fi
           due_punti() { tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//'; }
-          SHA256="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' firma.txt | due_punti)"
-          SHA1="$(sed -n 's/^Signer #1 certificate SHA-1 digest: //p' firma.txt | due_punti)"
-          { [ -n "$SHA256" ] && [ -n "$SHA1" ]; } || { echo "::error::apksigner non ha stampato le impronte"; exit 1; }
+          SHA256="$(due_punti <<<"$SHA256_TUTTE")"
+          SHA1="$(due_punti <<<"$SHA1_TUTTE")"
           if [ "$TIPO" = fissa ]; then chiave="fissa di DressIt (aggiornabile)"; else chiave="di debug del runner (NON aggiornabile)"; fi
           {
             echo "### Firma dell'APK"
