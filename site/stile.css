@@ -1,0 +1,54 @@
+/* Sito di DressIt: stessi colori dell'app (tema chiaro e scuro), nessun font o file esterno. */
+:root {
+  color-scheme: light dark;
+  --sfondo: #f7f5f2;
+  --superficie: #ffffff;
+  --linea: #e4ded6;
+  --testo: #1f1b2e;
+  --tenue: #6f6a78;
+  --accento: #6a4cff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sfondo: #141220;
+    --superficie: #1f1b2e;
+    --linea: #322c4a;
+    --testo: #f2effa;
+    --tenue: #a59fb8;
+    --accento: #f5c26b;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0 auto;
+  max-width: 44rem;
+  padding: 1.5rem 1.25rem 3rem;
+  background: var(--sfondo);
+  color: var(--testo);
+  font: 1.0625rem/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+a { color: var(--accento); text-underline-offset: 0.15em; }
+a:focus-visible { outline: 3px solid var(--accento); outline-offset: 2px; border-radius: 2px; }
+.salta { position: absolute; left: -999px; top: 0; }
+.salta:focus { left: 1rem; top: 1rem; z-index: 1; padding: 0.5rem 0.75rem; background: var(--superficie); }
+.testata { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
+.testata img { flex: none; border-radius: 22%; }
+h1 { margin: 0; font-size: 2rem; line-height: 1.2; }
+h2 { margin: 2rem 0 0.5rem; font-size: 1.3rem; line-height: 1.3; }
+h3 { margin: 1.5rem 0 0.25rem; font-size: 1.1rem; }
+.sottotitolo, .data { margin: 0.25rem 0 0; color: var(--tenue); }
+.lingue { margin-bottom: 1rem; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.95em; overflow-wrap: anywhere; }
+section { overflow-wrap: break-word; }
+#english, #en { margin-top: 2.5rem; border-top: 1px solid var(--linea); }
+blockquote { margin: 1rem 0; padding: 0.75rem 1rem; border-left: 4px solid var(--accento); background: var(--superficie); }
+.tabella { overflow-x: auto; }
+table { width: 100%; margin: 0.75rem 0; border-collapse: collapse; font-size: 0.95rem; }
+caption { text-align: left; color: var(--tenue); padding-bottom: 0.25rem; }
+th, td { padding: 0.5rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--linea); }
+.piede { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--linea); color: var(--tenue); font-size: 0.95rem; }
+@media (max-width: 30rem) {
+  .testata img { width: 64px; height: 64px; }
+  h1 { font-size: 1.6rem; }
+}

@@ -244,7 +244,7 @@ Per provare la fotocamera da telefono in locale serve HTTPS (es. `npx next dev -
 
 ## Deploy (gratuito: GitHub Pages + VM Oracle)
 
-- **Frontend** → GitHub Pages, <https://lorenzomp7.github.io/DressIt/> (workflow `pages.yml`, a ogni push su `main` che tocca `apps/web`).
+- **Sito** → GitHub Pages, <https://lorenzomp7.github.io/DressIt/>: home e [informativa sulla privacy](https://lorenzomp7.github.io/DressIt/privacy/), file statici di `site/` (workflow `pages.yml`, a ogni push su `main` che tocca `site/`). La vecchia PWA di `apps/web` non si pubblica più.
 - **API + PostgreSQL** → una VM Oracle Cloud *Always Free* condivisa con gli altri progetti, 0 €/mese, sempre accesa
   (workflow `deploy-backend.yml`, a ogni push su `main` che tocca `apps/api` o `deploy`).
 
@@ -272,7 +272,7 @@ Per provare la fotocamera da telefono in locale serve HTTPS (es. `npx next dev -
 3. **Settings → Pages → Source: GitHub Actions**.
 4. Da **Actions** lancia *Deploy backend* e poi *GitHub Pages* (*Run workflow*). L'API risponde su
    `https://dressit.<IP con i trattini>.sslip.io` e applica le migration all'avvio; il frontend la usa in automatico.
-5. Apri <https://lorenzomp7.github.io/DressIt/> dal telefono → menu del browser → **Aggiungi a schermata Home**.
+5. L'app si installa dall'APK: workflow *App Android* → ultima esecuzione riuscita → allegato `DressIt-apk` (serve l'accesso a GitHub). Il sito <https://lorenzomp7.github.io/DressIt/> ha la home e l'informativa sulla privacy.
 
 ### Accesso admin
 

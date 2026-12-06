@@ -1,59 +1,74 @@
-# Pubblica la PWA (export statico di Next.js) su GitHub Pages: https://lorenzomp7.github.io/DressIt/
-# L'indirizzo dell'API viene dalla variabile API_HOST oppure dal secret VM_HOST (IP della VM, mai scritto nella repo).
+# Pubblica su GitHub Pages il sito statico di DressIt (cartella site/): home page e informativa sulla
+# privacy richieste dalla schermata di consenso OAuth di Google.
+#   Home:    https://lorenzomp7.github.io/DressIt/
+#   Privacy: https://lorenzomp7.github.io/DressIt/privacy/
+# Nessuna build e nessun Node per il sito: i file di site/ si pubblicano così come sono, dopo i controlli
+# di scripts/sito/ (file ammessi, link interni, frase Limited Use, icona uguale a quella dell'app, nessun
+# indirizzo del vecchio backend, service worker che si disinstalla). I controlli girano anche sulle pull
+# request e su main_claude; si pubblica solo da main (push o avvio manuale).
+# La vecchia PWA di Next.js non si pubblica più: site/sw.js toglie il suo service worker e le sue cache
+# dai browser che l'avevano installata.
 name: GitHub Pages
 
 on:
   push:
-    branches: [main]
-    paths: [apps/web/**, .github/workflows/pages.yml]
+    branches: [main, main_claude]
+    paths:
+      - site/**
+      - scripts/sito/**
+      - apps/mobile/assets/icon.png
+      - .github/workflows/pages.yml
+  pull_request:
+    paths:
+      - site/**
+      - scripts/sito/**
+      - apps/mobile/assets/icon.png
+      - .github/workflows/pages.yml
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
+# le pubblicazioni da main passano una alla volta; ogni pull request ha il suo gruppo
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  build:
+  controlli:
+    name: Controlla il sito
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/web
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - id: pages
-        uses: actions/configure-pages@v5
-      - run: npm ci
-      - name: Build
-        env:
-          API_HOST: ${{ vars.API_HOST }}
-          VM_HOST: ${{ secrets.VM_HOST }}
-          NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}
-          NEXT_TELEMETRY_DISABLED: "1"
+      - name: File, testi e link
+        run: python3 -I scripts/sito/controlla_sito.py site
+      - name: Service worker che si disinstalla
         run: |
-          [ -z "$VM_HOST" ] || echo "::add-mask::${VM_HOST//./-}"
-          if [ -z "$API_HOST" ] && [ -n "$VM_HOST" ]; then API_HOST="dressit.${VM_HOST//./-}.sslip.io"; fi
-          if [ -z "$API_HOST" ]; then echo "::warning::Imposta il secret VM_HOST (o la variabile API_HOST): senza, l'app non trova l'API."; fi
-          export NEXT_PUBLIC_API_URL="${API_HOST:-localhost:4000}"
-          echo "API: $NEXT_PUBLIC_API_URL · base path: '${NEXT_PUBLIC_BASE_PATH}'"
-          npm run build
-          touch out/.nojekyll
+          node --check site/sw.js
+          node scripts/sito/test_sw.mjs site/sw.js
+
+  prepara:
+    name: Prepara la pubblicazione
+    needs: controlli
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: apps/web/out
+          path: site
 
-  deploy:
-    needs: build
+  pubblica:
+    name: Pubblica su GitHub Pages
+    needs: prepara
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
