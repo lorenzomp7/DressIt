@@ -7,6 +7,7 @@ Uso: python3 tool/firma_release.py android/app/build.gradle.kts"""
 import os
 import sys
 
+# Se cambi il BLOCCO passa a v2: le cartelle android/ locali con v1 daranno un errore esplicito.
 MARCA = 'firma-dressit v1'
 AGGANCIO = 'signingConfig = signingConfigs.getByName("debug")'
 BLOCCO = '''
@@ -16,6 +17,10 @@ BLOCCO = '''
 // DRESSIT_KEY_ALIAS (GitHub Actions, o PC) oppure dal file android/key.properties (storeFile,
 // storePassword, keyAlias, keyPassword). Senza nessuna delle due resta la chiave di debug:
 // l'APK funziona ma non si installa come aggiornamento sopra uno firmato con la chiave fissa.
+// Tieni il keystore FUORI da android/ (cartella generata, si cancella) con un percorso assoluto:
+// i percorsi relativi partono da android/app/. In key.properties su Windows scrivi il percorso con /
+// oppure \\\\ (Properties legge \\ come escape). Un key.properties incompleto blocca anche le build
+// debug e flutter run.
 val chiave = java.util.Properties()
 val fileChiave = rootProject.file("key.properties")
 if (fileChiave.isFile) fileChiave.inputStream().use { chiave.load(it) }
@@ -51,15 +56,17 @@ def errore(messaggio):
 def main(percorso):
     if not os.path.isfile(percorso):
         errore(f'{percorso} non esiste: android/ è stata creata da un Flutter vecchio (build.gradle in '
-               'Groovy)? Cancella apps/mobile/android e rilancia tool/prepara_android.sh')
+               'Groovy)? Sposta fuori da apps/mobile/android key.properties e il keystore, se ci sono (altrimenti '
+               'la chiave si perde), poi cancella apps/mobile/android e rilancia tool/prepara_android.sh')
     with open(percorso, encoding='utf-8', newline='') as f:
         testo = f.read()
     if MARCA in testo:
         print('Firma della release già configurata')
         return
     if 'firma-dressit' in testo:
-        errore(f'{percorso} ha la firma di una versione precedente dello script: cancella '
-               'apps/mobile/android e rilancia tool/prepara_android.sh')
+        errore(f'{percorso} ha la firma di una versione precedente dello script: sposta fuori da '
+               'apps/mobile/android key.properties e il keystore, se ci sono (altrimenti la chiave si perde), '
+               'poi cancella apps/mobile/android e rilancia tool/prepara_android.sh')
     righe = testo.split('\n')
     pos = [i for i, r in enumerate(righe) if r.strip() == AGGANCIO]
     if len(pos) != 1:

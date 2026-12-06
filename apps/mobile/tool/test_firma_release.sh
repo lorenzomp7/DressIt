@@ -132,7 +132,8 @@ patch "$W/7.gradle.kts"
 [ "$RC" = 0 ] || ko "uscita $RC con CRLF: $OUT"
 grep -q 'firma-dressit v1' "$W/7.gradle.kts" || ko "manca la marca con CRLF"
 [ "$(aggancio "$W/7.gradle.kts")" = 0 ] || ko "con CRLF la riga di aggancio è ancora nel file"
-! grep -q $'[^\r]$' "$W/7.gradle.kts" || ko "con CRLF qualche riga è finita solo con LF"
+[ "$(grep -c $'\r$' "$W/7.gradle.kts")" = "$(wc -l < "$W/7.gradle.kts")" ] \
+  || ko "con CRLF qualche riga è finita solo con LF"
 ok "patch con CRLF, tutte le righe ancora in CRLF"
 
 echo "8. Dentro GitHub Actions"

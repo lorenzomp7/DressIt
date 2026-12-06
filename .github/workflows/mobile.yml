@@ -6,7 +6,10 @@
 # L'APK si firma con la chiave fissa di DressIt, così ogni versione si installa come aggiornamento sopra la
 # precedente: arriva dai secret ANDROID_KEYSTORE_BASE64 (il file .p12 in base64), ANDROID_KEYSTORE_PASSWORD e
 # ANDROID_KEY_ALIAS. Senza i secret il push e l'avvio manuale si fermano con un errore; nelle pull_request
-# (da un fork i secret non arrivano) l'APK si firma con la chiave di debug del runner, con un avviso.
+# senza i secret Android l'APK si firma con la chiave di debug del runner, con un avviso (le pull_request
+# da un fork non ricevono nessun secret e oggi si fermano prima, a «Compila l'APK», per VM_HOST mancante).
+# Mascheramento: ANDROID_KEY_ALIAS è un secret con valore «dressit», quindi GitHub scrive *** al posto di
+# «dressit» in tutti i log (pacchetto, URL): è solo estetico; per questo i percorsi temporanei non contengono «dressit».
 name: App Android
 
 on:
@@ -58,14 +61,14 @@ jobs:
           [ -n "$ANDROID_KEY_ALIAS" ] || mancano="$mancano ANDROID_KEY_ALIAS"
           if [ -n "$mancano" ]; then
             if [ "$EVENTO" = pull_request ]; then
-              echo "::notice::Mancano i secret$mancano (normale nelle pull request da un fork): l'APK è firmato con la chiave di debug del runner e NON si installa come aggiornamento sopra DressIt già installato"
+              echo "::notice::Mancano i secret$mancano in questa pull request: l'APK è firmato con la chiave di debug del runner e NON si installa come aggiornamento sopra DressIt già installato"
               echo "tipo=debug" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             echo "::error::Mancano i secret$mancano (Settings → Secrets and variables → Actions): senza la chiave fissa l'APK non si aggiorna sopra quello installato, quindi la build si ferma"
             exit 1
           fi
-          # cartella fuori dalla workspace, leggibile solo dal runner; nomi senza «dressit» (vedi nota sul mascheramento)
+          # cartella fuori dalla workspace, leggibile solo dal runner; nomi senza «dressit» (vedi la nota sul mascheramento in cima)
           umask 077
           DIR="$RUNNER_TEMP/firma"
           mkdir -p "$DIR"
@@ -85,6 +88,8 @@ jobs:
             || { echo "::error::Il keystore dei secret ha impronta SHA-256 $trovata, attesa $IMPRONTA_SHA256: non è la chiave di DressIt"; exit 1; }
           echo "keystore=$KS" >> "$GITHUB_OUTPUT"
           echo "tipo=fissa" >> "$GITHUB_OUTPUT"
+          # controllata: il .p12 non resta sul disco durante analisi e test, lo riscrive «Scrivi la chiave»
+          rm -rf "$DIR"
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -98,8 +103,22 @@ jobs:
         run: bash tool/test_firma_release.sh
       - name: Prepara Android
         run: bash tool/prepara_android.sh
+      - name: Scrivi la chiave
+        if: steps.firma.outputs.tipo == 'fissa'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS: ${{ steps.firma.outputs.keystore }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$(dirname "$KS")"
+          # come in «Chiave di firma»: il contenuto passa solo nella pipe di printf (comando interno di bash)
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KS" \
+            || { echo "::error::ANDROID_KEYSTORE_BASE64 non è base64 valido (su Windows: [Convert]::ToBase64String([IO.File]::ReadAllBytes('chiave.p12')) in PowerShell, non certutil)"; exit 1; }
       - name: Compila l'APK
         env:
+          # niente daemon Gradle: con la password nelle variabili non deve restare vivo dopo la build
+          GRADLE_OPTS: -Dorg.gradle.daemon=false
           DRESSIT_KEYSTORE: ${{ steps.firma.outputs.keystore }}   # vuoto con la chiave di debug
           DRESSIT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           DRESSIT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
