@@ -219,10 +219,19 @@ def main() -> int:
                 errore(f"privacy: manca «{parola}»")
         if "it" not in p.id or p.id.get("en") != "en":
             errore("privacy: servono le sezioni id=\"it\" e id=\"en\" lang=\"en\"")
-        # il titolare si cambia in un solo punto per lingua
-        n = (sito / "privacy/index.html").read_text(encoding="utf-8").count('class="titolare"')
-        if n != 2:
-            errore(f"privacy: il titolare deve stare in un solo <span class=\"titolare\"> per lingua (trovati {n})")
+        # una volta nella parte italiana e una in quella inglese (dalla <section id="en"> in poi):
+        # la frase Limited Use e lo span del titolare, che così si cambia in un solo punto per lingua
+        sorgente = (sito / "privacy/index.html").read_text(encoding="utf-8")
+        inizio_en = sorgente.find('<section id="en"')
+        if inizio_en >= 0:
+            for lingua, parte in (("italiana", sorgente[:inizio_en]), ("inglese", sorgente[inizio_en:])):
+                q = Pagina()
+                q.feed(parte)
+                q.close()
+                if (n := q.testo().count(LIMITED_USE)) != 1:
+                    errore(f"privacy: la frase Limited Use deve comparire una volta nella parte {lingua} (trovate {n})")
+                if (n := parte.count('class="titolare"')) != 1:
+                    errore(f"privacy: serve un solo <span class=\"titolare\"> nella parte {lingua} (trovati {n})")
 
     if "sw.js" in presenti:
         sw = (sito / "sw.js").read_text(encoding="utf-8")

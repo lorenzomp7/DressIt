@@ -101,14 +101,14 @@
 
 <h2 id="it-terzi">Servizi esterni</h2>
 <div class="tabella">
-<table>
+<table role="table">
 <caption>Servizi che possono ricevere dati quando usi DressIt o questo sito</caption>
-<thead><tr><th scope="col">Servizio</th><th scope="col">Quando</th><th scope="col">Cosa riceve</th><th scope="col">Informativa</th></tr></thead>
-<tbody>
-<tr><td data-label="Servizio">Google: accesso all'account e Google Drive</td><td data-label="Quando">Solo se colleghi il backup su Drive</td><td data-label="Cosa riceve">La richiesta di accesso al tuo account e il file di backup cifrato</td><td data-label="Informativa"><a href="https://policies.google.com/privacy">Privacy di Google</a></td></tr>
-<tr><td data-label="Servizio">Google: ML Kit e Gemini Nano (AICore)</td><td data-label="Quando">Quando l'app analizza una foto o prepara un suggerimento</td><td data-label="Cosa riceve">Dati tecnici di diagnostica e di utilizzo, nessuna foto</td><td data-label="Informativa"><a href="https://developers.google.com/ml-kit/android-data-disclosure">Dati raccolti da ML Kit</a></td></tr>
-<tr><td data-label="Servizio">Open-Meteo</td><td data-label="Quando">Quando l'app mostra il meteo, se hai dato il permesso di posizione</td><td data-label="Cosa riceve">Coordinate della posizione approssimativa e indirizzo IP</td><td data-label="Informativa"><a href="https://open-meteo.com/en/terms">Condizioni di Open-Meteo</a></td></tr>
-<tr><td data-label="Servizio">GitHub</td><td data-label="Quando">Quando visiti questo sito o scarichi l'APK</td><td data-label="Cosa riceve">Indirizzo IP, registrato per sicurezza; per scaricare l'APK, il tuo account GitHub</td><td data-label="Informativa"><a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">Privacy di GitHub</a></td></tr>
+<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Servizio</th><th scope="col" role="columnheader">Quando</th><th scope="col" role="columnheader">Cosa riceve</th><th scope="col" role="columnheader">Informativa</th></tr></thead>
+<tbody role="rowgroup">
+<tr role="row"><td role="cell" data-label="Servizio">Google: accesso all'account e Google Drive</td><td role="cell" data-label="Quando">Solo se colleghi il backup su Drive</td><td role="cell" data-label="Cosa riceve">La richiesta di accesso al tuo account e il file di backup cifrato</td><td role="cell" data-label="Informativa"><a href="https://policies.google.com/privacy">Privacy di Google</a></td></tr>
+<tr role="row"><td role="cell" data-label="Servizio">Google: ML Kit e Gemini Nano (AICore)</td><td role="cell" data-label="Quando">Quando l'app analizza una foto o prepara un suggerimento</td><td role="cell" data-label="Cosa riceve">Dati tecnici di diagnostica e di utilizzo, nessuna foto</td><td role="cell" data-label="Informativa"><a href="https://developers.google.com/ml-kit/android-data-disclosure">Dati raccolti da ML Kit</a></td></tr>
+<tr role="row"><td role="cell" data-label="Servizio">Open-Meteo</td><td role="cell" data-label="Quando">Quando l'app mostra il meteo, se hai dato il permesso di posizione</td><td role="cell" data-label="Cosa riceve">Coordinate della posizione approssimativa e indirizzo IP</td><td role="cell" data-label="Informativa"><a href="https://open-meteo.com/en/terms">Condizioni di Open-Meteo</a></td></tr>
+<tr role="row"><td role="cell" data-label="Servizio">GitHub</td><td role="cell" data-label="Quando">Quando visiti questo sito o scarichi l'APK</td><td role="cell" data-label="Cosa riceve">Indirizzo IP, registrato per sicurezza; per scaricare l'APK, il tuo account GitHub</td><td role="cell" data-label="Informativa"><a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">Privacy di GitHub</a></td></tr>
 </tbody>
 </table>
 </div>
@@ -125,7 +125,7 @@
 <h2 id="it-versioni-precedenti">Versioni di prova precedenti</h2>
 <p>Prima di questa informativa, a questo indirizzo c'era una versione web di prova di DressIt. Quella versione e le versioni di prova dell'app pubblicate finora (comprese quelle che si scaricano oggi da GitHub, finché non esce la nuova versione) funzionano con un account su un server di prova del progetto, che si trova nell'Unione europea. Quel server tratta:</p>
 <ul>
-<li>i dati dell'account: indirizzo email, nome (facoltativo) e password, conservata cifrata;</li>
+<li>i dati dell'account: indirizzo email, nome (facoltativo) e password, conservata solo come hash bcrypt (non leggibile);</li>
 <li>i capi, con le foto e le informazioni che aggiungi, i look e le regole di abbinamento;</li>
 <li>il calendario e la cronologia di cosa hai indossato;</li>
 <li>la posizione, se dai il permesso: l'app la invia al server, che la usa per chiedere il meteo a Open-Meteo.</li>
@@ -202,7 +202,7 @@
 <h3 id="en-earlier">Earlier test versions</h3>
 <p>Before this policy, this address hosted a test web version of DressIt. That version, and the test versions of the app released so far (including those downloadable from GitHub until the new version is released), work with an account on a project test server located in the European Union. That server processes:</p>
 <ul>
-<li>account data: email address, name (optional) and password, stored encrypted;</li>
+<li>account data: email address, name (optional) and password, stored only as a bcrypt hash (not readable);</li>
 <li>your clothes, with the photos and details you add, your looks and matching rules;</li>
 <li>the calendar and history of what you wore;</li>
 <li>your location, if you allow it: the app sends it to the server, which uses it to request the weather from Open-Meteo.</li>
