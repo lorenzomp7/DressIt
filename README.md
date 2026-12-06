@@ -265,6 +265,9 @@ Per provare la fotocamera da telefono in locale serve HTTPS (es. `npx next dev -
    | Variable | `CORS_ORIGIN` | facoltativa, di base `https://lorenzomp7.github.io`; aggiungi qui un eventuale dominio custom del frontend |
    | Secret | `BACKUP_FERNET_KEY` | facoltativa: attiva il backup su Google Drive insieme a `RCLONE_DRIVE_TOKEN` (vedi [deploy/README.md](deploy/README.md#backup-su-google-drive-dressit)) |
    | Secret | `RCLONE_DRIVE_TOKEN` | facoltativa: token OAuth di rclone per il tuo Google Drive |
+   | Secret | `ANDROID_KEYSTORE_BASE64` | chiave fissa dell'APK (workflow `mobile.yml`): il file `.p12` (PKCS12) in base64, su una riga (Linux: `base64 -w0 chiave.p12`; Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes('chiave.p12'))`); senza, la build dell'APK si ferma (nelle pull request usa la chiave di debug) |
+   | Secret | `ANDROID_KEYSTORE_PASSWORD` | password del `.p12`, uguale per file e chiave |
+   | Secret | `ANDROID_KEY_ALIAS` | alias della chiave nel `.p12`: `dressit` |
 
 3. **Settings → Pages → Source: GitHub Actions**.
 4. Da **Actions** lancia *Deploy backend* e poi *GitHub Pages* (*Run workflow*). L'API risponde su

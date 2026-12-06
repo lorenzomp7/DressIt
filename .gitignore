@@ -23,3 +23,9 @@ __pycache__/
 *.apks
 *.xapk
 *.aab
+
+# Chiavi di firma Android: mai nella repo (in CI arrivano dai secret ANDROID_KEYSTORE_* e ANDROID_KEY_ALIAS)
+*.jks
+*.p12
+*.keystore
+key.properties

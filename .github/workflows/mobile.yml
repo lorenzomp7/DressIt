@@ -3,6 +3,10 @@
 # secret VM_HOST (secret e non variabile: GitHub lo nasconde nei log; mai scritto nella repo) e finisce
 # nell'APK con --dart-define=API_URL. La cartella android/ non è nella repo: la genera
 # tool/prepara_android.sh (flutter create, nome «DressIt», permesso Internet, icona).
+# L'APK si firma con la chiave fissa di DressIt, così ogni versione si installa come aggiornamento sopra la
+# precedente: arriva dai secret ANDROID_KEYSTORE_BASE64 (il file .p12 in base64), ANDROID_KEYSTORE_PASSWORD e
+# ANDROID_KEY_ALIAS. Senza i secret il push e l'avvio manuale si fermano con un errore; nelle pull_request
+# (da un fork i secret non arrivano) l'APK si firma con la chiave di debug del runner, con un avviso.
 name: App Android
 
 on:
@@ -29,12 +33,58 @@ jobs:
         working-directory: apps/mobile
     env:
       VM_HOST: ${{ secrets.VM_HOST }}
+      # Impronte del certificato della chiave fissa di DressIt: pubbliche (si leggono da ogni APK).
+      # La SHA-1 60:25:70:58:79:26:8B:0E:CE:2D:80:E8:6C:5B:03:41:F3:A3:C4:52 serve per il client OAuth
+      # Android su Google Cloud (pacchetto it.lorenzomp7.dressit).
+      IMPRONTA_SHA256: "FF:A4:B6:4B:CE:B7:F6:55:4C:37:3B:A9:2C:83:9E:2C:44:ED:D0:F4:ED:B0:62:90:D1:C9:72:32:46:B7:43:3C"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
+      - name: Chiave di firma
+        id: firma
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          EVENTO: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          mancano=""
+          [ -n "$KEYSTORE_BASE64" ] || mancano="$mancano ANDROID_KEYSTORE_BASE64"
+          [ -n "$ANDROID_KEYSTORE_PASSWORD" ] || mancano="$mancano ANDROID_KEYSTORE_PASSWORD"
+          [ -n "$ANDROID_KEY_ALIAS" ] || mancano="$mancano ANDROID_KEY_ALIAS"
+          if [ -n "$mancano" ]; then
+            if [ "$EVENTO" = pull_request ]; then
+              echo "::notice::Mancano i secret$mancano (normale nelle pull request da un fork): l'APK è firmato con la chiave di debug del runner e NON si installa come aggiornamento sopra DressIt già installato"
+              echo "tipo=debug" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::Mancano i secret$mancano (Settings → Secrets and variables → Actions): senza la chiave fissa l'APK non si aggiorna sopra quello installato, quindi la build si ferma"
+            exit 1
+          fi
+          # cartella fuori dalla workspace, leggibile solo dal runner; nomi senza «dressit» (vedi nota sul mascheramento)
+          umask 077
+          DIR="$RUNNER_TEMP/firma"
+          mkdir -p "$DIR"
+          KS="$DIR/chiave.p12"
+          # printf è un comando interno di bash: il contenuto passa nella pipe, mai negli argomenti di un processo
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KS" \
+            || { echo "::error::ANDROID_KEYSTORE_BASE64 non è base64 valido (su Windows: [Convert]::ToBase64String([IO.File]::ReadAllBytes('chiave.p12')) in PowerShell, non certutil)"; exit 1; }
+          # -storepass:env legge la password dalla variabile, non dalla riga di comando
+          keytool -list -v -storetype PKCS12 -keystore "$KS" -alias "$ANDROID_KEY_ALIAS" \
+              -storepass:env ANDROID_KEYSTORE_PASSWORD > "$DIR/keytool.txt" 2>&1 \
+            || { grep -m1 'keytool error' "$DIR/keytool.txt" || true
+                 echo "::error::Il keystore non si apre: controlla ANDROID_KEYSTORE_PASSWORD e ANDROID_KEY_ALIAS e che il file sia PKCS12"; exit 1; }
+          grep -q 'PrivateKeyEntry' "$DIR/keytool.txt" \
+            || { echo "::error::L'alias ANDROID_KEY_ALIAS non contiene una chiave privata"; exit 1; }
+          trovata="$(awk '$1 == "SHA256:" {print $2; exit}' "$DIR/keytool.txt")"
+          [ "$trovata" = "$IMPRONTA_SHA256" ] \
+            || { echo "::error::Il keystore dei secret ha impronta SHA-256 $trovata, attesa $IMPRONTA_SHA256: non è la chiave di DressIt"; exit 1; }
+          echo "keystore=$KS" >> "$GITHUB_OUTPUT"
+          echo "tipo=fissa" >> "$GITHUB_OUTPUT"
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -44,14 +94,24 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Test
         run: flutter test
+      - name: Test della patch di firma
+        run: bash tool/test_firma_release.sh
       - name: Prepara Android
         run: bash tool/prepara_android.sh
       - name: Compila l'APK
+        env:
+          DRESSIT_KEYSTORE: ${{ steps.firma.outputs.keystore }}   # vuoto con la chiave di debug
+          DRESSIT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          DRESSIT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           [ -n "$VM_HOST" ] || { echo "::error::Manca il secret VM_HOST (IP della VM): senza, l'app non trova l'API"; exit 1; }
           echo "::add-mask::${VM_HOST//./-}"
           flutter build apk --release --build-number=${{ github.run_number }} \
             --dart-define=API_URL="https://dressit.${VM_HOST//./-}.sslip.io"
+      - name: Cancella la chiave
+        if: always()
+        working-directory: ${{ runner.temp }}
+        run: rm -rf "$RUNNER_TEMP/firma"
       # Blocca la build se l'APK non si chiama «DressIt» o ha ancora l'icona predefinita di Flutter.
       - name: Controlla nome e icona dell'APK
         run: |
@@ -70,6 +130,36 @@ jobs:
           grep -qE "(mipmap|drawable)/ic_launcher_foreground" risorse.txt \
             || { echo "::error::Manca l'icona di DressIt (ic_launcher_foreground): l'APK ha l'icona predefinita"; exit 1; }
           cp "$APK" DressIt.apk
+      # Con la chiave fissa l'impronta deve essere esattamente quella di DressIt. Le impronte vanno
+      # sempre nel riepilogo del job (la SHA-1 serve per il client OAuth Android su Google Cloud).
+      - name: Controlla la firma dell'APK
+        env:
+          TIPO: ${{ steps.firma.outputs.tipo }}
+        run: |
+          set -euo pipefail
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          "$APKSIGNER" verify --verbose --print-certs "$APK" > firma.txt \
+            || { cat firma.txt; echo "::error::apksigner: la firma dell'APK non è valida"; exit 1; }
+          grep -qx 'Number of signers: 1' firma.txt || { echo "::error::L'APK deve avere un solo firmatario"; exit 1; }
+          due_punti() { tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//'; }
+          SHA256="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' firma.txt | due_punti)"
+          SHA1="$(sed -n 's/^Signer #1 certificate SHA-1 digest: //p' firma.txt | due_punti)"
+          { [ -n "$SHA256" ] && [ -n "$SHA1" ]; } || { echo "::error::apksigner non ha stampato le impronte"; exit 1; }
+          if [ "$TIPO" = fissa ]; then chiave="fissa di DressIt (aggiornabile)"; else chiave="di debug del runner (NON aggiornabile)"; fi
+          {
+            echo "### Firma dell'APK"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Chiave | $chiave |"
+            echo "| SHA-1 | \`$SHA1\` |"
+            echo "| SHA-256 | \`$SHA256\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "SHA-1:   $SHA1"
+          echo "SHA-256: $SHA256"
+          if [ "$TIPO" = fissa ] && [ "$SHA256" != "$IMPRONTA_SHA256" ]; then
+            echo "::error::L'APK è firmato con SHA-256 $SHA256, attesa $IMPRONTA_SHA256"; exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: DressIt-apk
