@@ -21,7 +21,7 @@ PAGINE = {"index.html": BASE, "privacy/index.html": BASE + "privacy/", "404.html
 # Si pubblicano solo questi file: niente file dimenticati nella cartella.
 FILE_AMMESSI = set(PAGINE) | {"stile.css", "sw.js", "icon.png"}
 ICONA_APP = REPO / "apps/mobile/assets/icon.png"
-EMAIL = "il.lori.maino@gmail.com"
+EMAIL = "lorenzomainettipm@gmail.com"
 # formula di Google alla lettera (con «to any other app»)
 LIMITED_USE = ("DressIt's use and transfer to any other app of information received from Google APIs will adhere "
                "to Google API Services User Data Policy, including the Limited Use requirements.")
