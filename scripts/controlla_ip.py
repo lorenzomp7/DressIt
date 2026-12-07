@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """La repo è pubblica: nessun file tracciato da git deve contenere un indirizzo IPv4 pubblico, né scritto per intero
-né dentro un nome sslip.io (con i trattini o con i punti). Prende il posto di apps/api/test/vmHost.test.ts, tolto con
+né dentro un nome sslip.io o nip.io (con i trattini o con i punti). Prende il posto di apps/api/test/vmHost.test.ts, tolto con
 la VM il 07/12/2026.
 
 Ammessi: indirizzi privati, locali e riservati (127.x, 10.x, 192.168.x, 172.16-31.x, 0.0.0.0, documentazione, …) e
@@ -19,7 +19,8 @@ RADICE = Path(__file__).resolve().parents[1]
 ESEMPIO = ipaddress.IPv4Address('130.61.10.20')
 # quattro numeri separati da punti, non attaccati a lettere, cifre o altri punti: «v1.2.3.4» o «1.2.3.4.5» non contano
 IPV4 = re.compile(r'(?<![\w.])(\d{1,3}(?:\.\d{1,3}){3})(?![\w]|\.\d)')
-SSLIP = re.compile(r'(?<![\d-])(\d{1,3}(?:[-.]\d{1,3}){3})\.sslip\.io', re.IGNORECASE)
+# anche con un trattino davanti all'indirizzo: «dressit-130-61-10-20.sslip.io»
+SSLIP = re.compile(r'(?<!\d)(\d{1,3}(?:[-.]\d{1,3}){3})\.(?:sslip|nip)\.io', re.IGNORECASE)
 SALTA = ('package-lock.json',)
 
 
@@ -41,16 +42,13 @@ def problemi(percorso, nome):
         return []
     if b'\0' in dati[:8192]:
         return []  # file binario
-    try:
-        testo = dati.decode('utf-8')
-    except UnicodeDecodeError:
-        return []
+    testo = dati.decode('utf-8', errors='replace')  # anche i file non UTF-8 si controllano
     trovati = []
     for n, riga in enumerate(testo.splitlines(), 1):
         for m in SSLIP.finditer(riga):
-            # ogni nome sslip.io con un indirizzo diverso dall'esempio, anche privato: sslip.io serve solo alla VM
+            # ogni nome sslip.io o nip.io con un indirizzo diverso dall'esempio, anche privato: servivano solo alla VM
             if m.group(1).replace('-', '.') != str(ESEMPIO):
-                trovati.append(f'{nome}:{n}: nome sslip.io con un indirizzo vero ({m.group(0)})')
+                trovati.append(f'{nome}:{n}: nome sslip.io/nip.io con un indirizzo vero ({m.group(0)})')
         for m in IPV4.finditer(riga):
             if pubblico(m.group(1)):
                 trovati.append(f'{nome}:{n}: indirizzo IPv4 pubblico ({m.group(1)})')

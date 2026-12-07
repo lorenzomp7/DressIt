@@ -1,5 +1,9 @@
 # DressIt 👗✨
 
+> **Stato (7 dicembre 2026):** il server di prova è spento (VM e Render tolti). Le versioni 1.x dell'APK usavano quel
+> server: non funzionano più finché non esce la 2.0.0, tutta sul telefono e senza account. Il resto di questo README
+> descrive la versione 1.x e il codice tenuto come riferimento (`apps/api`, `apps/web`).
+
 Fotografa i tuoi vestiti, l'AI li cataloga e ti suggerisce outfit in base a meteo, occasione, stile e capi indossati nei giorni precedenti.
 
 ## Funzionalità
@@ -15,7 +19,7 @@ Fotografa i tuoi vestiti, l'AI li cataloga e ti suggerisce outfit in base a mete
 
 ## Primi passi
 
-1. Installa l'APK di DressIt (vedi *Pubblicazione*) e crea un account.
+1. La 2.0.0, tutta sul telefono e senza account, è in arrivo; le versioni 1.x non funzionano più (vedi lo stato in cima).
 2. Aggiungi le foto dei tuoi capi e controlla i tag riconosciuti dall'AI.
 3. Apri la chat e descrivi l'occasione, ad esempio «Un outfit casual per l'ufficio».
 4. Consenti la posizione se vuoi consigli basati sul meteo.
@@ -246,9 +250,6 @@ Per provare la fotocamera da telefono in locale serve HTTPS (es. `npx next dev -
 
 - **Sito** → GitHub Pages, <https://lorenzomp7.github.io/DressIt/>: home e [informativa sulla privacy](https://lorenzomp7.github.io/DressIt/privacy/), file statici di `site/` (workflow `pages.yml`, a ogni push su `main` che tocca `site/`). La vecchia PWA di `apps/web` non si pubblica più.
 - **App Android** → l'APK lo compila e lo firma il workflow `mobile.yml` a ogni push su `main` che tocca `apps/mobile`.
-
-> **Stato (7 dicembre 2026):** il server di prova è spento (VM e Render tolti). Le versioni 1.x dell'APK usavano quel
-> server: non funzionano più finché non esce la 2.0.0, tutta sul telefono.
 
 La VM e la riserva su Render non ci sono più: `apps/api` e `apps/web` restano nella repo come riferimento e si avviano
 in locale (vedi *Sviluppo locale*; le variabili d'ambiente dell'API sono descritte in `apps/api/.env.example`).
