@@ -10,19 +10,18 @@ Fotografa i tuoi vestiti, l'AI li cataloga e ti suggerisce outfit in base a mete
 - **Meteo facoltativo:** la posizione permette di adattare i consigli alle condizioni locali.
 - **Memoria degli utilizzi:** conferma «Indosso questo oggi» per aiutare lo stylist a variare capi e combinazioni.
 - **Regole «Non abbinare»:** due capi precisi (dalla pagina del capo) o due tipi di capo (es. sandali e cappotto, dalla pagina «Non abbinare») che lo stylist non propone mai insieme.
-- **PWA per smartphone:** utilizzabile dal browser e aggiungibile alla schermata Home su Android e iPhone.
+- **App Android:** si installa dall'APK compilato dal workflow «App Android» (vedi *Pubblicazione*); la vecchia versione web (PWA) non si pubblica più.
 - **Pannello amministratore:** statistiche, utenti, capi e monitoraggio delle chiamate AI.
 
 ## Primi passi
 
-1. Apri l'indirizzo del frontend fornito dal tuo deploy e crea un account.
+1. Installa l'APK di DressIt (vedi *Pubblicazione*) e crea un account.
 2. Aggiungi le foto dei tuoi capi e controlla i tag riconosciuti dall'AI.
 3. Apri la chat e descrivi l'occasione, ad esempio «Un outfit casual per l'ufficio».
 4. Consenti la posizione se vuoi consigli basati sul meteo.
 5. Quando scegli una proposta, premi **Indosso questo oggi** per registrarla.
 
-Su iPhone, apri il sito in Safari e usa **Condividi → Aggiungi alla schermata Home**.
-Su Android, usa l'opzione di installazione o aggiunta alla schermata Home del browser.
+DressIt è un'app solo per Android: non c'è una versione per iPhone e la vecchia versione web non si pubblica più.
 Le funzioni di account, guardaroba e AI richiedono la connessione Internet.
 
 ## Memoria dei capi indossati
@@ -95,7 +94,8 @@ Open-Meteo.
 
 | Livello | Scelta | Motivo |
 |---|---|---|
-| Frontend | **Next.js 16 (App Router, export statico) + React 19 + Tailwind CSS 4**, pubblicato su **GitHub Pages** | PWA installabile (manifest + service worker), `<input capture>` per la fotocamera nativa, tema chiaro/scuro |
+| App | **Flutter** (`apps/mobile`), APK per Android dal workflow «App Android» | firmata sempre con la stessa chiave: ogni versione si installa sopra la precedente |
+| Frontend | **Next.js 16 (App Router, export statico) + React 19 + Tailwind CSS 4** (`apps/web`), vecchia versione web non più pubblicata | PWA (manifest + service worker), `<input capture>` per la fotocamera nativa, tema chiaro/scuro |
 | Backend | **Node 22 + Fastify 5 + TypeScript** | veloce, multipart nativo, rate limiting e JWT come plugin ufficiali |
 | AI | **Google Gemini (`gemini-3.8-flash`) via `@google/genai`** | un solo modello multimodale per vision e ragionamento, veloce ed economico; **output JSON vincolato** da schema (`responseJsonSchema`) e rivalidato con Zod |
 | Database | **PostgreSQL 16** + `pg` + migration SQL | array nativi (`TEXT[]`) per colori/tag/stagioni |
@@ -110,7 +110,9 @@ Open-Meteo.
 ```
 DressIt/
 ├── .github/workflows/ci.yml     # CI: typecheck + build di api e web su ogni PR
-├── .github/workflows/pages.yml  # build del frontend e pubblicazione su GitHub Pages
+├── .github/workflows/pages.yml  # controlli e pubblicazione del sito (site/) su GitHub Pages
+├── .github/workflows/mobile.yml # App Android: analisi, test, APK firmato
+├── site/                        # sito su GitHub Pages: home e informativa sulla privacy
 ├── docker-compose.yml           # Postgres per lo sviluppo locale
 ├── apps/
 │   ├── api/                     # Backend Fastify
@@ -244,6 +246,9 @@ Per provare la fotocamera da telefono in locale serve HTTPS (es. `npx next dev -
 
 - **Sito** → GitHub Pages, <https://lorenzomp7.github.io/DressIt/>: home e [informativa sulla privacy](https://lorenzomp7.github.io/DressIt/privacy/), file statici di `site/` (workflow `pages.yml`, a ogni push su `main` che tocca `site/`). La vecchia PWA di `apps/web` non si pubblica più.
 - **App Android** → l'APK lo compila e lo firma il workflow `mobile.yml` a ogni push su `main` che tocca `apps/mobile`.
+
+> **Stato (7 dicembre 2026):** il server di prova è spento (VM e Render tolti). Le versioni 1.x dell'APK usavano quel
+> server: non funzionano più finché non esce la 2.0.0, tutta sul telefono.
 
 La VM e la riserva su Render non ci sono più: `apps/api` e `apps/web` restano nella repo come riferimento e si avviano
 in locale (vedi *Sviluppo locale*; le variabili d'ambiente dell'API sono descritte in `apps/api/.env.example`).

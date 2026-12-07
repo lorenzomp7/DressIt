@@ -89,6 +89,17 @@ jobs:
       - name: Audit dipendenze di produzione
         run: npm audit --omit=dev --audit-level=high
 
+  ip:
+    name: ip · nessun indirizzo IP pubblico nella repo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # La repo è pubblica: nessun IPv4 pubblico né nome sslip.io vero nei file tracciati (esempio ammesso 130.61.10.20).
+      - name: Controllo degli indirizzi
+        run: python3 -I scripts/controlla_ip.py
+      - name: Prova dello script
+        run: bash scripts/test_controlla_ip.sh
+
   apk:
     name: apk · bozza delle schede delle app analizzate
     runs-on: ubuntu-latest

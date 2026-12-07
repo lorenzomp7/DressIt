@@ -213,7 +213,7 @@ def main() -> int:
             errore("privacy: manca, identica, la frase Limited Use richiesta da Google")
         if URL_NORME_GOOGLE not in p.ancore:
             errore(f"privacy: manca il link a {URL_NORME_GOOGLE}")
-        for parola in (EMAIL, SCOPE_DRIVE, "6 dicembre 2026", "December 6, 2026",
+        for parola in (EMAIL, SCOPE_DRIVE, "7 dicembre 2026", "December 7, 2026",
                        "ML Kit", "Gemini Nano", "Open-Meteo", "GitHub"):
             if parola not in t:
                 errore(f"privacy: manca «{parola}»")
