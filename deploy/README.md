@@ -42,12 +42,10 @@ aggiornano da soli.
 
 ## Chiavi su Render (server di riserva)
 
-Le chiavi del server si scrivono solo nei secret di GitHub: la VM le riceve da **Deploy backend**, Render dal workflow
-**Chiavi su Render** (`.github/workflows/chiavi-render.yml`), che le copia nell'Environment del servizio di riserva e,
-solo se qualcosa è cambiato, avvia un deploy. Render prende il codice da GitHub senza passare dalle Actions e i secret
-non li vede: per questo serve il workflow. Una volta sola: secret `RENDER_API_KEY` (Render → Account Settings → API
-Keys). Chiavi copiate: `JWT_SECRET` (obbligatoria, la stessa della VM), `BACKUP_FERNET_KEY` e `RCLONE_DRIVE_TOKEN` (gli
-stessi del backup) e `CLOUDINARY_URL`. `GEMINI_API_KEY` no: la riserva è in sola lettura. `POSTGRES_PASSWORD` resta solo
+La VM riceve le chiavi dai secret di GitHub con **Deploy backend**. Render prende il codice da GitHub senza passare
+dalle Actions e i secret non li vede: le chiavi del servizio di riserva si scrivono a mano nel suo Environment su Render,
+se servono: `JWT_SECRET` (la stessa della VM; alla creazione Render ne genera una a caso), `BACKUP_FERNET_KEY` e
+`RCLONE_DRIVE_TOKEN` (gli stessi del backup) e `CLOUDINARY_URL`. `GEMINI_API_KEY` no: la riserva è in sola lettura. `POSTGRES_PASSWORD` resta solo
 sulla VM.
 
 ## Riserva su Render in sola lettura
@@ -69,8 +67,7 @@ scrive nel log. I dati sono quelli dell'ultimo backup (uno al giorno, foto una v
 quello gratuito scade dopo 30 giorni. Sul piano Free il servizio si addormenta dopo 15 minuti senza richieste e il
 risveglio dura di più per il ripristino.
 
-Creazione (una volta sola): Render → New → Blueprint → `lorenzomp7/DressIt`, branch `main`; poi id e nome del servizio
-vanno in `chiavi-render.yml`. Prova locale dello script: `deploy/render/avvio.sh` con un Postgres 16 e un backup fatto da
+Creazione (una volta sola): Render → New → Blueprint → `lorenzomp7/DressIt`, branch `main`. Prova locale dello script: `deploy/render/avvio.sh` con un Postgres 16 e un backup fatto da
 `backup.sh once` (vedi `apps/api/test/render.test.ts` per cosa controlla la CI).
 
 ## Indirizzi

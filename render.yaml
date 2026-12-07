@@ -9,9 +9,8 @@
 #
 # Creazione (una volta sola): Render → New → Blueprint → repo lorenzomp7/DressIt, branch main.
 # Il nome del servizio non va cambiato: con un nome nuovo il Blueprint creerebbe un secondo servizio.
-# Le chiavi non si scrivono su Render: le copia dai secret di GitHub il workflow «Chiavi su Render» (chiavi-render.yml).
-# JWT_SECRET alla creazione la genera Render a caso (generateValue), così l'API parte subito; il workflow la sostituisce
-# con quella della VM.
+# Le chiavi senza valore (sync: false) si scrivono a mano nell'Environment del servizio su Render, se servono.
+# JWT_SECRET alla creazione la genera Render a caso (generateValue), così l'API parte subito.
 # Campi: https://render.com/docs/blueprint-spec
 services:
   - type: web

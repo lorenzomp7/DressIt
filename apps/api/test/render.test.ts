@@ -1,4 +1,4 @@
-// Riserva su Render (render.yaml, deploy/render): immagine, chiavi dal workflow «Chiavi su Render», sola lettura.
+// Riserva su Render (render.yaml, deploy/render): immagine, chiavi mai scritte nella repo, sola lettura.
 // render.yaml si legge con espressioni regolari, senza dipendenze in più.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -10,10 +10,8 @@ const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const RENDER = read("render.yaml");
 const DOCKERFILE = read("deploy/render/Dockerfile");
 const AVVIO = read("deploy/render/avvio.sh");
-const WORKFLOW = read(".github/workflows/chiavi-render.yml");
 
 const field = (name: string) => RENDER.match(new RegExp(`^\\s+${name}:\\s*(\\S+)\\s*$`, "m"))?.[1];
-const listOf = (name: string) => (WORKFLOW.match(new RegExp(`${name}:\\s*"([^"]*)"`))?.[1] ?? "").split(/\s+/).filter(Boolean);
 
 test("Blueprint: Docker dalla cartella principale con deploy/render/Dockerfile, piano Free", () => {
   assert.equal(field("runtime"), "docker");
@@ -42,18 +40,11 @@ test("la porta di Render è quella dell'API", () => {
   assert.match(DOCKERFILE, /PORT=4000/);
 });
 
-test("JWT_SECRET generata da Render e poi copiata dal workflow; chiavi del backup mai scritte nella repo", () => {
+test("JWT_SECRET generata da Render; chiavi del backup mai scritte nella repo", () => {
   assert.match(RENDER, /- key: JWT_SECRET\s*\n\s+generateValue: true/);
   for (const key of ["BACKUP_FERNET_KEY", "RCLONE_DRIVE_TOKEN", "CLOUDINARY_URL"]) {
     assert.match(RENDER, new RegExp(`- key: ${key}\\s*\\n\\s+sync: false`), key);
   }
-  const chiavi = listOf("CHIAVI");
-  for (const key of ["JWT_SECRET", "BACKUP_FERNET_KEY", "RCLONE_DRIVE_TOKEN"]) {
-    assert.ok(chiavi.includes(key), key);
-    assert.ok(WORKFLOW.includes(`${key}: \${{ secrets.${key} }}`), key);
-  }
-  assert.deepEqual(listOf("OBBLIGATORIE"), ["JWT_SECRET"]);
-  assert.ok(!chiavi.includes("GEMINI_API_KEY"), "la riserva è in sola lettura: l'AI non serve");
 });
 
 test("avvio: ripristino dell'ultimo backup, ruolo in sola lettura, API con READ_ONLY=1", () => {

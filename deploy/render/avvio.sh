@@ -3,7 +3,7 @@
 # poi l'API in sola lettura. Gira a ogni avvio e a ogni risveglio del piano Free: il disco di Render non resta, quindi
 # i dati sono sempre quelli dell'ultimo backup su Drive (uno al giorno, deploy/backup).
 #
-# Variabili (render.yaml, copiate da «Chiavi su Render»): JWT_SECRET (la stessa della VM: chi ha fatto l'accesso sulla
+# Variabili (render.yaml, scritte a mano nell'Environment del servizio su Render): JWT_SECRET (la stessa della VM: chi ha fatto l'accesso sulla
 # VM resta dentro), BACKUP_FERNET_KEY e RCLONE_DRIVE_TOKEN (gli stessi del backup della VM). Senza le due chiavi del
 # backup, o se il ripristino non riesce, l'API parte con il database vuoto e lo scrive nel log.
 set -eu
