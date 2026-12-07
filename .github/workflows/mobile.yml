@@ -1,13 +1,11 @@
 # App Android di DressIt (Flutter, apps/mobile): analisi, test e APK a ogni push che la tocca.
-# L'app parla con l'API sulla VM: l'indirizzo dressit.<IP con i trattini>.sslip.io si costruisce dal
-# secret VM_HOST (secret e non variabile: GitHub lo nasconde nei log; mai scritto nella repo) e finisce
-# nell'APK con --dart-define=API_URL. La cartella android/ non è nella repo: la genera
+# La VM non c'è più: l'APK non riceve l'indirizzo di nessuna API (--dart-define=API_URL non si passa).
+# La cartella android/ non è nella repo: la genera
 # tool/prepara_android.sh (flutter create, nome «DressIt», permesso Internet, icona).
 # L'APK si firma con la chiave fissa di DressIt, così ogni versione si installa come aggiornamento sopra la
 # precedente: arriva dai secret ANDROID_KEYSTORE_BASE64 (il file .p12 in base64), ANDROID_KEYSTORE_PASSWORD e
 # ANDROID_KEY_ALIAS. Senza i secret il push e l'avvio manuale si fermano con un errore; nelle pull_request
-# senza i secret Android l'APK si firma con la chiave di debug del runner, con un avviso (le pull_request
-# da un fork non ricevono nessun secret e oggi si fermano prima, a «Compila l'APK», per VM_HOST mancante).
+# senza i secret Android (per esempio da un fork) l'APK si firma con la chiave di debug del runner, con un avviso.
 # Mascheramento: ANDROID_KEY_ALIAS è un secret con valore «dressit», quindi GitHub scrive *** al posto di
 # «dressit» in tutti i log (pacchetto, URL): è solo estetico; per questo i percorsi temporanei non contengono «dressit».
 name: App Android
@@ -35,7 +33,6 @@ jobs:
       run:
         working-directory: apps/mobile
     env:
-      VM_HOST: ${{ secrets.VM_HOST }}
       # Impronte del certificato della chiave fissa di DressIt: pubbliche (si leggono da ogni APK).
       # La SHA-1 60:25:70:58:79:26:8B:0E:CE:2D:80:E8:6C:5B:03:41:F3:A3:C4:52 serve per il client OAuth
       # Android su Google Cloud (pacchetto it.lorenzomp7.dressit).
@@ -122,11 +119,7 @@ jobs:
           DRESSIT_KEYSTORE: ${{ steps.firma.outputs.keystore }}   # vuoto con la chiave di debug
           DRESSIT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           DRESSIT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        run: |
-          [ -n "$VM_HOST" ] || { echo "::error::Manca il secret VM_HOST (IP della VM): senza, l'app non trova l'API"; exit 1; }
-          echo "::add-mask::${VM_HOST//./-}"
-          flutter build apk --release --build-number=${{ github.run_number }} \
-            --dart-define=API_URL="https://dressit.${VM_HOST//./-}.sslip.io"
+        run: flutter build apk --release --build-number=${{ github.run_number }}
       - name: Cancella la chiave
         if: always()
         working-directory: ${{ runner.temp }}

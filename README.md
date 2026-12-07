@@ -98,10 +98,10 @@ Open-Meteo.
 | Frontend | **Next.js 16 (App Router, export statico) + React 19 + Tailwind CSS 4**, pubblicato su **GitHub Pages** | PWA installabile (manifest + service worker), `<input capture>` per la fotocamera nativa, tema chiaro/scuro |
 | Backend | **Node 22 + Fastify 5 + TypeScript** | veloce, multipart nativo, rate limiting e JWT come plugin ufficiali |
 | AI | **Google Gemini (`gemini-3.8-flash`) via `@google/genai`** | un solo modello multimodale per vision e ragionamento, veloce ed economico; **output JSON vincolato** da schema (`responseJsonSchema`) e rivalidato con Zod |
-| Database | **PostgreSQL 16** (container sulla VM Oracle) + `pg` + migration SQL | dati su volume persistente, non raggiungibile da Internet; array nativi (`TEXT[]`) per colori/tag/stagioni |
-| Immagini | **Disco della VM** (volume Docker) o **Cloudinary** | sulla VM le foto restano tra un riavvio e l'altro; Cloudinary aggiunge CDN e ridimensionamento |
+| Database | **PostgreSQL 16** + `pg` + migration SQL | array nativi (`TEXT[]`) per colori/tag/stagioni |
+| Immagini | **Disco locale** o **Cloudinary** | Cloudinary aggiunge CDN e ridimensionamento |
 | Meteo | **Open-Meteo** | gratuito, senza API key |
-| Deploy | **GitHub Pages + VM Oracle Cloud Always Free** (Docker + Caddy) | 0 €/mese, API sempre accesa, HTTPS automatico; tutto dai workflow GitHub Actions |
+| Pubblicazione | **GitHub Pages** (sito statico) e **APK** firmato da GitHub Actions | 0 €/mese, tutto dai workflow GitHub Actions |
 
 > Il modello è configurabile con `GEMINI_MODEL` (default `gemini-3.8-flash`). Se Gemini blocca una richiesta per i filtri di sicurezza o la risposta non rispetta lo schema, l'API restituisce un errore chiaro invece di salvare dati sbagliati.
 
@@ -111,8 +111,6 @@ Open-Meteo.
 DressIt/
 ├── .github/workflows/ci.yml     # CI: typecheck + build di api e web su ogni PR
 ├── .github/workflows/pages.yml  # build del frontend e pubblicazione su GitHub Pages
-├── .github/workflows/deploy-backend.yml # API + Postgres sulla VM Oracle
-├── deploy/                      # compose, Caddy e guida della VM (deploy/README.md)
 ├── docker-compose.yml           # Postgres per lo sviluppo locale
 ├── apps/
 │   ├── api/                     # Backend Fastify
@@ -172,7 +170,7 @@ DressIt/
 | `POST` | `/mismatch-rules` | `{ kind: "capo", itemIds: [a, b] }` o `{ kind: "categoria", a: { category, subcategory? }, b }` → `{ rule, created }`: 201 nuova, 200 già presente, 404 capo non tuo, 409 oltre 100 |
 | `DELETE` | `/mismatch-rules/:id` | elimina una regola |
 | `POST` | `/mcp` | server MCP (Streamable HTTP, senza sessioni) con `list_items`, `suggest_outfit`, `log_wear`: vedi sotto |
-| `GET` | `/health` | health check (usato dal workflow di deploy) |
+| `GET` | `/health` | health check |
 | `GET` | `/admin/stats` · `/admin/users` · `/admin/items` | **solo admin**: statistiche, utenti, ultimi capi analizzati |
 | `DELETE` | `/admin/users/:id` | **solo admin**: elimina un account con tutti i suoi capi e immagini |
 
@@ -194,7 +192,7 @@ trattalo come una password. Ogni strumento vede solo i capi dell'utente del toke
 nessun costo in più.
 
 ```bash
-API=https://dressit.<IP con i trattini>.sslip.io        # o il tuo API_HOST
+API=http://localhost:4000                     # l'API in locale (vedi Sviluppo locale)
 TOKEN=$(curl -s "$API/auth/login" -H 'content-type: application/json' \
   -d '{"email":"tu@esempio.it","password":"…"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
 claude mcp add --transport http dressit "$API/mcp" --header "Authorization: Bearer $TOKEN"   # Claude Code
@@ -212,7 +210,7 @@ Richiede Node.js 22+, npm e Docker per il database. Esegui i comandi dalla radic
 docker compose up -d                          # Postgres su :5432
 
 cd apps/api
-cp .env.example .env                          # inserisci GEMINI_API_KEY e JWT_SECRET
+cp .env.example .env                          # compila le variabili obbligatorie del file
 npm ci
 npm run build
 node --env-file=.env dist/db/migrate.js
@@ -240,80 +238,40 @@ docker compose exec db createdb -U dressit dressit_test
 TEST_DATABASE_URL=postgres://dressit:dressit@127.0.0.1:5432/dressit_test npm test
 ```
 
-Per provare la fotocamera da telefono in locale serve HTTPS (es. `npx next dev --experimental-https` o un tunnel tipo ngrok); in produzione HTTPS c'è già (GitHub Pages per il frontend, Caddy con Let's Encrypt per l'API).
+Per provare la fotocamera da telefono in locale serve HTTPS (es. `npx next dev --experimental-https` o un tunnel tipo ngrok).
 
-## Deploy (gratuito: GitHub Pages + VM Oracle)
+## Pubblicazione (gratuita: GitHub Pages e APK)
 
 - **Sito** → GitHub Pages, <https://lorenzomp7.github.io/DressIt/>: home e [informativa sulla privacy](https://lorenzomp7.github.io/DressIt/privacy/), file statici di `site/` (workflow `pages.yml`, a ogni push su `main` che tocca `site/`). La vecchia PWA di `apps/web` non si pubblica più.
-- **API + PostgreSQL** → una VM Oracle Cloud *Always Free* condivisa con gli altri progetti, 0 €/mese, sempre accesa
-  (workflow `deploy-backend.yml`, a ogni push su `main` che tocca `apps/api` o `deploy`).
+- **App Android** → l'APK lo compila e lo firma il workflow `mobile.yml` a ogni push su `main` che tocca `apps/mobile`.
 
-1. **Crea la VM** una volta sola seguendo [deploy/README.md](deploy/README.md).
-2. In **Settings → Secrets and variables → Actions** del repo:
+La VM e la riserva su Render non ci sono più: `apps/api` e `apps/web` restano nella repo come riferimento e si avviano
+in locale (vedi *Sviluppo locale*; le variabili d'ambiente dell'API sono descritte in `apps/api/.env.example`).
+
+1. In **Settings → Secrets and variables → Actions** del repo servono solo i secret della firma dell'APK:
 
    | Tipo | Nome | Valore |
    |---|---|---|
-   | Secret | `VM_HOST` | IP pubblico della VM (secret e non variabile: GitHub lo nasconde nei log) |
-   | Secret | `VM_SSH_KEY` | chiave privata SSH della VM |
-   | Secret | `POSTGRES_PASSWORD` | password del database, solo lettere e numeri (es. `openssl rand -hex 24`) |
-   | Secret | `JWT_SECRET` | almeno 32 caratteri casuali (es. `openssl rand -hex 32`) |
-   | Secret | `GEMINI_API_KEY` | da [Google AI Studio](https://aistudio.google.com/apikey) → *Create API key*; facoltativa: senza, l'app parte con l'AI spenta (aggiunta dei capi e stylist rispondono «Assistente AI non attivo») |
-   | Secret | `CLOUDINARY_URL` | facoltativa: `cloudinary://<key>:<secret>@<cloud_name>`; senza, le foto restano sul disco della VM |
-   | Variable | `ADMIN_EMAILS` | email degli amministratori, separate da virgola |
-   | Variable | `GEMINI_MODEL` | facoltativa, di base `gemini-3.8-flash` |
-   | Variable | `API_HOST` | facoltativa: dominio tuo per l'API (record DNS `A` verso la VM) |
-   | Variable | `CORS_ORIGIN` | facoltativa, di base `https://lorenzomp7.github.io`; aggiungi qui un eventuale dominio custom del frontend |
-   | Secret | `BACKUP_FERNET_KEY` | facoltativa: attiva il backup su Google Drive insieme a `RCLONE_DRIVE_TOKEN` (vedi [deploy/README.md](deploy/README.md#backup-su-google-drive-dressit)) |
-   | Secret | `RCLONE_DRIVE_TOKEN` | facoltativa: token OAuth di rclone per il tuo Google Drive |
    | Secret | `ANDROID_KEYSTORE_BASE64` | chiave fissa dell'APK (workflow `mobile.yml`): il file `.p12` (PKCS12) in base64, su una riga (Linux: `base64 -w0 chiave.p12`; Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes('chiave.p12'))`); senza, la build dell'APK si ferma (nelle pull request senza questi secret usa la chiave di debug) |
    | Secret | `ANDROID_KEYSTORE_PASSWORD` | password del `.p12`, uguale per file e chiave |
    | Secret | `ANDROID_KEY_ALIAS` | alias della chiave nel `.p12`: `dressit` |
 
-3. **Settings → Pages → Source: GitHub Actions**.
-4. Da **Actions** lancia *Deploy backend* e poi *GitHub Pages* (*Run workflow*). L'API risponde su
-   `https://dressit.<IP con i trattini>.sslip.io` e applica le migration all'avvio; il frontend la usa in automatico.
-5. L'app si installa dall'APK: workflow *App Android* → ultima esecuzione riuscita → allegato `DressIt-apk` (serve l'accesso a GitHub). Il sito <https://lorenzomp7.github.io/DressIt/> ha la home e l'informativa sulla privacy.
+2. **Settings → Pages → Source: GitHub Actions**.
+3. L'app si installa dall'APK: workflow *App Android* → ultima esecuzione riuscita → allegato `DressIt-apk` (serve l'accesso a GitHub). Il sito <https://lorenzomp7.github.io/DressIt/> ha la home e l'informativa sulla privacy.
 
 ### Accesso admin
 
-1. Imposta la variabile `ADMIN_EMAILS` con la tua email (più email separate da virgola) e rilancia *Deploy backend*.
+1. Imposta `ADMIN_EMAILS` nell'`.env` dell'API con la tua email (più email separate da virgola) e riavvia l'API.
 2. Nell'app **registrati** (o accedi) con quella email: in alto a destra nell'armadio compare l'icona 🛡️ che apre `/admin`.
 3. Il pannello mostra:
    - **Panoramica:** utenti e capi totali/ultimi 7 giorni, chiamate AI con tasso d'errore e latenza media/p95 (analisi foto e stylist separati), capi per categoria, ultimi errori AI.
    - **Utenti:** elenco con numero di capi e chiamate AI; puoi vederne i capi o eliminare l'account.
    - **Capi:** gli ultimi capi caricati con foto e tag generati dall'AI, per valutarne la qualità.
 
-Il ruolo è verificato a ogni richiesta dal backend: togliendo un'email da `ADMIN_EMAILS` l'accesso viene revocato al deploy successivo. Nessuna password admin è scritta nel codice.
+Il ruolo è verificato a ogni richiesta dal backend: togliendo un'email da `ADMIN_EMAILS` l'accesso viene revocato al riavvio successivo. Nessuna password admin è scritta nel codice.
 
-### Variabili d'ambiente dell'API
+### Note sull'API
 
-Sulla VM le imposta il workflow a partire da secret e variabili del repo (`deploy/compose.yml`).
-
-| Variabile | Da dove arriva | Note |
-|---|---|---|
-| `DATABASE_URL` | automatica | Postgres nel container `dressit-db`, rete interna, nessun SSL necessario |
-| `JWT_SECRET` | secret | obbligatoria |
-| `GEMINI_API_KEY` | secret | facoltativa: senza, l'AI resta spenta (503 «Assistente AI non attivo») |
-| `CLOUDINARY_URL` | secret | facoltativa |
-| `ADMIN_EMAILS`, `GEMINI_MODEL` | variabili | facoltative |
-| `GUEST_INACTIVE_DAYS` | variabile, di base `90` | giorni dopo l'ultimo uso in cui scade l'accesso di un ospite; ogni notte gli ospiti più vecchi vengono cancellati con le foto (gli account mai) |
-| `CORS_ORIGIN` | variabile, di base `https://lorenzomp7.github.io` | lista separata da virgole |
-| `PUBLIC_API_URL` | automatica (`https://` + host dell'API) | usata per gli URL delle immagini salvate su disco |
-| `GEMINI_BASE_URL` | opzionale | endpoint alternativo (proxy aziendale o mock per i test) |
-| `DATABASE_SSL` | opzionale | `true` solo con un Postgres gestito esterno |
-
-Il frontend legge `NEXT_PUBLIC_API_URL` (host dell'API) e `NEXT_PUBLIC_BASE_PATH` (`/DressIt`) **in fase di build**:
-li imposta `pages.yml`; se cambi `VM_HOST` o `API_HOST` rilancia *GitHub Pages*.
-
-### Note per la produzione
-
-- **Sempre online:** l'API gira 24/7 sulla VM (niente sleep, niente keep-alive). GitHub Pages non permette
-  header HTTP personalizzati: `nosniff` lo imposta già GitHub, `Referrer-Policy` è ora un tag `<meta>` nella
-  pagina, `Permissions-Policy` non è più applicato (la fotocamera la chiede comunque il browser).
-- **Backup:** con i secret `BACKUP_FERNET_KEY` e `RCLONE_DRIVE_TOKEN` il container `dressit-backup` salva
-  ogni notte il database (e ogni settimana le foto) su Google Drive, cifrati, con 30 giorni di conservazione.
-  Attivazione, controlli e ripristino sono in [deploy/README.md](deploy/README.md#backup-su-google-drive-dressit).
-  Copia manuale al volo: `sudo docker exec dressit-db pg_dump -U dressit dressit > dressit.sql`.
 - **Sicurezza:** password con bcrypt (cost 12), JWT a 30 giorni (ospiti: 90 giorni dall'ultimo uso, rinnovati all'apertura dell'app), rate limit globale e più stretto su login e AI, metadati EXIF/GPS rimossi dalle foto, ID restituiti dall'AI verificati contro il DB, ENV validate all'avvio.
 - **Costi AI:** il tagging usa `thinkingLevel: LOW` su immagini da 1024px; lo stylist usa `thinkingLevel: MEDIUM` e mette istruzioni + guardaroba (che cambiano di rado) all'inizio del prompt, così la cache implicita di Gemini li riutilizza.
 

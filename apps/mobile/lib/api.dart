@@ -8,8 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
 
-/// Indirizzo dell'API sulla VM: lo passa la compilazione (`--dart-define=API_URL=...`, workflow
-/// mobile.yml, dal secret VM_HOST). Senza, l'API in locale per lo sviluppo con l'emulatore Android.
+/// Indirizzo dell'API: lo passa la compilazione (`--dart-define=API_URL=...`); il workflow mobile.yml
+/// non lo passa più (la VM non c'è più). Senza, l'API in locale per lo sviluppo con l'emulatore Android.
 const String apiUrlFromBuild = String.fromEnvironment('API_URL');
 const String defaultApiUrl = apiUrlFromBuild == '' ? 'http://10.0.2.2:4000' : apiUrlFromBuild;
 
