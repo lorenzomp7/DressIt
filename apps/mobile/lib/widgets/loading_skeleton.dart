@@ -103,13 +103,14 @@ class _SkeletonCard extends StatelessWidget {
 class _SkeletonBlock extends StatelessWidget {
   const _SkeletonBlock({
     this.width,
-    required this.height,
+    this.height,
     this.radius = 8,
     required this.color,
   });
 
   final double? width;
-  final double height;
+  /// null: occupa l'altezza che gli dà il genitore (per esempio dentro Expanded).
+  final double? height;
   final double radius;
   final Color color;
 

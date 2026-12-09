@@ -8,6 +8,6 @@ void main() {
 
     expect(find.bySemanticsLabel('Caricamento armadio'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    expect(find.byType(GridView), findsOneWidget);
+    expect(find.byType(SliverGrid), findsOneWidget);
   });
 }
