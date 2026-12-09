@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:sqflite/sqflite.dart';
 
 import '../models.dart';
@@ -44,6 +45,14 @@ class LocalWardrobeRepository {
     final rows = await db.query('wear_history', columns: ['worn_on'], where: 'item_id = ?', whereArgs: [itemId], orderBy: 'worn_on DESC');
     return rows.map((row) => row['worn_on']! as String).toList();
   }
+
+  /// La riga SQLite di un capo, senza database: per i test della conversione.
+  @visibleForTesting
+  static Map<String, Object?> rowForTest(Item item, {String? imagePath}) => _toRow(item, imagePath: imagePath);
+
+  /// Il capo letto da una riga SQLite, senza database: per i test della conversione.
+  @visibleForTesting
+  static Item itemFromRowForTest(Map<String, Object?> row) => _fromRow(row);
 
   static Map<String, Object?> _toRow(Item item, {String? imagePath}) => {
         'id': item.id,
