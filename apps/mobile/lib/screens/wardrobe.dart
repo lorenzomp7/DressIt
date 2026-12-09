@@ -4,6 +4,7 @@ import '../api.dart';
 import '../app.dart';
 import '../models.dart';
 import '../widgets/item_card.dart';
+import '../widgets/loading_skeleton.dart';
 import 'account.dart';
 import 'item.dart';
 
@@ -76,6 +77,9 @@ class WardrobeScreenState extends State<WardrobeScreen> {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     final items = _items;
+    if (items == null && _error == null) {
+      return const SafeArea(child: WardrobeLoadingSkeleton());
+    }
     final categories = <String>{for (final i in items ?? const <Item>[]) i.category}.toList();
     final visible = items == null
         ? const <Item>[]
@@ -131,8 +135,6 @@ class WardrobeScreenState extends State<WardrobeScreen> {
                   child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
                 ),
               ),
-            if (items == null && _error == null)
-              const SliverFillRemaining(child: Center(child: CircularProgressIndicator())),
             if (items != null && items.isEmpty)
               SliverPadding(
                 padding: const EdgeInsets.all(16),
