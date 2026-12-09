@@ -6,9 +6,11 @@ import 'package:image_picker/image_picker.dart';
 import '../api.dart';
 import '../app.dart';
 import '../models.dart';
+import '../photo_quality.dart';
 import 'item.dart';
 
 enum _Status { queued, analyzing, done, error }
+enum _PhotoDecision { retry, discard, useAnyway }
 
 class _Upload {
   _Upload(this.key, this.bytes);
@@ -22,7 +24,7 @@ class _Upload {
 /// Scegli le foto da caricare: la fotocamera o la galleria. Nei test si sostituisce.
 typedef PhotoSource = Future<List<Uint8List>> Function({required bool camera});
 
-/// Foto ridotte a 1600 px e JPEG 85 % come nella versione web: caricamenti veloci anche con i dati mobili.
+/// Foto ridotte a 1600 px e JPEG 85 % come nella versione web.
 Future<List<Uint8List>> pickPhotos({required bool camera}) async {
   final picker = ImagePicker();
   if (camera) {
@@ -46,7 +48,27 @@ class _AddScreenState extends State<AddScreen> {
   final List<_Upload> _uploads = [];
   final List<_Upload> _queue = [];
   bool _running = false;
+  bool _loadingWardrobeCount = false;
+  int? _wardrobeCount;
   int _next = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_loadingWardrobeCount && _wardrobeCount == null) {
+      _loadingWardrobeCount = true;
+      _loadWardrobeCount();
+    }
+  }
+
+  Future<void> _loadWardrobeCount() async {
+    try {
+      final items = await Session.of(context).api.listItems();
+      if (mounted) setState(() => _wardrobeCount = items.length);
+    } catch (_) {
+      // Mantieni visibili i consigli se il conteggio non è disponibile.
+    }
+  }
 
   Future<void> _pick({required bool camera}) async {
     List<Uint8List> photos;
@@ -59,10 +81,73 @@ class _AddScreenState extends State<AddScreen> {
       return;
     }
     if (photos.isEmpty || !mounted) return;
-    final added = [for (final b in photos) _Upload(_next++, b)];
+
+    final accepted = <Uint8List>[];
+    for (final photo in photos) {
+      final reviewed = await _reviewPhoto(photo, camera: camera);
+      if (reviewed != null) accepted.add(reviewed);
+      if (!mounted) return;
+    }
+    if (accepted.isEmpty) return;
+    final added = [for (final b in accepted) _Upload(_next++, b)];
     setState(() => _uploads.insertAll(0, added));
     _queue.addAll(added);
     _drain();
+  }
+
+  /// Le foto sotto soglia non vengono caricate senza una scelta esplicita dell'utente.
+  Future<Uint8List?> _reviewPhoto(Uint8List initial, {required bool camera}) async {
+    var photo = initial;
+    while (mounted) {
+      PhotoQualityResult quality;
+      try {
+        quality = await analyzePhotoQuality(photo);
+      } catch (_) {
+        // Un formato non decodificabile viene lasciato all'API, che restituisce l'errore comprensibile.
+        return photo;
+      }
+      if (quality.isGood) return photo;
+      final decision = await showDialog<_PhotoDecision>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Foto da migliorare'),
+          content: Text('${quality.issues.join(', ')}: rifarla?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, _PhotoDecision.discard),
+              child: const Text('Scarta foto'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, _PhotoDecision.retry),
+              child: const Text('Rifai'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, _PhotoDecision.useAnyway),
+              child: const Text('Usa comunque'),
+            ),
+          ],
+        ),
+      );
+      switch (decision) {
+        case _PhotoDecision.useAnyway:
+          return photo;
+        case _PhotoDecision.retry:
+          try {
+            final replacements = await widget.photos(camera: camera);
+            if (replacements.isEmpty) return null;
+            photo = replacements.first;
+          } catch (_) {
+            if (!mounted) return null;
+            ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(camera ? 'Fotocamera non disponibile.' : 'Galleria non disponibile.')));
+            return null;
+          }
+        case _PhotoDecision.discard:
+        case null:
+          return null;
+      }
+    }
+    return null;
   }
 
   /// Una foto alla volta: il riconoscimento dell'AI richiede qualche secondo per capo.
@@ -78,6 +163,7 @@ class _AddScreenState extends State<AddScreen> {
         u
           ..item = item
           ..status = _Status.done;
+        _wardrobeCount = (_wardrobeCount ?? 0) + 1;
       } on ApiError catch (e) {
         u
           ..error = e.message
@@ -106,6 +192,20 @@ class _AddScreenState extends State<AddScreen> {
             'Fotografa un capo alla volta su uno sfondo semplice: l\'AI riconosce tipo, colori, materiale e stile.',
             style: TextStyle(color: muted),
           ),
+          if ((_wardrobeCount ?? 0) < 10) ...[
+            const SizedBox(height: 12),
+            Card(
+              color: theme.colorScheme.surfaceContainerHighest,
+              child: const Padding(
+                padding: EdgeInsets.all(12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Consigli per una buona foto', style: TextStyle(fontWeight: FontWeight.w600)),
+                  SizedBox(height: 4),
+                  Text('Usa luce naturale, tieni il capo a fuoco e ben visibile, riempi buona parte dell\'inquadratura e scegli uno sfondo semplice.'),
+                ]),
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           Row(
             children: [
