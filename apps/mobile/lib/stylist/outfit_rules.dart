@@ -55,6 +55,10 @@ class LayeringRules {
 
 const _snowCodes = <int>{71, 73, 75, 77, 85, 86};
 
+/// Arrotonda come Math.round di JavaScript (le metà verso +∞: -1,5 → -1), non come num.round
+/// di Dart (le metà lontano da zero: -1,5 → -2), così i risultati restano uguali all'oracolo TypeScript.
+int _jsRound(double value) => (value + 0.5).floor();
+
 LayeringRules layeringRules(WeatherSummary? weather) {
   final w = weatherForRules(weather);
   if (w == null) {
@@ -76,7 +80,7 @@ LayeringRules layeringRules(WeatherSummary? weather) {
     );
   }
 
-  final temp = ((w.eventApparentMinC + w.eventApparentMaxC) / 2).round();
+  final temp = _jsRound((w.eventApparentMinC + w.eventApparentMaxC) / 2);
   late final String band;
   var warmthMin = 1;
   late final int warmthMax;
@@ -109,6 +113,7 @@ LayeringRules layeringRules(WeatherSummary? weather) {
   final event = weather?.event;
   final occasion = (w.source == 'selettore' || w.source == 'testo') &&
           event != null &&
+          event.label.isNotEmpty &&
           !event.label.startsWith('oggi')
       ? event.label
       : null;
@@ -167,12 +172,15 @@ int _warmthDistance(Item item, LayeringRules rules) {
   return 0;
 }
 
+/// Il capo col calore più vicino all'intervallo (a parità il più leggero, poi il primo dell'elenco).
+/// Scansione lineare invece di sort: List.sort di Dart non è stabile, Array.sort di TypeScript sì.
 Item _closestWarmth(List<Item> items, LayeringRules rules) {
-  final ordered = [...items]..sort((a, b) {
-      final distance = _warmthDistance(a, rules).compareTo(_warmthDistance(b, rules));
-      return distance != 0 ? distance : a.warmth.compareTo(b.warmth);
-    });
-  return ordered.first;
+  var best = items.first;
+  for (final item in items.skip(1)) {
+    final distance = _warmthDistance(item, rules).compareTo(_warmthDistance(best, rules));
+    if (distance < 0 || (distance == 0 && item.warmth < best.warmth)) best = item;
+  }
+  return best;
 }
 
 Eligibility selectEligible(List<Item> wardrobe, LayeringRules rules) {
@@ -186,7 +194,7 @@ Eligibility selectEligible(List<Item> wardrobe, LayeringRules rules) {
     final best = _closestWarmth(shoes, rules);
     eligible.add(best);
     rescuedIds.add(best.id);
-    warnings.add('Nessuna delle tue scarpe è davvero adatta a ${rules.temperatureC} °C: le più vicine sono «${best.name}»'.replaceFirst('»', '».'));
+    warnings.add('Nessuna delle tue scarpe è davvero adatta a ${rules.temperatureC} °C: le più vicine sono «${best.name}».');
   }
 
   if (rules.outerwear == 'obbligatorio' && !hasCategory('outerwear')) {

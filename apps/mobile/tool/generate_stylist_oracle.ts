@@ -48,6 +48,21 @@ const cases = [
   { name: "shoes_rescue", weather: current(30), wardrobe: [{ id: "boot-5", name: "Stivali", category: "shoes", warmth: 5 }, { id: "shoe-4", name: "Polacchini", category: "shoes", warmth: 4 }] },
   { name: "outerwear_rescue", weather: current(5), wardrobe: [{ id: "jacket", name: "Giacca", category: "outerwear", warmth: 1 }] },
   { name: "cold_without_outerwear", weather: current(6), wardrobe: [{ id: "top", name: "Top", category: "top", warmth: 2 }, { id: "bottom", name: "Bottom", category: "bottom", warmth: 3 }] },
+  // Pioggia col caldo e solo un piumino: troppo lontano per il ripescaggio, il capospalla diventa facoltativo.
+  { name: "rain_outerwear_too_warm", weather: current(35, { weatherCode: 63 }), wardrobe: [{ id: "top", name: "Top", category: "top", warmth: 1 }, { id: "bottom", name: "Bottom", category: "bottom", warmth: 1 }, { id: "piumino", name: "Piumino", category: "outerwear", warmth: 5 }] },
+  // Neve (codice 73) con percepita alta: il messaggio dice «nevica».
+  { name: "snow_outerwear_too_warm", weather: current(26, { weatherCode: 73 }), wardrobe: [{ id: "top", name: "Top", category: "top", warmth: 1 }, { id: "piumino", name: "Piumino", category: "outerwear", warmth: 5 }] },
+  // Occasione calda ma rientro freddo: capospalla per il freddo, nessuno ripescabile, testo «Per domani …».
+  { name: "event_cold_return_no_rescue", weather: current(20, {
+      event: { start: "2026-12-10T12:00", end: "2026-12-10T15:00", label: "domani 12:00–15:00", source: "selettore", description: "sereno", weatherCode: 0, minC: 26, maxC: 26, minApparentC: 26, maxApparentC: 26, precipitationProbability: 0, windKmh: 5 },
+      swing: { from: "2026-12-10T12:00", to: "2026-12-10T23:00", minApparentC: 8, maxApparentC: 26, rangeC: 18, precipitationProbability: 0, weatherCode: 0 },
+    }), wardrobe: [{ id: "top", name: "Top", category: "top", warmth: 1 }, { id: "piumino", name: "Piumino", category: "outerwear", warmth: 5 }] },
+  // Media negativa a metà (-1,5): Math.round dà -1. Etichetta «oggi …»: niente occasione nei testi.
+  { name: "event_negative_half_rounding", weather: current(0, {
+      event: { start: "2026-12-09T18:00", end: "2026-12-09T21:00", label: "oggi 18:00–21:00", source: "testo", description: "nuvoloso", weatherCode: 3, minC: -1, maxC: 2, minApparentC: -3, maxApparentC: 0, precipitationProbability: 10, windKmh: 10 },
+    }), wardrobe: [{ id: "top", name: "Top", category: "top", warmth: 3 }, { id: "bottom", name: "Bottom", category: "bottom", warmth: 4 }, { id: "coat", name: "Cappotto", category: "outerwear", warmth: 5 }] },
+  // Due scarpe ugualmente lontane: si ripesca la prima nell'ordine dell'armadio (ordinamento stabile).
+  { name: "shoes_tie_keeps_first", weather: current(30), wardrobe: [{ id: "boot-a", name: "Stivali A", category: "shoes", warmth: 5 }, { id: "boot-b", name: "Stivali B", category: "shoes", warmth: 5 }] },
 ];
 
 const result = cases.map((entry) => {
