@@ -85,7 +85,11 @@ Future<PhotoQualityResult> analyzePhotoQuality(
       gridWidth: imageWidth,
       gridHeight: imageHeight,
       config: config,
-      dominantColor: placeholderColorFromRgba(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes)),
+      dominantColor: placeholderColorFromRgba(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+        width: imageWidth,
+        height: imageHeight,
+      ),
     );
   } finally {
     frame.image.dispose();

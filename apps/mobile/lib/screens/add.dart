@@ -113,6 +113,8 @@ class _AddScreenState extends State<AddScreen> {
         // Un formato non decodificabile viene lasciato all'API, che restituisce l'errore comprensibile.
         return (bytes: photo, dominantColor: null);
       }
+      // L'analisi è asincrona: la schermata può essere stata chiusa nel frattempo.
+      if (!mounted) return null;
       if (quality.isGood) return (bytes: photo, dominantColor: quality.dominantColor);
       final decision = await showDialog<_PhotoDecision>(
         context: context,

@@ -19,32 +19,55 @@ const maxNeutralLightness = 0.85;
 /// Bit tenuti per canale per raggruppare i pixel simili: 3 bit = 8 livelli, 512 gruppi.
 const _bucketBits = 3;
 
-/// Il colore segnaposto (ARGB opaco, come `Color.toARGB32()`) dei pixel [rgba], 4 byte per pixel
-/// nell'ordine R, G, B, A come `ui.ImageByteFormat.rawRgba`.
+/// Margine escluso su ogni lato, in frazione del lato: resta il 60 % centrale in larghezza e altezza.
+const _centerMargin = 0.2;
+
+/// Sotto questo lato (in pixel) l'immagine è troppo piccola per ritagliare il centro: contano tutti i pixel.
+const _minSideForCenter = 5;
+
+/// Il colore segnaposto (ARGB opaco, come `Color.toARGB32()`) dell'immagine [width]×[height] con
+/// pixel [rgba], 4 byte per pixel riga per riga nell'ordine R, G, B, A come `ui.ImageByteFormat.rawRgba`.
+///
+/// Contano solo i pixel della zona centrale (il 60 % interno in larghezza e altezza): con lo sfondo
+/// semplice consigliato il capo sta al centro e il segnaposto prende il suo colore, non quello dello
+/// sfondo. Con un lato sotto i 5 pixel, o se al centro non ci sono pixel opachi, contano tutti.
 ///
 /// Raggruppa i pixel per colore simile, prende il gruppo più numeroso e ne fa la media; poi in HSL:
 /// - quasi neutro (saturazione o croma bassa): un grigio della stessa luminosità, tra
 ///   [minNeutralLightness] e [maxNeutralLightness], mai una tinta inventata;
 /// - saturo: stessa tinta e saturazione, luminosità tra [minSaturatedLightness] e [maxSaturatedLightness].
 ///
-/// I pixel quasi trasparenti (alfa sotto 128) non contano. Restituisce null se non ce ne sono di opachi
-/// o se [rgba] non ha una lunghezza multipla di 4.
-int? placeholderColorFromRgba(List<int> rgba) {
-  if (rgba.isEmpty || rgba.length % 4 != 0) return null;
+/// I pixel quasi trasparenti (alfa sotto 128) non contano. Restituisce null se non ci sono pixel
+/// opachi o se [rgba] non ha esattamente `width * height * 4` valori.
+int? placeholderColorFromRgba(List<int> rgba, {required int width, required int height}) {
+  if (width <= 0 || height <= 0 || rgba.length != width * height * 4) return null;
+  final small = width < _minSideForCenter || height < _minSideForCenter;
+  final marginX = small ? 0 : (width * _centerMargin).floor();
+  final marginY = small ? 0 : (height * _centerMargin).floor();
+  final center = _dominantColor(rgba, width, marginX, width - marginX, marginY, height - marginY);
+  if (center != null || small) return center;
+  return _dominantColor(rgba, width, 0, width, 0, height);
+}
+
+/// Il colore segnaposto dei pixel nel rettangolo [x0, x1) × [y0, y1); null senza pixel opachi.
+int? _dominantColor(List<int> rgba, int width, int x0, int x1, int y0, int y1) {
   const shift = 8 - _bucketBits;
   final counts = <int, int>{};
   final sums = <int, List<int>>{};
-  for (var i = 0; i < rgba.length; i += 4) {
-    if (rgba[i + 3] < 128) continue;
-    final r = rgba[i] & 0xFF;
-    final g = rgba[i + 1] & 0xFF;
-    final b = rgba[i + 2] & 0xFF;
-    final key = ((r >> shift) << (2 * _bucketBits)) | ((g >> shift) << _bucketBits) | (b >> shift);
-    counts[key] = (counts[key] ?? 0) + 1;
-    final sum = sums.putIfAbsent(key, () => [0, 0, 0]);
-    sum[0] += r;
-    sum[1] += g;
-    sum[2] += b;
+  for (var y = y0; y < y1; y++) {
+    for (var x = x0; x < x1; x++) {
+      final i = (y * width + x) * 4;
+      if (rgba[i + 3] < 128) continue;
+      final r = rgba[i] & 0xFF;
+      final g = rgba[i + 1] & 0xFF;
+      final b = rgba[i + 2] & 0xFF;
+      final key = ((r >> shift) << (2 * _bucketBits)) | ((g >> shift) << _bucketBits) | (b >> shift);
+      counts[key] = (counts[key] ?? 0) + 1;
+      final sum = sums.putIfAbsent(key, () => [0, 0, 0]);
+      sum[0] += r;
+      sum[1] += g;
+      sum[2] += b;
+    }
   }
   if (counts.isEmpty) return null;
 
