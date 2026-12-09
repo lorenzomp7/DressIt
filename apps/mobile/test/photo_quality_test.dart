@@ -67,4 +67,18 @@ void main() {
     );
     expect(result.isGood, isTrue);
   });
+
+  test('il colore segnaposto passa invariato nel risultato', () {
+    final withColor = assessPhotoLuminance(
+      width: 1200,
+      height: 1600,
+      luminance: List<double>.filled(25, 150),
+      gridWidth: 5,
+      gridHeight: 5,
+      config: config,
+      dominantColor: 0xFF336699,
+    );
+    expect(withColor.dominantColor, 0xFF336699);
+    expect(analyzeGrid(List<double>.filled(25, 150)).dominantColor, isNull);
+  });
 }

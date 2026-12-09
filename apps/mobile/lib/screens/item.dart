@@ -148,7 +148,8 @@ class _ItemScreenState extends State<ItemScreen> {
                   borderRadius: BorderRadius.circular(16),
                   child: SizedBox(
                     height: MediaQuery.sizeOf(context).height * 0.45,
-                    child: ItemImage(url: item.imageUrl, label: item.name, fit: BoxFit.contain),
+                    child: ItemImage(
+                        url: item.imageUrl, label: item.name, fit: BoxFit.contain, dominantColor: item.dominantColor),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -355,7 +356,8 @@ class _MismatchSectionState extends State<_MismatchSection> {
                           ListTile(
                             leading: ClipRRect(
                               borderRadius: BorderRadius.circular(8),
-                              child: SizedBox(width: 40, height: 40, child: ItemImage(url: i.imageUrl)),
+                              child: SizedBox(
+                                  width: 40, height: 40, child: ItemImage(url: i.imageUrl, dominantColor: i.dominantColor)),
                             ),
                             title: Text(i.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                             onTap: () => Navigator.pop(c, i),

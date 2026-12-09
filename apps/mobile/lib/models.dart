@@ -29,6 +29,9 @@ String categoryLabel(String c) => categoryLabels[c] ?? c;
 
 List<String> _strings(Object? v) => v is List ? v.map((e) => '$e').toList() : const [];
 
+/// Colore ARGB a 32 bit da un numero JSON; null se manca o non è un numero intero.
+int? _argb(Object? v) => v is num && v.isFinite && v == v.roundToDouble() ? v.toInt() & 0xFFFFFFFF : null;
+
 class User {
   const User({
     required this.id,
@@ -72,6 +75,7 @@ class Item {
     required this.description,
     required this.lastWornAt,
     required this.createdAt,
+    this.dominantColor,
   });
 
   final String id;
@@ -92,6 +96,10 @@ class Item {
   final String? lastWornAt;
   final String createdAt;
 
+  /// Colore segnaposto della foto (ARGB opaco, come `Color.toARGB32()`), calcolato sul telefono
+  /// quando la foto è stata scelta; null se non c'è. Non va al server.
+  final int? dominantColor;
+
   factory Item.fromJson(Map<String, dynamic> j) => Item(
         id: '${j['id']}',
         imageUrl: '${j['imageUrl'] ?? ''}',
@@ -108,6 +116,7 @@ class Item {
         description: '${j['description'] ?? ''}',
         lastWornAt: j['lastWornAt'] as String?,
         createdAt: '${j['createdAt'] ?? ''}',
+        dominantColor: _argb(j['dominantColor']),
       );
 
   Item copyWith({
@@ -121,6 +130,7 @@ class Item {
     String? formality,
     int? warmth,
     List<String>? tags,
+    int? dominantColor,
   }) =>
       Item(
         id: id,
@@ -138,6 +148,7 @@ class Item {
         description: description,
         lastWornAt: lastWornAt,
         createdAt: createdAt,
+        dominantColor: dominantColor ?? this.dominantColor,
       );
 
   /// Campi modificabili, come li manda «Salva modifiche» della scheda del capo.

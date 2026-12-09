@@ -12,10 +12,16 @@ import 'item.dart';
 enum _Status { queued, analyzing, done, error }
 enum _PhotoDecision { retry, discard, useAnyway }
 
+/// Una foto scelta e il suo colore segnaposto calcolato sul telefono (null se non decodificabile).
+typedef _Photo = ({Uint8List bytes, int? dominantColor});
+
 class _Upload {
-  _Upload(this.key, this.bytes);
+  _Upload(this.key, this.bytes, this.dominantColor);
   final int key;
   final Uint8List bytes;
+
+  /// Resta sul telefono: non va al server, passa all'Item mostrato dopo il caricamento.
+  final int? dominantColor;
   _Status status = _Status.queued;
   Item? item;
   String? error;
@@ -82,21 +88,22 @@ class _AddScreenState extends State<AddScreen> {
     }
     if (photos.isEmpty || !mounted) return;
 
-    final accepted = <Uint8List>[];
+    final accepted = <_Photo>[];
     for (final photo in photos) {
       final reviewed = await _reviewPhoto(photo, camera: camera);
       if (reviewed != null) accepted.add(reviewed);
       if (!mounted) return;
     }
     if (accepted.isEmpty) return;
-    final added = [for (final b in accepted) _Upload(_next++, b)];
+    final added = [for (final p in accepted) _Upload(_next++, p.bytes, p.dominantColor)];
     setState(() => _uploads.insertAll(0, added));
     _queue.addAll(added);
     _drain();
   }
 
   /// Le foto sotto soglia non vengono caricate senza una scelta esplicita dell'utente.
-  Future<Uint8List?> _reviewPhoto(Uint8List initial, {required bool camera}) async {
+  /// Restituisce anche il colore segnaposto, calcolato dagli stessi pixel del controllo.
+  Future<_Photo?> _reviewPhoto(Uint8List initial, {required bool camera}) async {
     var photo = initial;
     while (mounted) {
       PhotoQualityResult quality;
@@ -104,9 +111,9 @@ class _AddScreenState extends State<AddScreen> {
         quality = await analyzePhotoQuality(photo);
       } catch (_) {
         // Un formato non decodificabile viene lasciato all'API, che restituisce l'errore comprensibile.
-        return photo;
+        return (bytes: photo, dominantColor: null);
       }
-      if (quality.isGood) return photo;
+      if (quality.isGood) return (bytes: photo, dominantColor: quality.dominantColor);
       final decision = await showDialog<_PhotoDecision>(
         context: context,
         builder: (context) => AlertDialog(
@@ -130,7 +137,7 @@ class _AddScreenState extends State<AddScreen> {
       );
       switch (decision) {
         case _PhotoDecision.useAnyway:
-          return photo;
+          return (bytes: photo, dominantColor: quality.dominantColor);
         case _PhotoDecision.retry:
           try {
             final replacements = await widget.photos(camera: camera);
@@ -161,7 +168,7 @@ class _AddScreenState extends State<AddScreen> {
       try {
         final item = await api.uploadItem(u.bytes);
         u
-          ..item = item
+          ..item = item.copyWith(dominantColor: u.dominantColor)
           ..status = _Status.done;
         _wardrobeCount = (_wardrobeCount ?? 0) + 1;
       } on ApiError catch (e) {
@@ -339,7 +346,22 @@ class _UploadTile extends StatelessWidget {
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-                child: Image.memory(u.bytes, width: 80, height: 80, fit: BoxFit.cover),
+                child: ColoredBox(
+                  color: u.dominantColor == null
+                      ? theme.colorScheme.surfaceContainerHighest
+                      : Color(u.dominantColor!),
+                  child: Image.memory(
+                    u.bytes,
+                    width: 80,
+                    height: 80,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const SizedBox(
+                      width: 80,
+                      height: 80,
+                      child: Icon(Icons.broken_image_outlined),
+                    ),
+                  ),
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(child: body),

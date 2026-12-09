@@ -12,6 +12,8 @@ class LocalDatabase {
   final String? _databasePath;
   Database? _database;
 
+  /// Resta 1 finché il database non è in uso: lo schema si cambia qui senza migrazioni
+  /// (dominant_color è stato aggiunto così). Dal primo rilascio che lo usa ogni modifica alza la versione.
   static const version = 1;
 
   Future<Database> get instance async {
@@ -40,7 +42,8 @@ class LocalDatabase {
               description TEXT NOT NULL,
               last_worn_at TEXT,
               created_at TEXT NOT NULL,
-              updated_at TEXT NOT NULL
+              updated_at TEXT NOT NULL,
+              dominant_color INTEGER
             )
           ''');
           await db.execute('''

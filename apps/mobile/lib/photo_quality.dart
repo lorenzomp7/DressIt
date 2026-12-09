@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'photo_color.dart';
+
 /// Soglie locali per il controllo delle foto, senza invio di dati a un servizio esterno.
 /// Valori tarabili e coperti da test in `test/photo_quality_test.dart`.
 class PhotoQualityConfig {
@@ -29,6 +31,7 @@ class PhotoQualityResult {
     required this.brightness,
     required this.sharpness,
     required this.issues,
+    this.dominantColor,
   });
 
   final int width;
@@ -38,6 +41,10 @@ class PhotoQualityResult {
   /// Varianza del Laplaciano: valori bassi indicano pochi dettagli/nitidezza.
   final double sharpness;
   final List<String> issues;
+
+  /// Colore segnaposto della foto (ARGB opaco), da mostrare mentre la foto carica; null se non
+  /// calcolato. Vedi placeholderColorFromRgba in photo_color.dart.
+  final int? dominantColor;
 
   bool get isGood => issues.isEmpty;
 }
@@ -78,6 +85,7 @@ Future<PhotoQualityResult> analyzePhotoQuality(
       gridWidth: imageWidth,
       gridHeight: imageHeight,
       config: config,
+      dominantColor: placeholderColorFromRgba(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes)),
     );
   } finally {
     frame.image.dispose();
@@ -86,6 +94,7 @@ Future<PhotoQualityResult> analyzePhotoQuality(
 }
 
 /// Valuta luminanza già calcolata: separata dal decoder per rendere verificabili le soglie.
+/// [dominantColor] passa invariato nel risultato (il decoder lo calcola dagli stessi pixel).
 PhotoQualityResult assessPhotoLuminance({
   required int width,
   required int height,
@@ -93,6 +102,7 @@ PhotoQualityResult assessPhotoLuminance({
   required int gridWidth,
   required int gridHeight,
   PhotoQualityConfig config = defaultPhotoQualityConfig,
+  int? dominantColor,
 }) {
   if (gridWidth < 3 || gridHeight < 3 || luminance.length != gridWidth * gridHeight) {
     throw ArgumentError('La griglia di luminanza deve contenere almeno 3×3 pixel');
@@ -136,5 +146,6 @@ PhotoQualityResult assessPhotoLuminance({
     brightness: brightness,
     sharpness: sharpness,
     issues: List.unmodifiable(issues),
+    dominantColor: dominantColor,
   );
 }

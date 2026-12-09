@@ -30,4 +30,32 @@ void main() {
     expect(restored.tags, item.tags);
     expect(restored.warmth, item.warmth);
   });
+
+  test('la riga locale conserva il colore segnaposto, anche quando manca', () {
+    final colored = Item.fromJson({
+      'id': 'local-2',
+      'imageUrl': '/photos/local-2.jpg',
+      'name': 'Maglione',
+      'category': 'top',
+      'warmth': 4,
+      'createdAt': '2026-12-09T10:00:00Z',
+      'dominantColor': 0xFF993333,
+    });
+    final row = LocalWardrobeRepository.rowForTest(colored, imagePath: '/data/foto/local-2.jpg');
+    expect(row['dominant_color'], 0xFF993333);
+    expect(row['image_path'], '/data/foto/local-2.jpg');
+    final restored = LocalWardrobeRepository.itemFromRowForTest(row);
+    expect(restored.dominantColor, 0xFF993333);
+    expect(restored.imageUrl, '/data/foto/local-2.jpg');
+
+    final plainRow = LocalWardrobeRepository.rowForTest(Item.fromJson({
+      'id': 'local-3',
+      'name': 'Gonna',
+      'category': 'bottom',
+      'warmth': 2,
+      'createdAt': '2026-12-09T10:00:00Z',
+    }));
+    expect(plainRow['dominant_color'], isNull);
+    expect(LocalWardrobeRepository.itemFromRowForTest(plainRow).dominantColor, isNull);
+  });
 }
