@@ -9,11 +9,17 @@ import '../models.dart';
 import '../photo_quality.dart';
 import 'item.dart';
 
+/// I tre passi di «Aggiungi capi»: scegli le foto, controlla i dati dell'AI, fatto.
+enum _Step { photo, review, done }
+
 enum _Status { queued, analyzing, done, error }
+
 enum _PhotoDecision { retry, discard, useAnyway }
 
 /// Una foto scelta e il suo colore segnaposto calcolato sul telefono (null se non decodificabile).
 typedef _Photo = ({Uint8List bytes, int? dominantColor});
+
+List<String> _splitList(String v) => v.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
 
 class _Upload {
   _Upload(this.key, this.bytes, this.dominantColor);
@@ -25,10 +31,19 @@ class _Upload {
   _Status status = _Status.queued;
   Item? item;
   String? error;
+
+  /// L'utente ha controllato i dati e tenuto il capo.
+  bool confirmed = false;
+
+  /// Capo tolto dall'armadio, o foto saltata dopo un caricamento non riuscito.
+  bool discarded = false;
 }
 
 /// Scegli le foto da caricare: la fotocamera o la galleria. Nei test si sostituisce.
 typedef PhotoSource = Future<List<Uint8List>> Function({required bool camera});
+
+/// Controllo della qualità di una foto sul telefono. Nei test si sostituisce.
+typedef PhotoQualityCheck = Future<PhotoQualityResult> Function(Uint8List bytes);
 
 /// Foto ridotte a 1600 px e JPEG 85 % come nella versione web.
 Future<List<Uint8List>> pickPhotos({required bool camera}) async {
@@ -42,21 +57,54 @@ Future<List<Uint8List>> pickPhotos({required bool camera}) async {
   return [for (final f in files) await f.readAsBytes()];
 }
 
+/// «Aggiungi capi» in tre passi: Foto, Controlla (un capo alla volta, mentre i successivi si caricano),
+/// Fatto. L'AI aggiunge il capo all'armadio già al caricamento: «Controlla» corregge i dati o lo toglie.
 class AddScreen extends StatefulWidget {
-  const AddScreen({super.key, this.photos = pickPhotos});
+  const AddScreen({
+    super.key,
+    this.photos = pickPhotos,
+    this.checkQuality = analyzePhotoQuality,
+    this.onOpenWardrobe,
+  });
   final PhotoSource photos;
+  final PhotoQualityCheck checkQuality;
+
+  /// «Vai all'armadio» alla fine; senza, il pulsante non c'è.
+  final VoidCallback? onOpenWardrobe;
 
   @override
   State<AddScreen> createState() => _AddScreenState();
 }
 
 class _AddScreenState extends State<AddScreen> {
-  final List<_Upload> _uploads = [];
+  /// Le foto accettate in questo giro, nell'ordine in cui si controllano.
+  final List<_Upload> _batch = [];
   final List<_Upload> _queue = [];
   bool _running = false;
+  bool _picking = false;
   bool _loadingWardrobeCount = false;
   int? _wardrobeCount;
   int _next = 0;
+
+  _Step _step = _Step.photo;
+
+  /// Indice in [_batch] del capo che si sta controllando.
+  int _current = 0;
+
+  /// Salvataggio o eliminazione in corso.
+  bool _busy = false;
+  String? _error;
+
+  /// Dati del capo corrente come li sta correggendo l'utente (categoria, stile, stagioni; i campi di
+  /// testo stanno nei controller).
+  Item? _draft;
+
+  /// L'utente ha cambiato qualcosa: solo allora «Salva» manda le modifiche al server.
+  bool _dirty = false;
+  final _name = TextEditingController();
+  final _subcategory = TextEditingController();
+  final _colors = TextEditingController();
+  final _material = TextEditingController();
 
   @override
   void didChangeDependencies() {
@@ -65,6 +113,14 @@ class _AddScreenState extends State<AddScreen> {
       _loadingWardrobeCount = true;
       _loadWardrobeCount();
     }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_name, _subcategory, _colors, _material]) {
+      c.dispose();
+    }
+    super.dispose();
   }
 
   Future<void> _loadWardrobeCount() async {
@@ -76,29 +132,91 @@ class _AddScreenState extends State<AddScreen> {
     }
   }
 
-  Future<void> _pick({required bool camera}) async {
-    List<Uint8List> photos;
-    try {
-      photos = await widget.photos(camera: camera);
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(camera ? 'Fotocamera non disponibile.' : 'Galleria non disponibile.')));
+  _Upload? get _currentUpload => _step == _Step.review && _current < _batch.length ? _batch[_current] : null;
+
+  List<_Upload> get _confirmed => [for (final u in _batch) if (u.confirmed && !u.discarded) u];
+
+  /// Riempie l'editor con i dati riconosciuti dall'AI. Mai dentro build.
+  void _fill(Item i) {
+    _draft = i;
+    _dirty = false;
+    _name.text = i.name;
+    _subcategory.text = i.subcategory;
+    _colors.text = i.colors.join(', ');
+    _material.text = i.material;
+  }
+
+  void _edit(Item d) => setState(() {
+        _draft = d;
+        _dirty = true;
+      });
+
+  /// Passa al capo successivo; finita la coda, «Fatto» se ne resta almeno uno, altrimenti di nuovo «Foto».
+  /// Da chiamare dentro setState.
+  void _advance() {
+    _error = null;
+    _draft = null;
+    _dirty = false;
+    final next = _current + 1;
+    if (next < _batch.length) {
+      _current = next;
+      final u = _batch[next];
+      final item = u.item;
+      if (u.status == _Status.done && item != null) _fill(item);
       return;
     }
-    if (photos.isEmpty || !mounted) return;
-
-    final accepted = <_Photo>[];
-    for (final photo in photos) {
-      final reviewed = await _reviewPhoto(photo, camera: camera);
-      if (reviewed != null) accepted.add(reviewed);
-      if (!mounted) return;
+    if (_confirmed.isNotEmpty) {
+      _step = _Step.done;
+    } else {
+      _reset();
     }
-    if (accepted.isEmpty) return;
-    final added = [for (final p in accepted) _Upload(_next++, p.bytes, p.dominantColor)];
-    setState(() => _uploads.insertAll(0, added));
-    _queue.addAll(added);
-    _drain();
+  }
+
+  /// Torna al passo «Foto» con un giro nuovo. Da chiamare dentro setState.
+  void _reset() {
+    _batch.clear();
+    _queue.clear();
+    _current = 0;
+    _step = _Step.photo;
+    _draft = null;
+    _dirty = false;
+    _error = null;
+  }
+
+  Future<void> _pick({required bool camera}) async {
+    if (_picking) return;
+    setState(() => _picking = true);
+    try {
+      List<Uint8List> photos;
+      try {
+        photos = await widget.photos(camera: camera);
+      } catch (_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(camera ? 'Fotocamera non disponibile.' : 'Galleria non disponibile.')));
+        return;
+      }
+      if (photos.isEmpty || !mounted) return;
+
+      final accepted = <_Photo>[];
+      for (final photo in photos) {
+        final reviewed = await _reviewPhoto(photo, camera: camera);
+        if (!mounted) return;
+        if (reviewed != null) accepted.add(reviewed);
+      }
+      if (accepted.isEmpty) return;
+      final added = [for (final p in accepted) _Upload(_next++, p.bytes, p.dominantColor)];
+      setState(() {
+        _current = _batch.length;
+        _batch.addAll(added);
+        _step = _Step.review;
+        _error = null;
+      });
+      _queue.addAll(added);
+      _drain();
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
   }
 
   /// Le foto sotto soglia non vengono caricate senza una scelta esplicita dell'utente.
@@ -108,7 +226,7 @@ class _AddScreenState extends State<AddScreen> {
     while (mounted) {
       PhotoQualityResult quality;
       try {
-        quality = await analyzePhotoQuality(photo);
+        quality = await widget.checkQuality(photo);
       } catch (_) {
         // Un formato non decodificabile viene lasciato all'API, che restituisce l'errore comprensibile.
         return (bytes: photo, dominantColor: null);
@@ -159,14 +277,16 @@ class _AddScreenState extends State<AddScreen> {
     return null;
   }
 
-  /// Una foto alla volta: il riconoscimento dell'AI richiede qualche secondo per capo.
+  /// Una foto alla volta: il riconoscimento dell'AI richiede qualche secondo per capo. Intanto l'utente
+  /// controlla i capi già pronti.
   Future<void> _drain() async {
     if (_running) return;
     _running = true;
     final api = Session.of(context).api;
     while (_queue.isNotEmpty) {
+      if (!mounted) break;
       final u = _queue.removeAt(0);
-      if (mounted) setState(() => u.status = _Status.analyzing);
+      setState(() => u.status = _Status.analyzing);
       try {
         final item = await api.uploadItem(u.bytes);
         u
@@ -182,102 +302,630 @@ class _AddScreenState extends State<AddScreen> {
           ..error = 'Caricamento non riuscito'
           ..status = _Status.error;
       }
-      if (mounted) setState(() {});
+      if (!mounted) break;
+      setState(() {
+        // Il capo che l'utente sta guardando è pronto: l'editor si riempie con i dati dell'AI.
+        final item = u.item;
+        if (u.status == _Status.done && item != null && identical(u, _currentUpload)) _fill(item);
+      });
     }
     _running = false;
+  }
+
+  /// «Salva e continua»: manda le correzioni solo se l'utente ha cambiato qualcosa.
+  Future<void> _save() async {
+    final u = _currentUpload;
+    final draft = _draft;
+    if (u == null || draft == null || _busy) return;
+    if (!_dirty) {
+      setState(() {
+        u.confirmed = true;
+        _advance();
+      });
+      return;
+    }
+    final edited = draft.copyWith(
+      name: _name.text.trim(),
+      subcategory: _subcategory.text.trim(),
+      colors: _splitList(_colors.text),
+      material: _material.text.trim(),
+    );
+    final api = Session.of(context).api;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final updated = await api.updateItem(edited);
+      if (!mounted) return;
+      setState(() {
+        // Il colore segnaposto non passa dal server: si rimette sul capo aggiornato.
+        u
+          ..item = updated.copyWith(dominantColor: u.dominantColor)
+          ..confirmed = true;
+        _busy = false;
+        _advance();
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'Salvataggio non riuscito. Riprova.';
+      });
+    }
+  }
+
+  /// «Scarta capo»: l'AI l'ha già messo nell'armadio, quindi scartarlo vuol dire eliminarlo.
+  Future<void> _discard() async {
+    final u = _currentUpload;
+    final item = u?.item;
+    if (u == null || item == null || _busy) return;
+    final api = Session.of(context).api;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Scartare il capo?'),
+        content: const Text('L\'AI l\'ha già aggiunto all\'armadio: scartandolo lo togli.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Scarta')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await api.deleteItem(item.id);
+      if (!mounted) return;
+      setState(() {
+        u.discarded = true;
+        final count = _wardrobeCount;
+        if (count != null && count > 0) _wardrobeCount = count - 1;
+        _busy = false;
+        _advance();
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'Eliminazione non riuscita';
+      });
+    }
+  }
+
+  /// «Riprova» dopo un caricamento non riuscito: gli stessi byte tornano in testa alla coda.
+  void _retry() {
+    final u = _currentUpload;
+    if (u == null) return;
+    setState(() {
+      u
+        ..status = _Status.queued
+        ..error = null;
+      _error = null;
+    });
+    _queue.insert(0, u);
+    _drain();
+  }
+
+  /// «Salta foto» dopo un caricamento non riuscito.
+  void _skip() {
+    final u = _currentUpload;
+    if (u == null) return;
+    setState(() {
+      u.discarded = true;
+      _advance();
+    });
+  }
+
+  void _openWardrobe() {
+    final open = widget.onOpenWardrobe;
+    if (open == null) return;
+    setState(_reset);
+    open();
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
+    final body = switch (_step) {
+      _Step.photo => _photoBody(theme),
+      _Step.review => _reviewBody(theme),
+      _Step.done => _doneBody(theme),
+    };
     return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _StepHeader(step: _step),
+          Expanded(
+            child: ListView(
+              // Un capo nuovo o un passo nuovo ricominciano dall'alto.
+              key: ValueKey((_step, _current)),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              children: body,
+            ),
+          ),
+          _footer(),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _photoBody(ThemeData theme) {
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return [
+      Text(
+        'Fotografa un capo alla volta su uno sfondo semplice: l\'AI riconosce tipo, colori, materiale e stile. '
+        'Poi controlli i dati prima di finire.',
+        style: TextStyle(color: muted),
+      ),
+      if ((_wardrobeCount ?? 0) < 10) ...[
+        const SizedBox(height: 12),
+        Card(
+          margin: EdgeInsets.zero,
+          color: theme.colorScheme.surfaceContainerHighest,
+          child: const Padding(
+            padding: EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Consigli per una buona foto', style: TextStyle(fontWeight: FontWeight.w600)),
+              SizedBox(height: 4),
+              Text('Usa luce naturale, tieni il capo a fuoco e ben visibile, riempi buona parte dell\'inquadratura e scegli uno sfondo semplice.'),
+            ]),
+          ),
+        ),
+      ],
+      const SizedBox(height: 16),
+      Container(
+        height: 200,
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Center(child: Icon(Icons.checkroom_outlined, size: 56, color: muted)),
+      ),
+    ];
+  }
+
+  List<Widget> _reviewBody(ThemeData theme) {
+    final u = _currentUpload;
+    if (u == null) return const [];
+    final scheme = theme.colorScheme;
+    final muted = scheme.onSurfaceVariant;
+    final item = u.item;
+    final draft = _draft;
+    final error = _error;
+    return [
+      if (_batch.length > 1) ...[
+        Text('Capo ${_current + 1} di ${_batch.length}', style: const TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 4),
+      ],
+      Text('Controlla i dati riconosciuti dall\'AI e correggi quello che non va.', style: TextStyle(color: muted)),
+      const SizedBox(height: 12),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: ColoredBox(
+          color: u.dominantColor == null ? scheme.surfaceContainerHighest : Color(u.dominantColor!),
+          child: Image.memory(
+            u.bytes,
+            height: 200,
+            fit: BoxFit.contain,
+            semanticLabel: 'Foto del capo',
+            errorBuilder: (_, _, _) => const SizedBox(
+              height: 200,
+              child: Center(child: Icon(Icons.broken_image_outlined)),
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 16),
+      switch (u.status) {
+        _Status.queued || _Status.analyzing => Semantics(
+            liveRegion: true,
+            child: const Row(children: [
+              SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+              SizedBox(width: 8),
+              Flexible(child: Text('L\'AI sta analizzando il capo…')),
+            ]),
+          ),
+        _Status.error => Semantics(
+            liveRegion: true,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.error_outline, size: 16, color: scheme.error),
+              const SizedBox(width: 6),
+              Flexible(child: Text(u.error ?? 'Caricamento non riuscito', style: TextStyle(color: scheme.error))),
+            ]),
+          ),
+        _Status.done => draft != null && item != null && draft.id == item.id
+            ? _ReviewForm(
+                key: ValueKey(u.key),
+                draft: draft,
+                name: _name,
+                subcategory: _subcategory,
+                colors: _colors,
+                material: _material,
+                enabled: !_busy,
+                onChanged: _edit,
+              )
+            : const SizedBox.shrink(),
+      },
+      if (error != null)
+        Semantics(
+          liveRegion: true,
+          child: Text(error, style: TextStyle(color: scheme.error)),
+        ),
+    ];
+  }
+
+  List<Widget> _doneBody(ThemeData theme) {
+    final done = _confirmed;
+    final n = done.length;
+    return [
+      const SizedBox(height: 8),
+      Icon(Icons.check_circle, size: 56, color: theme.colorScheme.primary),
+      const SizedBox(height: 8),
+      Text(
+        'Fatto!',
+        textAlign: TextAlign.center,
+        style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        n == 1 ? '1 capo aggiunto all\'armadio' : '$n capi aggiunti all\'armadio',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+      ),
+      const SizedBox(height: 16),
+      _DoneList(uploads: done),
+    ];
+  }
+
+  _ActionFooter _footer() => switch (_step) {
+        _Step.photo => _ActionFooter(
+            primaryLabel: 'Scatta foto',
+            primaryIcon: Icons.photo_camera,
+            onPrimary: _picking ? null : () => _pick(camera: true),
+            secondaryLabel: 'Dalla galleria',
+            secondaryIcon: Icons.add_photo_alternate_outlined,
+            onSecondary: _picking ? null : () => _pick(camera: false),
+            busy: false,
+          ),
+        _Step.review => _reviewFooter(),
+        _Step.done => _ActionFooter(
+            primaryLabel: 'Aggiungi altri capi',
+            primaryIcon: Icons.add,
+            onPrimary: () => setState(_reset),
+            secondaryLabel: widget.onOpenWardrobe == null ? null : 'Vai all\'armadio',
+            secondaryIcon: Icons.checkroom_outlined,
+            onSecondary: _openWardrobe,
+            busy: false,
+          ),
+      };
+
+  /// Finché il capo si carica le azioni sono disattivate; dopo un errore si riprova o si salta la foto.
+  _ActionFooter _reviewFooter() {
+    final saveLabel = _current >= _batch.length - 1 ? 'Salva' : 'Salva e continua';
+    return switch (_currentUpload?.status ?? _Status.queued) {
+      _Status.queued || _Status.analyzing => _ActionFooter(
+          primaryLabel: saveLabel,
+          primaryIcon: null,
+          onPrimary: null,
+          secondaryLabel: 'Scarta capo',
+          secondaryIcon: null,
+          onSecondary: null,
+          busy: false,
+        ),
+      _Status.done => _ActionFooter(
+          primaryLabel: saveLabel,
+          primaryIcon: null,
+          onPrimary: _save,
+          secondaryLabel: 'Scarta capo',
+          secondaryIcon: null,
+          onSecondary: _discard,
+          busy: _busy,
+        ),
+      _Status.error => _ActionFooter(
+          primaryLabel: 'Riprova',
+          primaryIcon: Icons.refresh,
+          onPrimary: _retry,
+          secondaryLabel: 'Salta foto',
+          secondaryIcon: null,
+          onSecondary: _skip,
+          busy: false,
+        ),
+    };
+  }
+}
+
+/// Tre segmenti uguali e il testo «Passo N di 3»: il passo corrente si vede senza animazioni. Per i lettori
+/// di schermo è un'unica etichetta, annunciata quando cambia.
+class AddFlowProgress extends StatelessWidget {
+  const AddFlowProgress({super.key, required this.step}) : assert(step >= 0 && step < 3);
+
+  /// Passo corrente da 0 (Foto) a 2 (Fatto).
+  final int step;
+
+  static const _titles = ['Foto', 'Controlla', 'Fatto'];
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final title = _titles[step];
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      label: 'Passo ${step + 1} di 3: $title',
+      child: ExcludeSemantics(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              for (var i = 0; i < 3; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: Container(
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: i <= step ? scheme.primary : scheme.outline,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+                ),
+              ],
+            ]),
+            const SizedBox(height: 8),
+            Text('Passo ${step + 1} di 3 · $title', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StepHeader extends StatelessWidget {
+  const _StepHeader({required this.step});
+  final _Step step;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Aggiungi capi', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          Text(
-            'Fotografa un capo alla volta su uno sfondo semplice: l\'AI riconosce tipo, colori, materiale e stile.',
-            style: TextStyle(color: muted),
-          ),
-          if ((_wardrobeCount ?? 0) < 10) ...[
-            const SizedBox(height: 12),
-            Card(
-              color: theme.colorScheme.surfaceContainerHighest,
-              child: const Padding(
-                padding: EdgeInsets.all(12),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Consigli per una buona foto', style: TextStyle(fontWeight: FontWeight.w600)),
-                  SizedBox(height: 4),
-                  Text('Usa luce naturale, tieni il capo a fuoco e ben visibile, riempi buona parte dell\'inquadratura e scegli uno sfondo semplice.'),
-                ]),
-              ),
-            ),
-          ],
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(
-                child: _BigButton(
-                  icon: Icons.photo_camera,
-                  label: 'Scatta foto',
-                  filled: true,
-                  onTap: () => _pick(camera: true),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _BigButton(
-                  icon: Icons.add_photo_alternate_outlined,
-                  label: 'Dalla galleria',
-                  filled: false,
-                  onTap: () => _pick(camera: false),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          for (final u in _uploads) _UploadTile(u: u),
+          const SizedBox(height: 12),
+          AddFlowProgress(step: step.index),
         ],
       ),
     );
   }
 }
 
-class _BigButton extends StatelessWidget {
-  const _BigButton({required this.icon, required this.label, required this.filled, required this.onTap});
-  final IconData icon;
+/// Editor compatto dei dati riconosciuti dall'AI. Calore, fantasia e tag restano nella scheda del capo.
+class _ReviewForm extends StatelessWidget {
+  const _ReviewForm({
+    super.key,
+    required this.draft,
+    required this.name,
+    required this.subcategory,
+    required this.colors,
+    required this.material,
+    required this.enabled,
+    required this.onChanged,
+  });
+  final Item draft;
+  final TextEditingController name;
+  final TextEditingController subcategory;
+  final TextEditingController colors;
+  final TextEditingController material;
+
+  /// false mentre si salva o si elimina.
+  final bool enabled;
+
+  /// Riceve la bozza aggiornata a ogni modifica (anche dei campi di testo, che stanno nei controller).
+  final ValueChanged<Item> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    // Un valore che non è fra le voci farebbe fallire il menu: diventa «nessuna scelta».
+    final category = categoryLabels.containsKey(draft.category) ? draft.category : null;
+    final formality = formalityLabels.containsKey(draft.formality) ? draft.formality : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Field('Nome', TextField(controller: name, enabled: enabled, onChanged: (_) => onChanged(draft))),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: _Field(
+              'Categoria',
+              DropdownButtonFormField<String>(
+                initialValue: category,
+                isExpanded: true,
+                items: [
+                  for (final e in categoryLabels.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+                ],
+                onChanged: enabled
+                    ? (v) {
+                        if (v != null) onChanged(draft.copyWith(category: v));
+                      }
+                    : null,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _Field(
+                'Tipo', TextField(controller: subcategory, enabled: enabled, onChanged: (_) => onChanged(draft))),
+          ),
+        ]),
+        _Field('Colori (separati da virgola)',
+            TextField(controller: colors, enabled: enabled, onChanged: (_) => onChanged(draft))),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: _Field(
+                'Materiale', TextField(controller: material, enabled: enabled, onChanged: (_) => onChanged(draft))),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _Field(
+              'Stile',
+              DropdownButtonFormField<String>(
+                initialValue: formality,
+                isExpanded: true,
+                items: [
+                  for (final e in formalityLabels.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+                ],
+                onChanged: enabled
+                    ? (v) {
+                        if (v != null) onChanged(draft.copyWith(formality: v));
+                      }
+                    : null,
+              ),
+            ),
+          ),
+        ]),
+        _Field(
+          'Stagioni',
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final e in seasonLabels.entries)
+              FilterChip(
+                label: Text(e.value),
+                selected: draft.seasons.contains(e.key),
+                onSelected: enabled
+                    ? (on) => onChanged(draft.copyWith(
+                        seasons: on ? [...draft.seasons, e.key] : draft.seasons.where((s) => s != e.key).toList()))
+                    : null,
+              ),
+          ]),
+        ),
+        Text('Calore, fantasia e tag si cambiano dalla scheda del capo, nell\'armadio.',
+            style: TextStyle(fontSize: 12, color: muted)),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+}
+
+class _Field extends StatelessWidget {
+  const _Field(this.label, this.child);
   final String label;
-  final bool filled;
-  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label.toUpperCase(),
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.6,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 6),
+            child,
+          ],
+        ),
+      );
+}
+
+/// Pulsanti fissi in fondo alla schermata, sopra la tastiera: l'azione principale a destra.
+class _ActionFooter extends StatelessWidget {
+  const _ActionFooter({
+    required this.primaryLabel,
+    required this.primaryIcon,
+    required this.onPrimary,
+    required this.secondaryLabel,
+    required this.secondaryIcon,
+    required this.onSecondary,
+    required this.busy,
+  });
+  final String primaryLabel;
+  final IconData? primaryIcon;
+
+  /// null: pulsante disattivato.
+  final VoidCallback? onPrimary;
+
+  /// null: un solo pulsante.
+  final String? secondaryLabel;
+  final IconData? secondaryIcon;
+  final VoidCallback? onSecondary;
+
+  /// Operazione in corso: pulsanti disattivati e rotellina al posto del testo principale.
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final fg = filled ? scheme.onPrimary : scheme.onSurface;
-    return Material(
-      color: filled ? scheme.primary : scheme.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: filled ? BorderSide.none : BorderSide(color: scheme.outline),
+    final secondary = secondaryLabel;
+    final Widget primary = busy
+        ? const FilledButton(
+            onPressed: null,
+            child: SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2, semanticsLabel: 'Attendi'),
+            ),
+          )
+        : FilledButton.icon(
+            onPressed: onPrimary,
+            icon: primaryIcon == null ? null : Icon(primaryIcon),
+            label: Text(primaryLabel),
+          );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border(top: BorderSide(color: scheme.outline)),
       ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 24),
-          child: Column(
-            children: [
-              Icon(icon, size: 32, color: fg),
-              const SizedBox(height: 8),
-              Text(label, style: TextStyle(color: fg, fontWeight: FontWeight.w600)),
-            ],
-          ),
-        ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Row(children: [
+          if (secondary != null) ...[
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: busy ? null : onSecondary,
+                icon: secondaryIcon == null ? null : Icon(secondaryIcon),
+                label: Text(secondary),
+              ),
+            ),
+            const SizedBox(width: 12),
+          ],
+          Expanded(child: primary),
+        ]),
       ),
     );
   }
+}
+
+/// I capi tenuti in questo giro; un tocco apre la scheda del capo.
+class _DoneList extends StatelessWidget {
+  const _DoneList({required this.uploads});
+  final List<_Upload> uploads;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [for (final u in uploads) _UploadTile(u: u)],
+      );
 }
 
 class _UploadTile extends StatelessWidget {
@@ -289,6 +937,8 @@ class _UploadTile extends StatelessWidget {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     final item = u.item;
+    // Il colore segnaposto del capo (rimesso dopo ogni salvataggio); prima del caricamento quello della foto.
+    final argb = item != null ? item.dominantColor : u.dominantColor;
     Widget body;
     switch (u.status) {
       case _Status.queued:
@@ -349,14 +999,13 @@ class _UploadTile extends StatelessWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: ColoredBox(
-                  color: u.dominantColor == null
-                      ? theme.colorScheme.surfaceContainerHighest
-                      : Color(u.dominantColor!),
+                  color: argb == null ? theme.colorScheme.surfaceContainerHighest : Color(argb),
                   child: Image.memory(
                     u.bytes,
                     width: 80,
                     height: 80,
                     fit: BoxFit.cover,
+                    semanticLabel: 'Foto del capo',
                     errorBuilder: (_, _, _) => const SizedBox(
                       width: 80,
                       height: 80,

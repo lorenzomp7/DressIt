@@ -110,6 +110,10 @@ class Session extends ChangeNotifier {
 
   static Session of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_SessionScope>()!.notifier!;
+
+  /// Mette [s] a disposizione di [child] come fa l'app: per provare una schermata da sola nei test.
+  @visibleForTesting
+  static Widget scope(Session s, {required Widget child}) => _SessionScope(session: s, child: child);
 }
 
 class _SessionScope extends InheritedNotifier<Session> {
