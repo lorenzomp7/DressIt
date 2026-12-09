@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -20,6 +21,10 @@ enum _PhotoDecision { retry, discard, useAnyway }
 typedef _Photo = ({Uint8List bytes, int? dominantColor});
 
 List<String> _splitList(String v) => v.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+
+/// I dati modificabili come li confronta «Salva»: l'ordine delle stagioni non conta (togliere e rimettere
+/// una stagione la sposta in fondo). Stessa funzione, stesso ordine delle chiavi.
+String _comparable(Item i) => jsonEncode(i.copyWith(seasons: [...i.seasons]..sort()).editableJson());
 
 class _Upload {
   _Upload(this.key, this.bytes, this.dominantColor);
@@ -98,9 +103,6 @@ class _AddScreenState extends State<AddScreen> {
   /// Dati del capo corrente come li sta correggendo l'utente (categoria, stile, stagioni; i campi di
   /// testo stanno nei controller).
   Item? _draft;
-
-  /// L'utente ha cambiato qualcosa: solo allora «Salva» manda le modifiche al server.
-  bool _dirty = false;
   final _name = TextEditingController();
   final _subcategory = TextEditingController();
   final _colors = TextEditingController();
@@ -139,24 +141,20 @@ class _AddScreenState extends State<AddScreen> {
   /// Riempie l'editor con i dati riconosciuti dall'AI. Mai dentro build.
   void _fill(Item i) {
     _draft = i;
-    _dirty = false;
     _name.text = i.name;
     _subcategory.text = i.subcategory;
     _colors.text = i.colors.join(', ');
     _material.text = i.material;
   }
 
-  void _edit(Item d) => setState(() {
-        _draft = d;
-        _dirty = true;
-      });
+  /// Ogni modifica ricostruisce la schermata: anche «Salva», che si disattiva con il nome vuoto.
+  void _edit(Item d) => setState(() => _draft = d);
 
   /// Passa al capo successivo; finita la coda, «Fatto» se ne resta almeno uno, altrimenti di nuovo «Foto».
   /// Da chiamare dentro setState.
   void _advance() {
     _error = null;
     _draft = null;
-    _dirty = false;
     final next = _current + 1;
     if (next < _batch.length) {
       _current = next;
@@ -179,7 +177,6 @@ class _AddScreenState extends State<AddScreen> {
     _current = 0;
     _step = _Step.photo;
     _draft = null;
-    _dirty = false;
     _error = null;
   }
 
@@ -312,24 +309,26 @@ class _AddScreenState extends State<AddScreen> {
     _running = false;
   }
 
-  /// «Salva e continua»: manda le correzioni solo se l'utente ha cambiato qualcosa.
+  /// «Salva e continua»: manda le correzioni solo se i dati sono davvero diversi da quelli dell'AI (una
+  /// modifica annullata non conta). Con il nome vuoto il pulsante è disattivato.
   Future<void> _save() async {
     final u = _currentUpload;
+    final item = u?.item;
     final draft = _draft;
-    if (u == null || draft == null || _busy) return;
-    if (!_dirty) {
-      setState(() {
-        u.confirmed = true;
-        _advance();
-      });
-      return;
-    }
+    if (u == null || item == null || draft == null || _busy || _name.text.trim().isEmpty) return;
     final edited = draft.copyWith(
       name: _name.text.trim(),
       subcategory: _subcategory.text.trim(),
       colors: _splitList(_colors.text),
       material: _material.text.trim(),
     );
+    if (_comparable(edited) == _comparable(item)) {
+      setState(() {
+        u.confirmed = true;
+        _advance();
+      });
+      return;
+    }
     final api = Session.of(context).api;
     setState(() {
       _busy = true;
@@ -403,7 +402,7 @@ class _AddScreenState extends State<AddScreen> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = 'Eliminazione non riuscita';
+        _error = 'Eliminazione non riuscita. Riprova.';
       });
     }
   }
@@ -442,6 +441,7 @@ class _AddScreenState extends State<AddScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final error = _step == _Step.review ? _error : null;
     final body = switch (_step) {
       _Step.photo => _photoBody(theme),
       _Step.review => _reviewBody(theme),
@@ -461,6 +461,16 @@ class _AddScreenState extends State<AddScreen> {
               children: body,
             ),
           ),
+          // L'errore di salvataggio o eliminazione sta sopra i pulsanti, sempre visibile:
+          // in fondo al modulo potrebbe restare fuori dallo schermo.
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(error, style: TextStyle(color: theme.colorScheme.error)),
+              ),
+            ),
           _footer(),
         ],
       ),
@@ -509,7 +519,6 @@ class _AddScreenState extends State<AddScreen> {
     final muted = scheme.onSurfaceVariant;
     final item = u.item;
     final draft = _draft;
-    final error = _error;
     return [
       if (_batch.length > 1) ...[
         Text('Capo ${_current + 1} di ${_batch.length}', style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -535,7 +544,15 @@ class _AddScreenState extends State<AddScreen> {
       ),
       const SizedBox(height: 16),
       switch (u.status) {
-        _Status.queued || _Status.analyzing => Semantics(
+        _Status.queued => Semantics(
+            liveRegion: true,
+            child: Row(children: [
+              Icon(Icons.hourglass_empty, size: 16, color: muted),
+              const SizedBox(width: 8),
+              Flexible(child: Text('In attesa del caricamento…', style: TextStyle(color: muted))),
+            ]),
+          ),
+        _Status.analyzing => Semantics(
             liveRegion: true,
             child: const Row(children: [
               SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
@@ -564,11 +581,6 @@ class _AddScreenState extends State<AddScreen> {
               )
             : const SizedBox.shrink(),
       },
-      if (error != null)
-        Semantics(
-          liveRegion: true,
-          child: Text(error, style: TextStyle(color: scheme.error)),
-        ),
     ];
   }
 
@@ -617,7 +629,8 @@ class _AddScreenState extends State<AddScreen> {
           ),
       };
 
-  /// Finché il capo si carica le azioni sono disattivate; dopo un errore si riprova o si salta la foto.
+  /// Finché il capo è in coda o si carica le azioni sono disattivate; dopo un errore si riprova o si salta
+  /// la foto.
   _ActionFooter _reviewFooter() {
     final saveLabel = _current >= _batch.length - 1 ? 'Salva' : 'Salva e continua';
     return switch (_currentUpload?.status ?? _Status.queued) {
@@ -633,7 +646,7 @@ class _AddScreenState extends State<AddScreen> {
       _Status.done => _ActionFooter(
           primaryLabel: saveLabel,
           primaryIcon: null,
-          onPrimary: _save,
+          onPrimary: _name.text.trim().isEmpty ? null : _save,
           secondaryLabel: 'Scarta capo',
           secondaryIcon: null,
           onSecondary: _discard,
@@ -751,7 +764,17 @@ class _ReviewForm extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Field('Nome', TextField(controller: name, enabled: enabled, onChanged: (_) => onChanged(draft))),
+        _Field(
+          'Nome',
+          TextField(
+            controller: name,
+            enabled: enabled,
+            decoration: InputDecoration(
+              errorText: name.text.trim().isEmpty ? 'Il nome non può essere vuoto.' : null,
+            ),
+            onChanged: (_) => onChanged(draft),
+          ),
+        ),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
             child: _Field(
@@ -804,6 +827,7 @@ class _ReviewForm extends StatelessWidget {
         ]),
         _Field(
           'Stagioni',
+          group: true,
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final e in seasonLabels.entries)
               FilterChip(
@@ -824,28 +848,39 @@ class _ReviewForm extends StatelessWidget {
   }
 }
 
+/// Etichetta sopra un campo. Per TalkBack l'etichetta si unisce al campo, che viene letto con il suo nome.
+/// In un gruppo di controlli ([group], le stagioni) si unirebbero tutti in uno: l'etichetta resta un testo
+/// a sé, letto subito prima dei controlli, ognuno selezionabile da solo.
 class _Field extends StatelessWidget {
-  const _Field(this.label, this.child);
+  const _Field(this.label, this.child, {this.group = false});
   final String label;
   final Widget child;
+  final bool group;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label.toUpperCase(),
-                style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    letterSpacing: 0.6,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            const SizedBox(height: 6),
-            child,
-          ],
-        ),
-      );
+  Widget build(BuildContext context) {
+    final column = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label.toUpperCase(),
+            // Letta in maiuscolo verrebbe sillabata: al lettore di schermo va l'etichetta normale.
+            semanticsLabel: label,
+            style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                letterSpacing: 0.6,
+                color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        const SizedBox(height: 6),
+        child,
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: group
+          ? Semantics(container: true, explicitChildNodes: true, child: column)
+          : MergeSemantics(child: column),
+    );
+  }
 }
 
 /// Pulsanti fissi in fondo alla schermata, sopra la tastiera: l'azione principale a destra.
@@ -1005,7 +1040,7 @@ class _UploadTile extends StatelessWidget {
                     width: 80,
                     height: 80,
                     fit: BoxFit.cover,
-                    semanticLabel: 'Foto del capo',
+                    semanticLabel: item == null ? 'Foto del capo' : 'Foto: ${item.name}',
                     errorBuilder: (_, _, _) => const SizedBox(
                       width: 80,
                       height: 80,

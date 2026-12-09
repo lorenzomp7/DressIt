@@ -73,6 +73,7 @@ Future<void> pumpAdd(
   Api api, {
   PhotoSource photos = onePhoto,
   PhotoQualityCheck checkQuality = goodQuality,
+  VoidCallback? onOpenWardrobe,
 }) async {
   // Schermo alto: editor e pulsanti in fondo visibili senza scorrere.
   tester.view.physicalSize = const Size(1200, 3000);
@@ -83,7 +84,11 @@ Future<void> pumpAdd(
     ..loading = false;
   await tester.pumpWidget(Session.scope(
     session,
-    child: MaterialApp(home: Scaffold(body: AddScreen(photos: photos, checkQuality: checkQuality))),
+    child: MaterialApp(
+      home: Scaffold(
+        body: AddScreen(photos: photos, checkQuality: checkQuality, onOpenWardrobe: onOpenWardrobe),
+      ),
+    ),
   ));
   await tester.pumpAndSettle();
 }
@@ -288,5 +293,148 @@ void main() {
     expect(find.text('Fatto!'), findsOneWidget);
     // La risposta del server non ha il colore: il riquadro della foto lo mostra comunque.
     expect(find.byWidgetPredicate((w) => w is ColoredBox && w.color == const Color(placeholder)), findsOneWidget);
+  });
+
+  testWidgets('il secondo capo si carica mentre si controlla il primo: attesa, poi l\'editor si riempie',
+      (tester) async {
+    final log = <http.Request>[];
+    final second = Completer<http.Response>();
+    var posts = 0;
+    final api = fakeApi(log, (req) async {
+      if (req.method == 'POST') {
+        posts++;
+        if (posts == 1) return http.Response(jsonEncode({'item': itemJson('1', name: 'Giacca')}), 201);
+        return second.future;
+      }
+      return http.Response('{"error":"non trovato"}', 404);
+    });
+    await pumpAdd(tester, api, photos: ({required bool camera}) async => [png, png]);
+    await tester.tap(find.text('Dalla galleria'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(sent(log, 'POST'), hasLength(2));
+    expect(find.text('Capo 1 di 2'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Giacca'), findsOneWidget);
+
+    await tester.tap(find.text('Salva e continua'));
+    // Il secondo capo è ancora in caricamento: la rotellina gira, niente pumpAndSettle.
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Capo 2 di 2'), findsOneWidget);
+    expect(find.text('L\'AI sta analizzando il capo…'), findsOneWidget);
+    expect(enabled(tester, 'Salva'), isFalse);
+    expect(enabled(tester, 'Scarta capo'), isFalse);
+
+    second.complete(http.Response(jsonEncode({'item': itemJson('2', name: 'Camicia')}), 201));
+    await tester.pumpAndSettle();
+    expect(find.text('L\'AI sta analizzando il capo…'), findsNothing);
+    expect(find.widgetWithText(TextField, 'Camicia'), findsOneWidget);
+    expect(enabled(tester, 'Salva'), isTrue);
+  });
+
+  testWidgets('due tocchi su «Salva» con la PATCH lenta mandano una sola PATCH', (tester) async {
+    final log = <http.Request>[];
+    final patch = Completer<http.Response>();
+    final api = fakeApi(log, (req) {
+      if (req.method == 'POST') {
+        return Future.value(http.Response(jsonEncode({'item': itemJson('1', name: 'Maglia')}), 201));
+      }
+      if (req.method == 'PATCH') return patch.future;
+      return Future.value(http.Response('{"error":"non trovato"}', 404));
+    });
+    await pumpAdd(tester, api);
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Maglia'), 'Maglia lenta');
+    await tester.pump();
+
+    // Il secondo tocco arriva prima che la schermata si ricostruisca con il pulsante disattivato.
+    await tester.tap(find.text('Salva'));
+    await tester.tap(find.text('Salva'));
+    await tester.pump();
+    expect(sent(log, 'PATCH'), hasLength(1));
+
+    patch.complete(echoPatch(sent(log, 'PATCH').single));
+    await tester.pumpAndSettle();
+    expect(sent(log, 'PATCH'), hasLength(1));
+    expect(find.text('Fatto!'), findsOneWidget);
+    expect(find.text('Maglia lenta'), findsOneWidget);
+  });
+
+  testWidgets('«Vai all\'armadio» apre l\'armadio e riporta al passo 1', (tester) async {
+    final log = <http.Request>[];
+    var opened = 0;
+    await pumpAdd(tester, fakeApi(log, uploads(['Maglia'])), onOpenWardrobe: () => opened++);
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Salva'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fatto!'), findsOneWidget);
+
+    await tester.tap(find.text('Vai all\'armadio'));
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    expect(find.text('Passo 1 di 3 · Foto'), findsOneWidget);
+  });
+
+  testWidgets('«Rifai» chiede un\'altra foto e carica quella', (tester) async {
+    final log = <http.Request>[];
+    var picks = 0;
+    var checks = 0;
+    await pumpAdd(
+      tester,
+      fakeApi(log, uploads(['Maglia'])),
+      photos: ({required bool camera}) async {
+        picks++;
+        return [png];
+      },
+      // La prima foto è mossa, la seconda va bene.
+      checkQuality: (_) async => ++checks == 1 ? quality(issues: ['Foto mossa']) : quality(),
+    );
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+    expect(find.text('Foto da migliorare'), findsOneWidget);
+
+    await tester.tap(find.text('Rifai'));
+    await tester.pumpAndSettle();
+    expect(picks, 2);
+    expect(checks, 2);
+    expect(find.text('Foto da migliorare'), findsNothing);
+    expect(sent(log, 'POST'), hasLength(1));
+    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Maglia'), findsOneWidget);
+  });
+
+  testWidgets('con il nome vuoto «Salva» è disattivato e non parte la PATCH', (tester) async {
+    final log = <http.Request>[];
+    await pumpAdd(tester, fakeApi(log, uploads(['Maglia'])));
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Maglia'), '   ');
+    await tester.pump();
+    expect(find.text('Il nome non può essere vuoto.'), findsOneWidget);
+    expect(enabled(tester, 'Salva'), isFalse);
+
+    await tester.tap(find.text('Salva'));
+    await tester.pumpAndSettle();
+    expect(sent(log, 'PATCH'), isEmpty);
+    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
+  });
+
+  testWidgets('una modifica annullata (testo cambiato e rimesso uguale) non manda la PATCH', (tester) async {
+    final log = <http.Request>[];
+    await pumpAdd(tester, fakeApi(log, uploads(['Maglia'])));
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Maglia'), 'Altro nome');
+    await tester.pump();
+    await tester.enterText(find.widgetWithText(TextField, 'Altro nome'), 'Maglia');
+    await tester.pump();
+
+    await tester.tap(find.text('Salva'));
+    await tester.pumpAndSettle();
+    expect(sent(log, 'PATCH'), isEmpty);
+    expect(find.text('Fatto!'), findsOneWidget);
   });
 }
