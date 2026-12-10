@@ -3,7 +3,43 @@
     "apps/*",
     "package.json"
   ],
+  "ignore": [
+    "apps/mobile/pubspec.lock"
+  ],
   "steps": [
+    {
+      "name": "App: flutter analyze",
+      "watch": [
+        "apps/mobile/*"
+      ],
+      "cwd": "apps/mobile",
+      "requires": [
+        "apps/mobile/.dart_tool"
+      ],
+      "run": [
+        "flutter",
+        "analyze",
+        "--no-fatal-infos"
+      ],
+      "timeout": 180,
+      "setup": "bash .claude/hooks/wait_setup.sh flutter-sdk, poi cd apps/mobile && flutter pub get"
+    },
+    {
+      "name": "App: flutter test",
+      "watch": [
+        "apps/mobile/*"
+      ],
+      "cwd": "apps/mobile",
+      "requires": [
+        "apps/mobile/.dart_tool"
+      ],
+      "run": [
+        "flutter",
+        "test"
+      ],
+      "timeout": 360,
+      "setup": "bash .claude/hooks/wait_setup.sh flutter-sdk, poi cd apps/mobile && flutter pub get"
+    },
     {
       "name": "API typecheck",
       "requires": [
@@ -18,7 +54,11 @@
         "apps/api"
       ],
       "timeout": 180,
-      "setup": "npm ci --prefix apps/api"
+      "setup": "npm ci --prefix apps/api",
+      "watch": [
+        "apps/api/*",
+        "package.json"
+      ]
     },
     {
       "name": "API test",
@@ -33,7 +73,11 @@
         "apps/api"
       ],
       "timeout": 180,
-      "setup": "npm ci --prefix apps/api"
+      "setup": "npm ci --prefix apps/api",
+      "watch": [
+        "apps/api/*",
+        "package.json"
+      ]
     },
     {
       "name": "Web typecheck",
@@ -49,7 +93,11 @@
         "apps/web"
       ],
       "timeout": 180,
-      "setup": "npm ci --prefix apps/web"
+      "setup": "npm ci --prefix apps/web",
+      "watch": [
+        "apps/web/*",
+        "package.json"
+      ]
     }
   ]
 }

@@ -1,7 +1,28 @@
 # DressIt
 
-Work on `main_claude` for the integration work requested by the owner.
-PWA: `apps/web` (Next.js/React); API: `apps/api` (Fastify/Postgres/Gemini).
+Work on `main_claude` for the integration work requested by the owner; `main` and `main_claude` are kept aligned.
+Do only what the owner asked: do not push to `main` or `main_claude` (a push can start workflows such as «App Android»), run workflows or change secrets without his explicit OK.
+
+## DressIt 2.x: goal and current state
+
+**Goal (decided by the owner, 6 Dec 2026):** `apps/mobile`, a Flutter app for Android where everything stays on the phone.
+- No account and no server.
+- Wardrobe in a local SQLite database.
+- AI on the phone (ML Kit, Gemini Nano where available), never the owner's Gemini key.
+- Backup as described in `site/privacy/`, optional: once the user sets a backup password, a copy every night, encrypted on the phone, kept in the app's own storage; also uploaded to the user's Google Drive if they connect their account (only the `drive.appdata` scope for files, plus `openid email profile` for Google Sign-In; profile data stays on the phone). Optional recovery key.
+
+**Current state: migration in progress (phase 2).** Check the code before assuming anything is done.
+- The app still starts with `Api()` (`lib/main.dart`) and shows `LoginScreen` when no user is logged in (`lib/app.dart`). Login and garments still go through `lib/api.dart` to the old API, which is switched off.
+- `lib/storage/` (local SQLite) exists and is tested, but is not yet wired to the screens.
+- ML Kit, Gemini Nano and the backup are not implemented yet.
+- `apps/api` (Fastify/Postgres/Gemini) and `apps/web` (Next.js PWA) are the 1.x version. The server is off and they are not developed any more: change them only if the owner asks. `apps/api` is also used to regenerate the stylist oracle (`apps/mobile/tool/README_oracolo.md`) until it is removed.
+
+**Rules that must not break:**
+- App name and icon are always «DressIt» (`tool/prepara_android.sh`, `assets/icon.png`); package `it.lorenzomp7.dressit`.
+- Release APKs are signed with the fixed DressIt key (secrets `ANDROID_KEYSTORE_*`, `ANDROID_KEY_ALIAS`); only pull requests without those secrets get a debug-signed APK. Never change the signing or the secrets.
+- Android automatic backup stays off: `allowBackup` and `fullBackupContent` false, `dataExtractionRules` present (written by `tool/prepara_android.sh`, checked by the «App Android» workflow).
+- Permissions only as listed in `site/privacy/`: camera, the Android photo picker, optional approximate location (weather from Open-Meteo), Internet. Any new permission, service or data flow needs the owner's OK and an update of the privacy page.
+- The «App Android» workflow starts by itself on every push to `main` or `main_claude` that touches `apps/mobile`, and builds the APK as an artifact.
 
 ## Development workflow
 
@@ -9,32 +30,42 @@ The upstream engineering workflows are pinned in `tools/agent-skills`.
 Initialize them with `git submodule update --init --recursive`.
 Read only the relevant `skills/<name>/SKILL.md` and its references as needed:
 - frontend-ui-engineering for UI work;
-- api-and-interface-design and security-and-hardening for API/auth changes;
+- security-and-hardening for local data, backup, encryption and Android permissions;
 - debugging-and-error-recovery for failures;
-- code-review-and-quality before delivering a change.
+- code-review-and-quality before delivering a change;
+- api-and-interface-design only for the legacy API.
 The user's scope and authorization take precedence. Do not preload the whole pack.
 
-Run `npm run verify` (API/web typechecks and builds, then the API tests in `apps/api/test/`)
-after installing each app's dependencies. API tests alone: `npm test`. Add a test for every API behavior change.
-For browser checks use the scenarios in `docs/agents/qa.md`. Report actual results and distinguish mock, local, and production tests.
-Never use production wardrobes or real photos for exploratory agent tests. Use disposable test accounts and fixtures.
-Never include API keys, JWTs, photos, or browser sessions in commits or QA reports.
+## Verification
 
-## Gemini API
+From `apps/mobile` (the same checks as the «App Android» workflow):
 
-Before any change to `apps/api/src/services/ai.ts` (photo tagging, stylist, model or SDK settings)
-read `.claude/skills/gemini-api-dev/SKILL.md` (official Google skill, origin in its `SOURCE.md`)
-and fetch the hosted doc page it points to for the feature you touch.
-- The app calls `ai.models.generateContent` (`@google/genai` 2.x) with `responseJsonSchema` built
-  from zod and `thinkingConfig.thinkingLevel`. The skill favours the Interactions API and SDK 3.x:
-  migrating is a separate task; do it only when the owner asks (see `references/migration.md`).
-- The model comes from `GEMINI_MODEL` (`apps/api/src/config.ts`). Before changing the default, check the name against the
-  skill's current-model list and the hosted docs; never pick a model the skill marks as legacy.
-- Report whether a check used the real API with a test account or the mock (`GEMINI_BASE_URL`).
+```bash
+flutter pub get
+flutter analyze --no-fatal-infos
+flutter test
+```
+
+- Add a test in `apps/mobile/test/` for every behavior change.
+- The stylist rules in `lib/stylist/` must keep passing `test/stylist_rules_test.dart` against the oracle
+  `test/fixtures/stylist_oracle.json`. While `apps/api` exists, regenerate the oracle as in `tool/README_oracolo.md`;
+  afterwards update it by hand and explain why in the commit.
+- Changes to the SQLite schema must migrate the data already on users' phones, never drop it.
+- Camera, photo picker, APK installation and on-device AI cannot be proven in the cloud: say what still has to be tried on a real phone.
+- Only if you touch the legacy code: `npm run verify` (API/web typechecks and builds, then the API tests).
+
+Report actual results. Never use real photos or personal data in tests or reports; use synthetic fixtures.
+Never include keys, keystores, passwords, photos or personal data in commits.
+
+## Legacy Gemini API
+
+Only for changes to `apps/api/src/services/ai.ts`: read `.claude/skills/gemini-api-dev/SKILL.md`
+(official Google skill, origin in its `SOURCE.md`) and the hosted doc page it points to.
+The app 2.x does not call the Gemini API with the owner's key.
 
 ## Isolated work
 
 When container-use is available, create one environment per concurrent task using its MCP tools.
-Inside it use Node 22 and a separate development database. Install app dependencies there.
-Never share a mutable Postgres database between agents. Do not run the deploy workflow (GitHub Pages) or change secrets as part of setup.
+Inside it install Flutter stable (`.claude/hooks/installa_flutter.sh`) and run the app's verification there.
+Do not start workflows (GitHub Pages, «App Android») or change secrets as part of setup.
 Review the resulting branch/diff before integrating it into the user's branch.

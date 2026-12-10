@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Hook Stop di Claude Code: prima che Claude chiuda il turno lancia i test veloci.
 
-Legge i passi da `.claude/hooks/verify.json`. Parte solo se nel working tree ci
+Legge i passi da `.claude/hooks/verify.json` (ogni passo può avere "watch", i file che lo
+fanno partire, e "cwd", la cartella da cui lanciarlo; "ignore" in cima elenca i file da non
+considerare, come i file generati dagli strumenti). Parte solo se nel working tree ci
 sono modifiche ai file indicati in "watch" e se quelle modifiche non sono già
 state verificate con successo (lo stato è in `.claude/hooks/.state/`, ignorato
 da git). Se un test fallisce esce con codice 2: Claude riceve l'output e deve
@@ -51,7 +53,9 @@ def fingerprint(root: Path, files: list[str]) -> str:
 
 
 def resolve(cmd: list[str]) -> list[str] | None:
-    exe = shutil.which(cmd[0])
+    # Flutter installato da installa_flutter.sh può non essere ancora nel PATH dell'hook.
+    flutter_bin = Path(os.environ.get("FLUTTER_HOME") or Path.home() / "flutter") / "bin"
+    exe = shutil.which(cmd[0], path=os.environ.get("PATH", "") + os.pathsep + str(flutter_bin))
     return [exe, *cmd[1:]] if exe else None
 
 
@@ -68,8 +72,10 @@ def main() -> int:
         return 0
     config = json.loads(config_path.read_text(encoding="utf-8"))
 
+    ignored = config.get("ignore", [])
     watched = [f for f in changed_files(root)
-               if any(fnmatch.fnmatch(f, pat) for pat in config.get("watch", ["*"]))]
+               if any(fnmatch.fnmatch(f, pat) for pat in config.get("watch", ["*"]))
+               and not any(fnmatch.fnmatch(f, pat) for pat in ignored)]
     if not watched:
         return 0
 
@@ -81,16 +87,22 @@ def main() -> int:
 
     failures, skipped = [], []
     for step in config["steps"]:
+        # "watch" del passo (facoltativo): il passo parte solo se è cambiato uno di questi file.
+        if step.get("watch") and not any(fnmatch.fnmatch(f, pat) for f in watched
+                                         for pat in step["watch"]):
+            continue
+        # "cwd" del passo (facoltativo): cartella da cui lanciarlo, relativa alla radice della repo.
+        cwd = root / step.get("cwd", ".")
         missing = [r for r in step.get("requires", []) if not (root / r).exists()]
         probe = resolve(step["probe"]) if step.get("probe") else []
         probe_ok = probe is not None and (not probe or subprocess.run(
-            probe, cwd=root, capture_output=True).returncode == 0)
+            probe, cwd=cwd, capture_output=True).returncode == 0)
         cmd = resolve(step["run"])
         if missing or not probe_ok or cmd is None:
             skipped.append(f"{step['name']} (ambiente non pronto: {step.get('setup', 'vedi AGENTS.md')})")
             continue
         try:
-            proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True,
+            proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
                                   timeout=step.get("timeout", 240))
         except subprocess.TimeoutExpired:
             failures.append(f"### {step['name']}: tempo scaduto")
@@ -110,9 +122,12 @@ def main() -> int:
         print(message, file=sys.stderr)
         return 2
 
-    # Nessun fallimento: questa versione delle modifiche non viene ricontrollata.
-    state_dir.mkdir(parents=True, exist_ok=True)
-    stamp.write_text(digest)
+    # Nessun fallimento: questa versione delle modifiche non viene ricontrollata, ma solo se
+    # tutti i passi sono partiti (un passo saltato, per esempio Flutter ancora in installazione,
+    # va ripetuto al prossimo stop).
+    if not skipped:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(digest)
     if skipped:
         print(json.dumps({"systemMessage": "Test non eseguiti: " + "; ".join(skipped)}))
     return 0

@@ -12,7 +12,10 @@ if [ ! -f tools/agent-skills/skills/code-review-and-quality/SKILL.md ]; then
 else note "skill agent-skills: già pronte"; fi
 install_once api-deps "apps/api/package.json apps/api/package-lock.json" npm ci --prefix apps/api --no-audit --no-fund
 install_once web-deps "apps/web/package.json apps/web/package-lock.json" npm ci --prefix apps/web --no-audit --no-fund
-note "Verifica standard: npm run verify (oppure solo i test dell'API: npm test)"
+# Flutter per l'app (apps/mobile): pochi minuti la prima volta, in background.
+background flutter-sdk "$ROOT/.claude/hooks/installa_flutter.sh"
+export_env "PATH=\"${FLUTTER_HOME:-$HOME/flutter}/bin:\$PATH\""
+note "Verifica dell'app: cd apps/mobile && flutter analyze --no-fatal-infos && flutter test (prima: bash .claude/hooks/wait_setup.sh flutter-sdk). apps/api e apps/web sono la vecchia 1.x: npm run verify solo se le tocchi"
 # REA (analisi degli APK dalla chat): JADX, Apktool e REA in ~/.cache/rea-tools, in background.
 note "$(bash "$ROOT/.claude/rea/installa.sh" --sfondo 2>&1 | tail -n 1). Prima di analizzare APK: bash .claude/rea/installa.sh --attendi (skill rea)"
 REA_DIR="${REA_TOOLS_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/rea-tools}"
