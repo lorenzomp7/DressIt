@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'app.dart';
+import 'storage/legacy_prefs.dart';
 import 'storage/local_database.dart';
 import 'storage/local_wardrobe_repository.dart';
 import 'storage/photo_files.dart';
@@ -11,5 +12,9 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   // Cancella dalla cache gli originali con GPS lasciati dal selettore: non si aspetta, l'app parte subito.
   unawaited(cleanPickerCache());
+  // Toglie i .jpg.tmp (più vecchi di 10 minuti) lasciati da un salvataggio foto interrotto.
+  unawaited(cleanPhotoTempFiles());
+  // Toglie il file delle preferenze della 1.x (sessione dell'account), se c'è ancora.
+  unawaited(cleanLegacyPrefsFile());
   runApp(DressItApp(wardrobe: LocalWardrobeRepository(LocalDatabase())));
 }

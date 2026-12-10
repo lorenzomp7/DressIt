@@ -37,6 +37,37 @@ Future<void> cleanPickerCache({Directory? directory}) async {
   }
 }
 
+/// Cancella i `<id>.jpg.tmp` rimasti nella cartella delle foto dopo una scrittura interrotta ([savePhoto]).
+/// Tocca SOLO i file il cui nome finisce esattamente con `.jpg.tmp`: niente cartelle, link o altri file,
+/// niente sottocartelle. Cancella solo i file modificati più di [minAge] fa (10 minuti): uno più recente
+/// può essere una scrittura ancora in corso. Non lancia mai. [photosDirectory] di norma è
+/// [LocalWardrobeRepository.defaultPhotosDirectory]; i test passano una cartella temporanea e, se serve,
+/// [now] per fissare l'ora.
+Future<void> cleanPhotoTempFiles({
+  Future<String> Function()? photosDirectory,
+  DateTime Function()? now,
+  Duration minAge = const Duration(minutes: 10),
+}) async {
+  try {
+    final path = await (photosDirectory ?? LocalWardrobeRepository.defaultPhotosDirectory)();
+    final dir = Directory(path);
+    if (!await dir.exists()) return;
+    final limit = (now ?? DateTime.now)().subtract(minAge);
+    await for (final entity in dir.list(recursive: false, followLinks: false)) {
+      try {
+        if (entity is File && p.basename(entity.path).endsWith('.jpg.tmp')) {
+          if ((await entity.lastModified()).isAfter(limit)) continue;
+          await entity.delete();
+        }
+      } catch (_) {
+        // Un file già sparito o bloccato non ferma la pulizia degli altri.
+      }
+    }
+  } catch (_) {
+    // Cartella non leggibile o plugin non disponibile: niente da pulire.
+  }
+}
+
 /// Scrive la foto già ripulita ([cleanPhoto]) in `<cartella>/<id>.jpg` e restituisce il percorso assoluto.
 /// Rifiuta byte con metadati (EXIF, XMP, commenti...) e id che uscirebbero dalla cartella delle foto.
 /// [photosDirectory] di norma è [LocalWardrobeRepository.defaultPhotosDirectory]; i test passano una cartella temporanea.

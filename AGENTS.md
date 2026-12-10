@@ -12,8 +12,8 @@ Do only what the owner asked: do not push to `main` or `main_claude` (a push can
 - Backup as described in `site/privacy/`, optional: once the user sets a backup password, a copy every night, encrypted on the phone, kept in the app's own storage; also uploaded to the user's Google Drive if they connect their account (only the `drive.appdata` scope for files, plus `openid email profile` for Google Sign-In; profile data stays on the phone). Optional recovery key.
 
 **Current state: migration in progress (phase 2).** Check the code before assuming anything is done.
-- The app still starts with `Api()` (`lib/main.dart`) and shows `LoginScreen` when no user is logged in (`lib/app.dart`). Login and garments still go through `lib/api.dart` to the old API, which is switched off.
-- `lib/storage/` (local SQLite) exists and is tested, but is not yet wired to the screens.
+- The app no longer uses `Api()`, `LoginScreen` or `lib/api.dart` (removed): there is no login and no account. `lib/main.dart` starts `DressItApp(wardrobe: LocalWardrobeRepository(LocalDatabase()))` and `lib/app.dart` opens directly on the wardrobe.
+- The screens read and write through `lib/storage/` (local SQLite, plus photos saved in the app's own storage after being stripped of EXIF/GPS). At startup the app also cleans leftovers: the photo picker cache, interrupted photo writes and the old 1.x preferences file.
 - ML Kit, Gemini Nano and the backup are not implemented yet.
 - `apps/api` (Fastify/Postgres/Gemini) and `apps/web` (Next.js PWA) are the 1.x version. The server is off and they are not developed any more: change them only if the owner asks. `apps/api` is also used to regenerate the stylist oracle (`apps/mobile/tool/README_oracolo.md`) until it is removed.
 
