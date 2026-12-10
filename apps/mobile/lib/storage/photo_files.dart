@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
@@ -68,8 +69,19 @@ Future<void> cleanPhotoTempFiles({
   }
 }
 
+int _tempCounter = 0;
+
+/// Suffisso unico per il file temporaneo di una scrittura: contatore, microsecondi e un numero casuale.
+String _uniqueSuffix() {
+  _tempCounter++;
+  final random = Random.secure().nextInt(1 << 32).toRadixString(16);
+  return '${_tempCounter.toRadixString(16)}${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}$random';
+}
+
 /// Scrive la foto già ripulita ([cleanPhoto]) in `<cartella>/<id>.jpg` e restituisce il percorso assoluto.
 /// Rifiuta byte con metadati (EXIF, XMP, commenti...) e id che uscirebbero dalla cartella delle foto.
+/// Il nome temporaneo aggiunge circa 22 caratteri, quindi l'id massimo è circa 224 caratteri (gli id reali
+/// sono 32 cifre esadecimali).
 /// [photosDirectory] di norma è [LocalWardrobeRepository.defaultPhotosDirectory]; i test passano una cartella temporanea.
 Future<String> savePhoto(
   Uint8List jpeg, {
@@ -87,8 +99,10 @@ Future<String> savePhoto(
   await Directory(directory).create(recursive: true);
   final path = p.absolute(p.join(directory, '$id.jpg'));
   // Si scrive in un file temporaneo e poi lo si rinomina: una scrittura interrotta non lascia mai
-  // un <id>.jpg troncato, e il .tmp si rimuove anche in caso di errore.
-  final temporary = File('$path.tmp');
+  // un <id>.jpg troncato, e il .tmp si rimuove anche in caso di errore. Il nome temporaneo è unico per
+  // ogni scrittura (due salvataggi con lo stesso id non condividono il file) e finisce sempre in .jpg.tmp,
+  // così cleanPhotoTempFiles lo trova se la scrittura viene interrotta.
+  final temporary = File(p.absolute(p.join(directory, '$id.${_uniqueSuffix()}.jpg.tmp')));
   try {
     await temporary.writeAsBytes(jpeg, flush: true);
     await temporary.rename(path);

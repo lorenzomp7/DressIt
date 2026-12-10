@@ -33,16 +33,17 @@ void main() {
     expect(names(), ['capo.jpg']);
   });
 
-  test('una scrittura che fallisce non tocca il <id>.jpg che c\'era già', () async {
-    final old = _jpeg(8);
-    File('${temp.path}/capo.jpg').writeAsBytesSync(old);
-    // Una cartella al posto del .tmp fa fallire la scrittura prima del rename.
-    Directory('${temp.path}/capo.jpg.tmp').createSync();
+  test('se la scrittura del temporaneo fallisce (nome troppo lungo) il <id>.jpg già presente resta intatto', () async {
+    // <id>.jpg di 244 caratteri si crea; il temporaneo <id>.<suffisso>.jpg.tmp supera 255 caratteri
+    // e la scrittura lancia FileSystemException (ENAMETOOLONG), senza dipendere dai permessi.
+    final id = 'a' * 240;
+    final file = File('${temp.path}/$id.jpg')..writeAsBytesSync([1, 2, 3]);
     await expectLater(
-      savePhoto(_jpeg(16), id: 'capo', photosDirectory: () async => temp.path),
+      savePhoto(_jpeg(16), id: id, photosDirectory: () async => temp.path),
       throwsA(isA<FileSystemException>()),
     );
-    expect(File('${temp.path}/capo.jpg').readAsBytesSync(), old);
+    expect(file.readAsBytesSync(), [1, 2, 3]);
+    expect(names(), ['$id.jpg']);
   });
 
   test('id diversi in parallelo: ogni file ha i suoi byte e non restano .tmp', () async {
@@ -70,5 +71,18 @@ void main() {
     expect(names(), ['capo.jpg']);
     final read = File('${temp.path}/capo.jpg').readAsBytesSync();
     expect(read, anyOf(equals(a), equals(b)), reason: 'mai un file mescolato o troncato');
+  });
+
+  test('stesso id in parallelo, ripetuto: file temporanei distinti, entrambi riescono, JPEG intero e nessun .tmp', () async {
+    final a = _jpeg(8);
+    final b = _jpeg(64);
+    for (var i = 0; i < 20; i++) {
+      await Future.wait([
+        savePhoto(a, id: 'capo', photosDirectory: () async => temp.path),
+        savePhoto(b, id: 'capo', photosDirectory: () async => temp.path),
+      ]);
+      expect(names(), ['capo.jpg'], reason: 'iterazione $i');
+      expect(File('${temp.path}/capo.jpg').readAsBytesSync(), anyOf(equals(a), equals(b)), reason: 'iterazione $i');
+    }
   });
 }

@@ -64,7 +64,7 @@ void main() {
     expect(File(second).readAsBytesSync(), newer);
   });
 
-  test('scrittura che fallisce: nessun file orfano (né .jpg né .tmp) e l\'errore arriva', () async {
+  test('rename che fallisce (cartella al posto di <id>.jpg): nessun .tmp orfano e l\'errore arriva', () async {
     // Una cartella al posto di <id>.jpg fa fallire il rename anche se i test girano come root.
     Directory('${temp.path}/capo.jpg').createSync();
     await expectLater(
@@ -75,11 +75,14 @@ void main() {
     expect(names, ['capo.jpg'], reason: 'resta solo la cartella messa dal test, nessun .tmp');
   });
 
-  test('un .tmp residuo di una scrittura interrotta non resta dopo un salvataggio riuscito', () async {
+  test('un salvataggio riuscito non lascia .tmp suoi e non tocca quelli di altre scritture', () async {
+    // Il nome temporaneo è unico per scrittura: i residui di scritture interrotte li pulisce cleanPhotoTempFiles.
     File('${temp.path}/capo.jpg.tmp').writeAsBytesSync([1, 2, 3]);
     final path = await savePhoto(clean, id: 'capo', photosDirectory: () async => temp.path);
     expect(File(path).readAsBytesSync(), clean);
-    expect(temp.listSync(), hasLength(1));
+    final names = temp.listSync().map((e) => e.path.split('/').last).toList()..sort();
+    expect(names, ['capo.jpg', 'capo.jpg.tmp']);
+    expect(File('${temp.path}/capo.jpg.tmp').readAsBytesSync(), [1, 2, 3]);
   });
 
   test('rifiuta byte non JPEG o vuoti', () async {

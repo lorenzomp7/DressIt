@@ -25,7 +25,47 @@ void main() {
 
     expect(File('${prefs.path}/FlutterSharedPreferences.xml').existsSync(), isFalse);
     expect(File('${prefs.path}/altro.xml').existsSync(), isTrue);
-    expect(File('${prefs.path}/FlutterSharedPreferences.xml.bak').existsSync(), isTrue);
+    expect(File('${prefs.path}/FlutterSharedPreferences.xml.bak').existsSync(), isFalse);
+  });
+
+  test('solo il .bak presente: viene cancellato', () async {
+    File('${prefs.path}/FlutterSharedPreferences.xml.bak').writeAsStringSync('<map/>');
+    await run();
+    expect(File('${prefs.path}/FlutterSharedPreferences.xml.bak').existsSync(), isFalse);
+  });
+
+  test('un .bak che è una cartella non viene toccato e l\'xml viene comunque cancellato', () async {
+    final dir = Directory('${prefs.path}/FlutterSharedPreferences.xml.bak')..createSync();
+    File('${dir.path}/dentro.txt').writeAsStringSync('x');
+    File('${prefs.path}/FlutterSharedPreferences.xml').writeAsStringSync('<map/>');
+
+    await run();
+
+    expect(File('${dir.path}/dentro.txt').existsSync(), isTrue);
+    expect(File('${prefs.path}/FlutterSharedPreferences.xml').existsSync(), isFalse);
+  });
+
+  test('un .bak che è un link non viene seguito né cancellato', () async {
+    final target = File('${data.path}/esterno.bak')..writeAsStringSync('<map/>');
+    Link('${prefs.path}/FlutterSharedPreferences.xml.bak').createSync(target.path);
+
+    await run();
+
+    expect(target.existsSync(), isTrue);
+    expect(Link('${prefs.path}/FlutterSharedPreferences.xml.bak').existsSync(), isTrue);
+  }, skip: Platform.isWindows ? 'link non disponibili' : false);
+
+  test('altri file simili restano', () async {
+    final names = ['FlutterSharedPreferences.xml.bak2', 'x.xml.bak', 'FlutterSharedPreferences.xml.bak.old'];
+    for (final name in names) {
+      File('${prefs.path}/$name').writeAsStringSync('<map/>');
+    }
+
+    await run();
+
+    for (final name in names) {
+      expect(File('${prefs.path}/$name').existsSync(), isTrue, reason: name);
+    }
   });
 
   test('è idempotente: la seconda volta il file non c\'è e non succede nulla', () async {
