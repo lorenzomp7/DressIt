@@ -1,0 +1,205 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import '../models.dart';
+import 'local_database.dart';
+
+/// Accesso ai capi locali; l'interfaccia non dipende da HTTP e sarà usata dalle schermate offline.
+/// Le query rispettano i limiti della SQLite di Android 7 descritti in [LocalDatabase.instance].
+class LocalWardrobeRepository {
+  /// [photosDirectory] restituisce la cartella delle foto dei capi: solo i file lì dentro
+  /// vengono cancellati con il capo. Di norma è [defaultPhotosDirectory]; i test passano una cartella temporanea.
+  LocalWardrobeRepository(this.database, {Future<String> Function()? photosDirectory})
+      : _photosDirectory = photosDirectory ?? defaultPhotosDirectory;
+
+  final LocalDatabase database;
+  final Future<String> Function() _photosDirectory;
+
+  /// La cartella delle foto dei capi, `<documenti dell'app>/photos`: la usa anche chi salva le foto.
+  static Future<String> defaultPhotosDirectory() async {
+    final documents = await getApplicationDocumentsDirectory();
+    return p.join(documents.path, 'photos');
+  }
+
+  /// Il capo con l'ultimo giorno indossato calcolato dallo storico, come ITEM_COLUMNS del server
+  /// (apps/api/src/repositories/items.ts): i giorni YYYY-MM-DD in ordine di testo sono in ordine di data.
+  static const _selectItems = 'SELECT i.*, '
+      '(SELECT MAX(h.worn_on) FROM wear_history h WHERE h.item_id = i.id) AS last_worn_at '
+      'FROM items i';
+
+  static final _dayPattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
+
+  Future<List<Item>> listItems() async {
+    final db = await database.instance;
+    final rows = await db.rawQuery('$_selectItems ORDER BY i.created_at DESC');
+    return rows.map(_fromRow).toList();
+  }
+
+  Future<Item?> getItem(String id) async {
+    final db = await database.instance;
+    final rows = await db.rawQuery('$_selectItems WHERE i.id = ? LIMIT 1', [id]);
+    return rows.isEmpty ? null : _fromRow(rows.first);
+  }
+
+  /// Crea il capo o ne aggiorna gli attributi. Un capo già presente conserva created_at e lo storico:
+  /// niente INSERT OR REPLACE, che cancellerebbe la riga e con lei (a cascata) i giorni indossati.
+  Future<void> saveItem(Item item, {String? imagePath}) async {
+    final db = await database.instance;
+    final row = _toRow(item, imagePath: imagePath);
+    final changes = Map.of(row)
+      ..remove('id')
+      ..remove('created_at');
+    await db.transaction<void>((txn) async {
+      final updated = await txn.update('items', changes, where: 'id = ?', whereArgs: [item.id]);
+      if (updated == 0) await txn.insert('items', row);
+    });
+  }
+
+  /// Cancella il capo, il suo storico (a cascata) e la sua foto se è nella cartella delle foto.
+  /// false se il capo non esiste.
+  Future<bool> deleteItem(String id) async {
+    final db = await database.instance;
+    final imagePath = await db.transaction<String?>((txn) async {
+      final rows = await txn.query('items', columns: ['image_path'], where: 'id = ?', whereArgs: [id], limit: 1);
+      if (rows.isEmpty) return null;
+      await txn.delete('items', where: 'id = ?', whereArgs: [id]);
+      return rows.first['image_path']! as String;
+    });
+    if (imagePath == null) return false;
+    // Il file si tocca solo dopo il commit: se la transazione fallisce, capo e foto restano entrambi.
+    await _deletePhoto(imagePath);
+    return true;
+  }
+
+  /// Segna il capo come indossato nel giorno [day] (YYYY-MM-DD). false se il capo non esiste
+  /// o se quel giorno era già segnato. Non cambia updated_at del capo: lo storico non è un suo attributo.
+  Future<bool> markWorn(String itemId, String day) async {
+    _checkDay(day);
+    final db = await database.instance;
+    return db.transaction<bool>((txn) async {
+      final item = await txn.query('items', columns: ['id'], where: 'id = ?', whereArgs: [itemId], limit: 1);
+      if (item.isEmpty) return false;
+      final existing = await txn.query('wear_history',
+          columns: ['worn_on'], where: 'item_id = ? AND worn_on = ?', whereArgs: [itemId, day], limit: 1);
+      if (existing.isNotEmpty) return false;
+      await txn.insert('wear_history', {'item_id': itemId, 'worn_on': day});
+      return true;
+    });
+  }
+
+  /// Toglie il giorno [day] (YYYY-MM-DD) dallo storico del capo. true se c'era.
+  Future<bool> unmarkWorn(String itemId, String day) async {
+    _checkDay(day);
+    final db = await database.instance;
+    final removed = await db.delete('wear_history', where: 'item_id = ? AND worn_on = ?', whereArgs: [itemId, day]);
+    return removed > 0;
+  }
+
+  Future<List<String>> wearDays(String itemId) async {
+    final db = await database.instance;
+    final rows = await db.query('wear_history', columns: ['worn_on'], where: 'item_id = ?', whereArgs: [itemId], orderBy: 'worn_on DESC');
+    return rows.map((row) => row['worn_on']! as String).toList();
+  }
+
+  /// Un giorno valido è YYYY-MM-DD ed esiste nel calendario: DateTime.utc accetterebbe 2026-02-30
+  /// spostandolo al 2 marzo, quindi anno, mese e giorno devono tornare uguali. Si usa UTC e non l'ora
+  /// locale, dove in alcuni fusi la mezzanotte del cambio d'ora non esiste. Il controllo avviene prima
+  /// di aprire il database.
+  static void _checkDay(String day) {
+    final match = _dayPattern.firstMatch(day);
+    if (match != null) {
+      final year = int.parse(match.group(1)!);
+      final month = int.parse(match.group(2)!);
+      final dayOfMonth = int.parse(match.group(3)!);
+      final date = DateTime.utc(year, month, dayOfMonth);
+      if (date.year == year && date.month == month && date.day == dayOfMonth) return;
+    }
+    throw ArgumentError.value(day, 'day', 'deve essere un giorno esistente nel formato YYYY-MM-DD');
+  }
+
+  /// Cancella la foto del capo solo se è un file locale dentro la cartella delle foto: URL remoti,
+  /// percorsi relativi o fuori cartella (anche con `..`) restano dove sono. Un file mancante o un errore
+  /// (anche di path_provider) non fanno fallire la cancellazione del capo, già avvenuta: si annotano e basta.
+  /// Per questo si cattura tutto, non solo Exception: uri.toFilePath() lancia UnsupportedError o
+  /// ArgumentError (sono Error) per esempio con `file:///photos/a%2Fb.jpg`.
+  Future<void> _deletePhoto(String imagePath) async {
+    try {
+      final String localPath;
+      if (p.isAbsolute(imagePath)) {
+        localPath = imagePath;
+      } else {
+        final uri = Uri.tryParse(imagePath);
+        // Solo URI file:///…: toFilePath() non accetta host, query o frammento.
+        if (uri == null || !uri.isScheme('file') || uri.host.isNotEmpty || uri.hasQuery || uri.hasFragment) {
+          return;
+        }
+        localPath = uri.toFilePath();
+      }
+      if (!p.isAbsolute(localPath)) return;
+      final root = await _photosDirectory();
+      if (!p.isWithin(p.normalize(root), p.normalize(localPath))) return;
+      final file = File(p.normalize(localPath));
+      if (await file.exists()) await file.delete();
+    } catch (error) {
+      debugPrint('DressIt: foto del capo non cancellata ($imagePath): $error');
+    }
+  }
+
+  /// La riga SQLite di un capo, senza database: per i test della conversione.
+  @visibleForTesting
+  static Map<String, Object?> rowForTest(Item item, {String? imagePath}) => _toRow(item, imagePath: imagePath);
+
+  /// Il capo letto da una riga SQLite, senza database: per i test della conversione.
+  @visibleForTesting
+  static Item itemFromRowForTest(Map<String, Object?> row) => _fromRow(row);
+
+  /// Item.lastWornAt non si scrive: items non ha la colonna, il valore si calcola dallo storico.
+  static Map<String, Object?> _toRow(Item item, {String? imagePath}) => {
+        'id': item.id,
+        'image_path': imagePath ?? item.imageUrl,
+        'name': item.name,
+        'category': item.category,
+        'subcategory': item.subcategory,
+        'colors': jsonEncode(item.colors),
+        'pattern': item.pattern,
+        'material': item.material,
+        'seasons': jsonEncode(item.seasons),
+        'formality': item.formality,
+        'warmth': item.warmth,
+        'tags': jsonEncode(item.tags),
+        'description': item.description,
+        'created_at': item.createdAt,
+        'dominant_color': item.dominantColor,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      };
+
+  static Item _fromRow(Map<String, Object?> row) => Item(
+        id: row['id']! as String,
+        imageUrl: row['image_path']! as String,
+        name: row['name']! as String,
+        category: row['category']! as String,
+        subcategory: row['subcategory']! as String,
+        colors: _list(row['colors']),
+        pattern: row['pattern']! as String,
+        material: row['material']! as String,
+        seasons: _list(row['seasons']),
+        formality: row['formality']! as String,
+        warmth: row['warmth']! as int,
+        tags: _list(row['tags']),
+        description: row['description']! as String,
+        // Dalla sottoquery di _selectItems: null se il capo non è mai stato indossato.
+        lastWornAt: row['last_worn_at'] as String?,
+        createdAt: row['created_at']! as String,
+        dominantColor: (row['dominant_color'] as num?)?.toInt(),
+      );
+
+  static List<String> _list(Object? value) {
+    if (value is! String) return const [];
+    final decoded = jsonDecode(value);
+    return decoded is List ? decoded.map((entry) => '$entry').toList() : const [];
+  }
+}

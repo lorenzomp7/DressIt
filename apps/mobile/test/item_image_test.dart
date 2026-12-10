@@ -1,0 +1,40 @@
+import 'package:dressit/widgets/item_card.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Widget host(Widget child) => MaterialApp(
+      home: Scaffold(body: Center(child: SizedBox(width: 120, height: 160, child: child))),
+    );
+
+/// Lo sfondo di ItemImage: il ColoredBox con il colore indicato.
+Finder background(Color color) =>
+    find.byWidgetPredicate((widget) => widget is ColoredBox && widget.color == color);
+
+void main() {
+  testWidgets('mentre la foto carica lo sfondo ha il colore segnaposto', (tester) async {
+    await tester.pumpWidget(host(const ItemImage(url: 'https://example.invalid/carica.jpg', dominantColor: 0xFF336699)));
+    expect(background(const Color(0xFF336699)), findsOneWidget);
+    expect(find.byIcon(Icons.broken_image_outlined), findsNothing);
+    expect(tester.getSize(background(const Color(0xFF336699))), const Size(120, 160));
+  });
+
+  testWidgets('senza colore segnaposto lo sfondo è il colore neutro del tema, con l\'icona', (tester) async {
+    await tester.pumpWidget(host(const ItemImage(url: '')));
+    final context = tester.element(find.byType(ItemImage));
+    final neutral = Theme.of(context).colorScheme.surfaceContainerHighest;
+    expect(background(neutral), findsOneWidget);
+    expect(find.byIcon(Icons.checkroom_outlined), findsOneWidget);
+  });
+
+  testWidgets('se la foto non si carica restano lo sfondo e un\'icona', (tester) async {
+    // Nei test di Flutter ogni richiesta HTTP risponde 400: la foto non si carica.
+    await tester.pumpWidget(host(const ItemImage(url: 'https://example.invalid/errore.jpg', dominantColor: 0xFF993333)));
+    for (var i = 0; i < 20 && find.byIcon(Icons.broken_image_outlined).evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    expect(find.byIcon(Icons.broken_image_outlined), findsOneWidget);
+    expect(background(const Color(0xFF993333)), findsOneWidget);
+    expect(tester.getSize(background(const Color(0xFF993333))), const Size(120, 160));
+  });
+}

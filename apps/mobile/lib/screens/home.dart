@@ -28,7 +28,7 @@ class _HomeShellState extends State<HomeShell> {
         index: _tab,
         children: [
           WardrobeScreen(key: _wardrobe, onAddFirst: () => _select(1)),
-          const AddScreen(),
+          AddScreen(onOpenWardrobe: () => _select(0)),
           const _Coming(title: 'Look', text: 'I tuoi look salvati e il calendario.'),
           const _Coming(title: 'Stylist', text: 'Le proposte di outfit in base al meteo e ai tuoi capi.'),
         ],
