@@ -16,6 +16,10 @@ class LocalDatabase {
   /// (dominant_color è stato aggiunto così). Dal primo rilascio che lo usa ogni modifica alza la versione.
   static const version = 1;
 
+  /// Le query devono funzionare con la SQLite di sistema del telefono più vecchio supportato:
+  /// minSdk API 24 (Android 7) ha SQLite 3.9. Quindi niente UPSERT (`ON CONFLICT … DO`, dalla 3.24)
+  /// e niente `RETURNING` (dalla 3.35); vanno bene `INSERT OR IGNORE`, le sottoquery e le chiavi composte.
+  /// I test con sqflite_common_ffi usano una SQLite recente e questi errori non li vedrebbero.
   Future<Database> get instance async {
     final existing = _database;
     if (existing != null && existing.isOpen) return existing;
@@ -40,21 +44,21 @@ class LocalDatabase {
               warmth INTEGER NOT NULL,
               tags TEXT NOT NULL,
               description TEXT NOT NULL,
-              last_worn_at TEXT,
               created_at TEXT NOT NULL,
               updated_at TEXT NOT NULL,
               dominant_color INTEGER
             )
           ''');
+          // L'ultimo giorno indossato non è una colonna di items: si calcola in lettura con MAX(worn_on),
+          // come fa il server (apps/api/src/repositories/items.ts, migrazione 006).
+          // Un giorno per capo al più una volta: la chiave composta fa anche da indice.
           await db.execute('''
             CREATE TABLE wear_history (
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              item_id TEXT NOT NULL,
-              worn_on TEXT NOT NULL,
-              FOREIGN KEY(item_id) REFERENCES items(id) ON DELETE CASCADE
+              item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+              worn_on TEXT NOT NULL, -- YYYY-MM-DD
+              PRIMARY KEY (item_id, worn_on)
             )
           ''');
-          await db.execute('CREATE INDEX wear_history_item_date ON wear_history(item_id, worn_on)');
         },
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       ),

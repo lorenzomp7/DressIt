@@ -23,6 +23,8 @@ void main() {
       'createdAt': '2026-12-09T10:00:00Z',
     });
     final row = LocalWardrobeRepository.rowForTest(item);
+    // L'ultimo giorno indossato non si salva: si calcola dallo storico (vedi local_wardrobe_database_test.dart).
+    expect(row.containsKey('last_worn_at'), isFalse);
     final restored = LocalWardrobeRepository.itemFromRowForTest(row);
     expect(restored.id, item.id);
     expect(restored.colors, item.colors);
