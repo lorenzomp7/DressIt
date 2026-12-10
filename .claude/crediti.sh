@@ -40,6 +40,9 @@ PERMESSI=(
   "Bash(tail:*)" "Bash(grep:*)" "Bash(find:*)" "Bash(wc:*)" "Bash(mkdir:*)"
   "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)"
   "Bash(python3:*)" "Bash(pip:*)" "Bash(pip3:*)" "Bash(bash .claude/hooks/wait_setup.sh:*)"
+  "Bash(bash tool/:*)" "Bash(bash apps/mobile/tool/:*)" "Bash(bash scripts/:*)"
+  "Bash(sed:*)" "Bash(awk:*)" "Bash(sort:*)" "Bash(uniq:*)" "Bash(cut:*)" "Bash(tr:*)"
+  "Bash(diff:*)" "Bash(echo:*)" "Bash(printf:*)" "Bash(stat:*)" "Bash(file:*)" "Bash(jq:*)"
 )
 VIETATI=(
   "Bash(git push:*)" "Bash(git commit:*)" "Bash(git reset:*)" "Bash(git checkout:*)"

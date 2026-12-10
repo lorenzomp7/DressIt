@@ -16,6 +16,7 @@ const descrivi = (nome, input = {}) => {
 };
 
 let finito = false;
+let ultimoCosto = null;
 let ultimoTesto = "";
 rl.on("line", (riga) => {
   let m;
@@ -39,6 +40,8 @@ rl.on("line", (riga) => {
       console.log(`!! Bloccato (permesso): ${d.tool_name} ${descrivi(d.tool_name, d.tool_input)}`);
     }
     const costo = typeof m.total_cost_usd === "number" ? m.total_cost_usd.toFixed(2) : "?";
+    if (costo === ultimoCosto) return; // secondo risultato uguale (subagente in background)
+    ultimoCosto = costo;
     console.log(`\n== Fine · costo di questo comando: ${costo} USD · turni: ${m.num_turns ?? "?"}`);
     console.log("== Per rispondere o continuare: bash .claude/crediti.sh -c \"…\"");
   }
