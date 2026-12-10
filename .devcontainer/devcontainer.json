@@ -1,0 +1,18 @@
+{
+  // GitHub Codespaces per DressIt 2.x (app Flutter tutta sul telefono, apps/mobile).
+  // Dentro: Flutter stable (come la CI «App Android»), Node 22 e Claude Code, da usare con l'account Console.
+  // L'APK non si costruisce qui: lo fa la CI con la chiave fissa. Qui si sviluppa e si eseguono analyze e test.
+  "name": "DressIt",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
+  // Macchina più piccola: 2 core = 60 ore gratis al mese con GitHub Free.
+  "hostRequirements": { "cpus": 2 },
+  "containerEnv": {
+    "PATH": "/home/node/flutter/bin:/home/node/.local/bin:${containerEnv:PATH}"
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": ["anthropic.claude-code", "Dart-Code.flutter"]
+    }
+  }
+}
