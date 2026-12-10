@@ -3,6 +3,7 @@
 # nome «DressIt», il permesso di usare Internet anche nella versione release e l'icona di DressIt.
 # Con tool/firma_release.py la release si firma con la chiave fissa di DressIt (variabili DRESSIT_KEY*
 # o android/key.properties), così ogni APK si installa come aggiornamento sopra il precedente.
+# Con tool/min_sdk.py il minSdk è 26 (Android 8.0), non quello predefinito di Flutter.
 # Spegne il backup automatico di Android (allowBackup, fullBackupContent, dataExtractionRules che
 # escludono tutto): i dati di DressIt escono dal telefono solo con il backup cifrato dell'app, come dice
 # l'informativa sulla privacy (site/privacy/).
@@ -70,6 +71,8 @@ grep -q 'android:allowBackup="false"' android/app/src/main/AndroidManifest.xml
 grep -q 'android:fullBackupContent="false"' android/app/src/main/AndroidManifest.xml
 grep -q 'android:dataExtractionRules="@xml/data_extraction_rules"' android/app/src/main/AndroidManifest.xml
 grep -q '<cloud-backup>' android/app/src/main/res/xml/data_extraction_rules.xml
+python3 tool/min_sdk.py android/app/build.gradle.kts
+grep -q 'minSdk = 26' android/app/build.gradle.kts
 python3 tool/firma_release.py android/app/build.gradle.kts
 grep -q 'firma-dressit v1' android/app/build.gradle.kts
 flutter pub get

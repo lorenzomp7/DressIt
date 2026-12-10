@@ -17,8 +17,8 @@ class LocalDatabase {
   static const version = 1;
 
   /// Le query devono funzionare con la SQLite di sistema del telefono più vecchio supportato:
-  /// il minSdk reale è flutter.minSdkVersion e pubspec.yaml dichiara min_sdk_android 21, quindi
-  /// API 21-24: SQLite 3.8-3.9. Niente UPSERT (`ON CONFLICT … DO`, dalla 3.24)
+  /// il minSdk dell'APK è 26 (tool/min_sdk.py, controllato dal workflow «App Android»): Android 8.0
+  /// ha SQLite 3.18 di sistema. Niente UPSERT (`ON CONFLICT … DO`, dalla 3.24)
   /// e niente `RETURNING` (dalla 3.35); vanno bene `INSERT OR IGNORE`, le sottoquery e le chiavi composte.
   /// I test con sqflite_common_ffi usano una SQLite recente e questi errori non li vedrebbero.
   Future<Database> get instance async {

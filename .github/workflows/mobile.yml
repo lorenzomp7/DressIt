@@ -6,6 +6,9 @@
 # precedente: arriva dai secret ANDROID_KEYSTORE_BASE64 (il file .p12 in base64), ANDROID_KEYSTORE_PASSWORD e
 # ANDROID_KEY_ALIAS. Senza i secret il push e l'avvio manuale si fermano con un errore; nelle pull_request
 # senza i secret Android (per esempio da un fork) l'APK si firma con la chiave di debug del runner, con un avviso.
+# Prima dell'APK i test di tool/ provano le patch (firma, minSdk 26) e i controlli; dopo la build
+# tool/controlla_apk.py ferma tutto se l'APK ha permessi non elencati in site/privacy/, librerie di
+# statistiche, pubblicità o tracciamento, un minSdk diverso da 26 o una versione diversa da pubspec.yaml.
 # Mascheramento: ANDROID_KEY_ALIAS è un secret con valore «dressit», quindi GitHub scrive *** al posto di
 # «dressit» in tutti i log (pacchetto, URL): è solo estetico; per questo i percorsi temporanei non contengono «dressit».
 name: App Android
@@ -98,6 +101,10 @@ jobs:
         run: flutter test
       - name: Test della patch di firma
         run: bash tool/test_firma_release.sh
+      - name: Test dei controlli su minSdk e APK
+        run: |
+          bash tool/test_min_sdk.sh
+          bash tool/test_controlla_apk.sh
       - name: Prepara Android
         run: bash tool/prepara_android.sh
       - name: Scrivi la chiave
@@ -151,6 +158,10 @@ jobs:
             || { echo "::error::Nel manifest dell'APK android:fullBackupContent non è false: Android farebbe il backup automatico dei dati, contro l'informativa sulla privacy"; exit 1; }
           grep -q 'android:dataExtractionRules' manifest.txt \
             || { echo "::error::Nel manifest dell'APK manca android:dataExtractionRules: su Android 12 e successivi i dati passerebbero da un telefono all'altro"; exit 1; }
+          # permessi solo quelli di site/privacy/, minSdk 26, versione di pubspec.yaml, nessuna libreria di
+          # statistiche, pubblicità o tracciamento (tool/controlla_apk.py, sempre da file come sopra)
+          unzip -Z1 "$APK" > file_apk.txt
+          python3 tool/controlla_apk.py badging.txt file_apk.txt pubspec.lock pubspec.yaml
           cp "$APK" DressIt.apk
       # Con la chiave fissa l'impronta deve essere esattamente quella di DressIt. Le impronte vanno
       # sempre nel riepilogo del job (la SHA-1 serve per il client OAuth Android su Google Cloud).

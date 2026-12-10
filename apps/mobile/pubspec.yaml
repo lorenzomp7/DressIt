@@ -1,7 +1,7 @@
 name: dressit
 description: DressIt, il tuo armadio con uno stylist AI dentro (app Android).
 publish_to: "none"
-version: 1.0.0+1
+version: 2.0.0-dev+1
 
 environment:
   sdk: ">=3.8.0 <4.0.0"

@@ -185,6 +185,8 @@ def main() -> int:
                 continue
             if href.startswith("http://"):
                 errore(f"{rel}: link non https {href}")
+            if "actions/workflows/mobile.yml" in href and not re.search(r"branch%3Amain(?![\w.\-/%])", href):
+                errore(f"{rel}: il link a mobile.yml deve mostrare solo le build di main (?query=branch%3Amain…): {href}")
             if rel == "404.html" and not href.startswith((BASE, "https://", "#")):
                 errore(f"{rel}: usa link assoluti {BASE}…, la pagina si apre a qualsiasi profondità ({href})")
             dest, frammento = destinazione(sito, url, href)
