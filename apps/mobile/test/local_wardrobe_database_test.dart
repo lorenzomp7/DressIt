@@ -170,13 +170,81 @@ void main() {
     expect(await repository.getItem('a'), isNull);
   });
 
-  test('un percorso relativo non cancella nulla', () async {
+  test('un nome di file è la foto nella cartella delle foto e si cancella con il capo', () async {
     final photo = File(p.join(photos.path, 'relativa.jpg'))..writeAsStringSync('foto');
     await repository.saveItem(testItem('a'), imagePath: 'relativa.jpg');
 
     expect(await repository.deleteItem('a'), isTrue);
-    expect(photo.existsSync(), isTrue);
+    expect(photo.existsSync(), isFalse);
     expect(await repository.getItem('a'), isNull);
+  });
+
+  test('un nome di file che risale la cartella non cancella nulla', () async {
+    final outside = await Directory.systemTemp.createTemp('fuori_test_');
+    addTearDown(() => outside.delete(recursive: true));
+    final photo = File(p.join(outside.path, 'b.jpg'))..writeAsStringSync('foto');
+    await repository.saveItem(testItem('a'), imagePath: '../${p.basename(outside.path)}/b.jpg');
+
+    expect(await repository.deleteItem('a'), isTrue);
+    expect(photo.existsSync(), isTrue);
+  });
+
+  test('nel database resta solo il nome del file; in lettura torna il percorso assoluto', () async {
+    final photo = p.join(photos.path, 'a.jpg');
+    await repository.saveItem(testItem('a'), imagePath: photo);
+
+    final rows = await (await database.instance).query('items', columns: ['image_path']);
+    expect(rows.single['image_path'], 'a.jpg');
+    expect((await repository.getItem('a'))!.imageUrl, photo);
+    expect((await repository.listItems()).single.imageUrl, photo);
+  });
+
+  test('salvare di nuovo un capo letto dal repository tiene il nome del file', () async {
+    await repository.saveItem(testItem('a'), imagePath: p.join(photos.path, 'a.jpg'));
+    final read = (await repository.getItem('a'))!;
+
+    await repository.saveItem(read.copyWith(name: 'Nuovo nome'));
+
+    final rows = await (await database.instance).query('items', columns: ['image_path', 'name']);
+    expect(rows.single['image_path'], 'a.jpg');
+    expect(rows.single['name'], 'Nuovo nome');
+  });
+
+  test('percorsi assoluti fuori cartella, URL e capi senza foto restano come sono', () async {
+    final outside = p.join(Directory.systemTemp.path, 'altrove', 'b.jpg');
+    await repository.saveItem(testItem('fuori'), imagePath: outside);
+    await repository.saveItem(testItem('url'), imagePath: 'https://example.com/foto/c.jpg');
+    await repository.saveItem(testItem('senza'));
+
+    expect((await repository.getItem('fuori'))!.imageUrl, outside);
+    expect((await repository.getItem('url'))!.imageUrl, 'https://example.com/foto/c.jpg');
+    expect((await repository.getItem('senza'))!.imageUrl, '');
+  });
+
+  test('due chiamate insieme a instance aprono lo stesso database una volta sola', () async {
+    final fresh = LocalDatabase(factory: databaseFactoryFfi, databasePath: inMemoryDatabasePath);
+    addTearDown(fresh.close);
+    final both = await Future.wait([fresh.instance, fresh.instance]);
+    expect(identical(both[0], both[1]), isTrue);
+    expect(identical(await fresh.instance, both[0]), isTrue);
+  });
+
+  test('un capo salvato su file resta dopo aver chiuso e riaperto il database', () async {
+    final dir = await Directory.systemTemp.createTemp('db_test_');
+    addTearDown(() => dir.delete(recursive: true));
+    final path = p.join(dir.path, 'dressit.db');
+
+    final first = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
+    await LocalWardrobeRepository(first, photosDirectory: () async => photos.path)
+        .saveItem(testItem('a', {'name': 'Maglia'}), imagePath: p.join(photos.path, 'a.jpg'));
+    await first.close();
+
+    final second = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
+    addTearDown(second.close);
+    final item = await LocalWardrobeRepository(second, photosDirectory: () async => photos.path).getItem('a');
+    expect(item, isNotNull);
+    expect(item!.name, 'Maglia');
+    expect(item.imageUrl, p.join(photos.path, 'a.jpg'));
   });
 
   test('un URI file: che non diventa un percorso non fa fallire la cancellazione', () async {

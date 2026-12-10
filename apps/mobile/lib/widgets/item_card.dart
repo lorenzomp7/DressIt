@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../models.dart';
@@ -41,9 +43,10 @@ class ItemCard extends StatelessWidget {
   }
 }
 
-/// Immagine di un capo dall'API. Finché la foto non ha il primo fotogramma lo sfondo ha il colore
-/// segnaposto del capo ([dominantColor], ARGB) o, senza, il colore neutro del tema; se la foto non si
-/// carica resta lo sfondo con un'icona: mai un'area vuota e invisibile.
+/// Immagine di un capo: un file sul telefono ([url] è un percorso assoluto, un URI `file:` o un nome
+/// di file già risolto) oppure, per gli indirizzi http/https, dalla rete. Finché la foto non ha il primo
+/// fotogramma lo sfondo ha il colore segnaposto del capo ([dominantColor], ARGB) o, senza, il colore
+/// neutro del tema; se la foto non si carica resta lo sfondo con un'icona: mai un'area vuota e invisibile.
 class ItemImage extends StatelessWidget {
   const ItemImage({super.key, required this.url, this.label, this.fit = BoxFit.cover, this.dominantColor});
   final String url;
@@ -63,22 +66,38 @@ class ItemImage extends StatelessWidget {
             : Colors.black54;
     Widget icon(IconData data) => Center(child: Icon(data, color: iconColor));
     if (url.isEmpty) return ColoredBox(color: background, child: icon(Icons.checkroom_outlined));
+    // Fino al primo fotogramma si vede solo lo sfondo; senza colore segnaposto anche l'icona.
+    Widget frames(BuildContext context, Widget child, int? frame, bool wasSynchronouslyLoaded) {
+      if (wasSynchronouslyLoaded || frame != null) return child;
+      return argb == null ? icon(Icons.checkroom_outlined) : const Center();
+    }
+
+    Widget failed(BuildContext context, Object error, StackTrace? stackTrace) => icon(Icons.broken_image_outlined);
+    final path = _localPath(url);
     return Semantics(
       label: label,
       image: true,
       child: ColoredBox(
         color: background,
-        child: Image.network(
-          url,
-          fit: fit,
-          // Fino al primo fotogramma si vede solo lo sfondo; senza colore segnaposto anche l'icona.
-          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-            if (wasSynchronouslyLoaded || frame != null) return child;
-            return argb == null ? icon(Icons.checkroom_outlined) : const Center();
-          },
-          errorBuilder: (_, _, _) => icon(Icons.broken_image_outlined),
-        ),
+        child: path == null
+            ? Image.network(url, fit: fit, frameBuilder: frames, errorBuilder: failed)
+            : Image.file(File(path), fit: fit, frameBuilder: frames, errorBuilder: failed),
       ),
     );
+  }
+
+  /// Il percorso del file per le foto sul telefono; null per gli indirizzi http/https.
+  static String? _localPath(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri != null && (uri.isScheme('http') || uri.isScheme('https'))) return null;
+    if (uri != null && uri.isScheme('file')) {
+      try {
+        return uri.toFilePath();
+      } catch (_) {
+        // URI file: senza un percorso valido: la foto non si carica e resta l'icona.
+        return url;
+      }
+    }
+    return url;
   }
 }

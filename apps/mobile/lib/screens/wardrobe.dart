@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../api.dart';
 import '../app.dart';
 import '../models.dart';
 import '../widgets/item_card.dart';
 import '../widgets/loading_skeleton.dart';
-import 'account.dart';
 import 'item.dart';
 
 class WardrobeScreen extends StatefulWidget {
@@ -30,8 +28,9 @@ class WardrobeScreenState extends State<WardrobeScreen> {
   }
 
   Future<void> reload() async {
+    final repository = WardrobeScope.of(context);
     try {
-      final items = await Session.of(context).api.listItems();
+      final items = await repository.listItems();
       if (mounted) {
         setState(() {
           _items = items;
@@ -39,30 +38,9 @@ class WardrobeScreenState extends State<WardrobeScreen> {
           if (_filter != 'all' && !items.any((i) => i.category == _filter)) _filter = 'all';
         });
       }
-    } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Impossibile leggere l\'armadio.');
     }
-  }
-
-  Future<void> _signOut() async {
-    final session = Session.of(context);
-    // Un ospite non ha email né password: uscendo non rientra più in questo armadio.
-    if (session.user?.isGuest == true) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          title: const Text('Uscire?'),
-          content: const Text('Stai usando DressIt come ospite: se esci non potrai più rientrare in questo '
-              'armadio. Per tenerlo, crea prima un account. Vuoi uscire comunque?'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
-            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Esci')),
-          ],
-        ),
-      );
-      if (ok != true) return;
-    }
-    await session.signOut();
   }
 
   Future<void> _open(Item item) async {
@@ -72,8 +50,6 @@ class WardrobeScreenState extends State<WardrobeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final session = Session.of(context);
-    final user = session.user;
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     final items = _items;
@@ -93,41 +69,10 @@ class WardrobeScreenState extends State<WardrobeScreen> {
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
               sliver: SliverToBoxAdapter(
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Ciao${user?.displayName != null ? ' ${user!.displayName}' : ''} 👋',
-                              style: TextStyle(color: muted)),
-                          Text('Il tuo armadio',
-                              style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                    ),
-                    IconButton(tooltip: 'Esci', onPressed: _signOut, icon: const Icon(Icons.logout)),
-                  ],
-                ),
+                child: Text('Il tuo armadio',
+                    style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
               ),
             ),
-            if (user?.isGuest == true)
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                sliver: SliverToBoxAdapter(
-                  child: Card(
-                    margin: EdgeInsets.zero,
-                    child: ListTile(
-                      leading: Icon(Icons.person_outline, color: theme.colorScheme.primary),
-                      title: const Text('Stai usando DressIt come ospite',
-                          style: TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: const Text('Crea un account per non perdere l\'armadio se esci o cambi telefono.'),
-                      onTap: () => Navigator.of(context)
-                          .push(MaterialPageRoute<void>(builder: (_) => const AccountScreen())),
-                    ),
-                  ),
-                ),
-              ),
             if (_error != null)
               SliverPadding(
                 padding: const EdgeInsets.all(16),
@@ -151,7 +96,7 @@ class WardrobeScreenState extends State<WardrobeScreen> {
                         const SizedBox(height: 12),
                         const Text('Il tuo armadio è vuoto', style: TextStyle(fontWeight: FontWeight.w600)),
                         const SizedBox(height: 4),
-                        Text('Fotografa i tuoi capi: l\'AI li cataloga per te.',
+                        Text('Fotografa i tuoi capi: restano sul tuo telefono.',
                             textAlign: TextAlign.center, style: TextStyle(color: muted)),
                         const SizedBox(height: 16),
                         FilledButton(onPressed: widget.onAddFirst, child: const Text('Aggiungi il primo capo')),

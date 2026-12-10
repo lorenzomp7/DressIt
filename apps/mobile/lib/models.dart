@@ -120,6 +120,7 @@ class Item {
       );
 
   Item copyWith({
+    String? imageUrl,
     String? name,
     String? category,
     String? subcategory,
@@ -134,7 +135,7 @@ class Item {
   }) =>
       Item(
         id: id,
-        imageUrl: imageUrl,
+        imageUrl: imageUrl ?? this.imageUrl,
         name: name ?? this.name,
         category: category ?? this.category,
         subcategory: subcategory ?? this.subcategory,

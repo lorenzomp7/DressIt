@@ -26,6 +26,24 @@ void main() {
     expect(find.byIcon(Icons.checkroom_outlined), findsOneWidget);
   });
 
+  testWidgets('percorso locale inesistente: restano lo sfondo e l\'icona della foto rotta', (tester) async {
+    await tester.pumpWidget(host(const ItemImage(url: '/non/esiste/manca.jpg', dominantColor: 0xFF993333)));
+    for (var i = 0; i < 20 && find.byIcon(Icons.broken_image_outlined).evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    expect(find.byIcon(Icons.broken_image_outlined), findsOneWidget);
+    expect(background(const Color(0xFF993333)), findsOneWidget);
+    expect(tester.widget<Image>(find.byType(Image)).image, isA<FileImage>());
+  });
+
+  testWidgets('un URI file: usa il file locale; gli indirizzi https la rete', (tester) async {
+    await tester.pumpWidget(host(ItemImage(url: Uri.file('/non/esiste/uri.jpg').toString())));
+    expect(tester.widget<Image>(find.byType(Image)).image, isA<FileImage>());
+    await tester.pumpWidget(host(const ItemImage(url: 'https://example.invalid/foto.jpg')));
+    expect(tester.widget<Image>(find.byType(Image)).image, isA<NetworkImage>());
+  });
+
   testWidgets('se la foto non si carica restano lo sfondo e un\'icona', (tester) async {
     // Nei test di Flutter ogni richiesta HTTP risponde 400: la foto non si carica.
     await tester.pumpWidget(host(const ItemImage(url: 'https://example.invalid/errore.jpg', dominantColor: 0xFF993333)));

@@ -1,0 +1,73 @@
+import 'dart:async';
+
+import 'package:dressit/models.dart';
+import 'package:dressit/storage/local_database.dart';
+import 'package:dressit/storage/local_wardrobe_repository.dart';
+
+/// Un armadio in memoria al posto di quello SQLite: i test delle schermate non toccano il database.
+/// Registra le chiamate e può fallire o rallentare il salvataggio.
+class MemoryWardrobe implements LocalWardrobeRepository {
+  MemoryWardrobe([Iterable<Item> items = const []]) {
+    for (final item in items) {
+      this.items[item.id] = item;
+    }
+  }
+
+  /// I capi salvati, per id.
+  final Map<String, Item> items = {};
+
+  /// Le foto (imagePath) con cui è stato chiamato saveItem, nell'ordine.
+  final List<String?> savedImagePaths = [];
+
+  /// Gli id passati a deleteItem.
+  final List<String> deleted = [];
+
+  /// Quante volte è stato chiamato saveItem, anche se fallito.
+  int saveCalls = 0;
+
+  /// true: saveItem lancia un errore (database che fallisce).
+  bool failSave = false;
+
+  /// true: listItems lancia un errore.
+  bool failList = false;
+
+  /// Se impostato, saveItem aspetta che si completi (salvataggio lento).
+  Completer<void>? saveGate;
+
+  @override
+  LocalDatabase get database => throw UnimplementedError('MemoryWardrobe non ha un database');
+
+  @override
+  Future<List<Item>> listItems() async {
+    if (failList) throw StateError('lettura non riuscita');
+    return items.values.toList().reversed.toList();
+  }
+
+  @override
+  Future<Item?> getItem(String id) async => items[id];
+
+  @override
+  Future<void> saveItem(Item item, {String? imagePath}) async {
+    saveCalls++;
+    final gate = saveGate;
+    if (gate != null) await gate.future;
+    if (failSave) throw StateError('salvataggio non riuscito');
+    savedImagePaths.add(imagePath);
+    items[item.id] = item.copyWith(imageUrl: imagePath ?? item.imageUrl);
+  }
+
+  @override
+  Future<bool> deleteItem(String id) async {
+    deleted.add(id);
+    return items.remove(id) != null;
+  }
+
+  @override
+  Future<bool> markWorn(String itemId, String day) => throw UnimplementedError();
+
+  @override
+  Future<bool> unmarkWorn(String itemId, String day) => throw UnimplementedError();
+
+  @override
+  Future<List<String>> wearDays(String itemId) => throw UnimplementedError();
+}

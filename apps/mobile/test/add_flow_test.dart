@@ -1,18 +1,21 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dressit/api.dart';
 import 'package:dressit/app.dart';
 import 'package:dressit/models.dart';
+import 'package:dressit/photo_metadata.dart';
 import 'package:dressit/photo_quality.dart';
 import 'package:dressit/screens/add.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
+import 'package:image_picker_android/image_picker_android.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
+import 'package:path/path.dart' as p;
 
 import 'fixtures.dart';
+import 'memory_wardrobe.dart';
 
 /// Un PNG valido di 1×1 pixel: nessuna foto vera nei test.
 final Uint8List png =
@@ -34,59 +37,46 @@ Future<List<Uint8List>> onePhoto({required bool camera}) async => [png];
 
 Future<PhotoQualityResult> goodQuality(Uint8List bytes) async => quality();
 
-/// La PATCH restituisce il capo con i campi ricevuti, come il server.
-http.Response echoPatch(http.Request req) {
-  final id = req.url.pathSegments.last;
-  final body = jsonDecode(req.body) as Map<String, dynamic>;
-  return http.Response(jsonEncode({'item': {...itemJson(id), ...body}}), 200);
+/// Le foto «salvate» in una cartella temporanea. La scrittura è sincrona: nei test con orologio finto
+/// le operazioni su file asincrone non finiscono finché non si fa girare il ciclo vero degli eventi.
+class PhotoStore {
+  PhotoStore() : dir = Directory.systemTemp.createTempSync('foto_flusso_') {
+    addTearDown(() => dir.deleteSync(recursive: true));
+  }
+
+  final Directory dir;
+  final List<String> saved = [];
+
+  Future<String> save(Uint8List bytes, {required String id}) async {
+    final file = File(p.join(dir.path, '$id.jpg'))..writeAsBytesSync(bytes);
+    saved.add(file.path);
+    return file.path;
+  }
 }
-
-/// API finta: l'armadio è vuoto, il resto lo decide [handler]. Ogni richiesta finisce in [log].
-Api fakeApi(List<http.Request> log, Future<http.Response> Function(http.Request req) handler) => Api(
-      tokens: MemoryTokenStore('tok'),
-      retryDelays: const [],
-      client: MockClient((req) async {
-        log.add(req);
-        if (req.method == 'GET' && req.url.path == '/items') return http.Response('{"items":[]}', 200);
-        return handler(req);
-      }),
-    );
-
-/// Caricamento riuscito: capi «1», «2»… con i nomi dati, nell'ordine.
-Future<http.Response> Function(http.Request req) uploads(List<String> names) {
-  var n = 0;
-  return (req) async {
-    if (req.method == 'POST' && req.url.path == '/items') {
-      n++;
-      return http.Response(jsonEncode({'item': itemJson('$n', name: names[n - 1])}), 201);
-    }
-    if (req.method == 'PATCH') return echoPatch(req);
-    if (req.method == 'DELETE') return http.Response('', 204);
-    return http.Response('{"error":"non trovato"}', 404);
-  };
-}
-
-Iterable<http.Request> sent(List<http.Request> log, String method) => log.where((r) => r.method == method);
 
 Future<void> pumpAdd(
   WidgetTester tester,
-  Api api, {
-  PhotoSource photos = onePhoto,
+  MemoryWardrobe wardrobe,
+  PhotoStore photos, {
+  PhotoSource pickPhotos = onePhoto,
   PhotoQualityCheck checkQuality = goodQuality,
   VoidCallback? onOpenWardrobe,
+  PhotoSaver? savePhoto,
 }) async {
   // Schermo alto: editor e pulsanti in fondo visibili senza scorrere.
   tester.view.physicalSize = const Size(1200, 3000);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
-  final session = Session(api)
-    ..user = const User(id: 'u1', email: 'a@b.it', displayName: 'Lorenzo', isAdmin: false, isGuest: false)
-    ..loading = false;
-  await tester.pumpWidget(Session.scope(
-    session,
+  await tester.pumpWidget(WardrobeScope.scope(
+    wardrobe,
     child: MaterialApp(
       home: Scaffold(
-        body: AddScreen(photos: photos, checkQuality: checkQuality, onOpenWardrobe: onOpenWardrobe),
+        body: AddScreen(
+          photos: pickPhotos,
+          checkQuality: checkQuality,
+          savePhoto: savePhoto ?? photos.save,
+          onOpenWardrobe: onOpenWardrobe,
+        ),
       ),
     ),
   ));
@@ -97,6 +87,20 @@ bool enabled(WidgetTester tester, String label) => tester
     .widget<ButtonStyleButton>(find.ancestor(of: find.text(label), matching: find.bySubtype<ButtonStyleButton>()))
     .enabled;
 
+/// Il campo «Nome» del passo 2 (il primo campo di testo).
+Finder nameField() => find.byType(TextField).first;
+
+Future<void> typeName(WidgetTester tester, String name) async {
+  await tester.enterText(nameField(), name);
+  await tester.pump();
+}
+
+/// Lascia girare il ciclo vero degli eventi: serve alle operazioni asincrone su file.
+Future<void> letFilesSettle(WidgetTester tester) async {
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('la barra del flusso annuncia il passo corrente', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: AddFlowProgress(step: 1))));
@@ -104,37 +108,35 @@ void main() {
     expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
   });
 
-  testWidgets('foto dalla fotocamera: analisi, nome corretto, salvataggio e di nuovo il passo 1', (tester) async {
-    final log = <http.Request>[];
-    final upload = Completer<http.Response>();
-    final api = fakeApi(log, (req) {
-      if (req.method == 'POST') return upload.future;
-      if (req.method == 'PATCH') return Future.value(echoPatch(req));
-      return Future.value(http.Response('{"error":"non trovato"}', 404));
-    });
-    await pumpAdd(tester, api);
+  testWidgets('foto, nome, «Salva»: capo e foto salvati, poi «Fatto»', (tester) async {
+    final wardrobe = MemoryWardrobe();
+    final photos = PhotoStore();
+    await pumpAdd(tester, wardrobe, photos);
     expect(find.text('Passo 1 di 3 · Foto'), findsOneWidget);
 
     await tester.tap(find.text('Scatta foto'));
-    // La rotellina gira finché il caricamento non finisce: niente pumpAndSettle.
-    await tester.pump();
-    await tester.pump();
-    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
-    expect(find.text('L\'AI sta analizzando il capo…'), findsOneWidget);
-    expect(enabled(tester, 'Salva'), isFalse);
-    expect(enabled(tester, 'Scarta capo'), isFalse);
-
-    upload.complete(http.Response(jsonEncode({'item': itemJson('1', name: 'Maglia')}), 201));
     await tester.pumpAndSettle();
-    expect(find.text('L\'AI sta analizzando il capo…'), findsNothing);
-    expect(find.widgetWithText(TextField, 'Maglia'), findsOneWidget);
+    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
+    expect(find.text('Compila i dati del capo.'), findsOneWidget);
+    expect(wardrobe.items, isEmpty, reason: 'prima di «Salva» non si scrive nulla');
+    expect(photos.saved, isEmpty);
 
-    await tester.enterText(find.widgetWithText(TextField, 'Maglia'), 'Maglione rosso');
+    await typeName(tester, 'Maglione rosso');
     await tester.tap(find.text('Salva'));
     await tester.pumpAndSettle();
-    final patch = sent(log, 'PATCH').single;
-    expect(patch.url.path, '/items/1');
-    expect((jsonDecode(patch.body) as Map<String, dynamic>)['name'], 'Maglione rosso');
+
+    final item = wardrobe.items.values.single;
+    expect(item.name, 'Maglione rosso');
+    expect(item.id, matches(RegExp(r'^[0-9a-f]{32}$')));
+    expect(item.category, 'top');
+    expect(item.formality, 'casual');
+    expect(item.warmth, 3);
+    expect(item.dominantColor, placeholder);
+    final photo = photos.saved.single;
+    expect(p.basename(photo), '${item.id}.jpg');
+    expect(File(photo).readAsBytesSync(), png);
+    expect(wardrobe.savedImagePaths, [photo]);
+    expect(item.imageUrl, photo);
 
     expect(find.text('Passo 3 di 3 · Fatto'), findsOneWidget);
     expect(find.text('Fatto!'), findsOneWidget);
@@ -147,85 +149,161 @@ void main() {
     expect(find.text('Scatta foto'), findsOneWidget);
   });
 
-  testWidgets('salvare senza modifiche non manda la PATCH', (tester) async {
-    final log = <http.Request>[];
-    await pumpAdd(tester, fakeApi(log, uploads(['Maglia'])));
+  testWidgets('con il nome vuoto «Salva» è disattivato e non scrive nulla', (tester) async {
+    final wardrobe = MemoryWardrobe();
+    final photos = PhotoStore();
+    await pumpAdd(tester, wardrobe, photos);
     await tester.tap(find.text('Scatta foto'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(TextField, 'Maglia'), findsOneWidget);
+    expect(enabled(tester, 'Salva'), isFalse);
 
+    await typeName(tester, '   ');
+    expect(find.text('Il nome non può essere vuoto.'), findsOneWidget);
+    expect(enabled(tester, 'Salva'), isFalse);
     await tester.tap(find.text('Salva'));
     await tester.pumpAndSettle();
-    expect(sent(log, 'PATCH'), isEmpty);
-    expect(find.text('Fatto!'), findsOneWidget);
-    expect(find.text('Maglia'), findsOneWidget);
+    expect(wardrobe.saveCalls, 0);
+    expect(photos.saved, isEmpty);
+    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
+
+    await typeName(tester, 'Maglia');
+    expect(enabled(tester, 'Salva'), isTrue);
   });
 
-  testWidgets('due foto dalla galleria: si tiene la prima, si scarta la seconda', (tester) async {
-    final log = <http.Request>[];
-    await pumpAdd(
-      tester,
-      fakeApi(log, uploads(['Giacca', 'Camicia'])),
-      photos: ({required bool camera}) async => [png, png],
-    );
-    await tester.tap(find.text('Dalla galleria'));
+  testWidgets('«Scarta capo» chiede conferma e non scrive nulla', (tester) async {
+    final wardrobe = MemoryWardrobe();
+    final photos = PhotoStore();
+    await pumpAdd(tester, wardrobe, photos);
+    await tester.tap(find.text('Scatta foto'));
     await tester.pumpAndSettle();
-    expect(sent(log, 'POST'), hasLength(2));
-    expect(find.text('Capo 1 di 2'), findsOneWidget);
-    expect(find.widgetWithText(TextField, 'Giacca'), findsOneWidget);
-
-    await tester.tap(find.text('Salva e continua'));
-    await tester.pumpAndSettle();
-    expect(find.text('Capo 2 di 2'), findsOneWidget);
-    expect(find.widgetWithText(TextField, 'Camicia'), findsOneWidget);
-    expect(find.text('Salva'), findsOneWidget);
 
     await tester.tap(find.text('Scarta capo'));
     await tester.pumpAndSettle();
-    expect(find.text('Scartare il capo?'), findsOneWidget);
-    expect(find.text('L\'AI l\'ha già aggiunto all\'armadio: scartandolo lo togli.'), findsOneWidget);
+    expect(find.text('Scartare la foto?'), findsOneWidget);
+    await tester.tap(find.text('Annulla'));
+    await tester.pumpAndSettle();
+    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
+
+    await tester.tap(find.text('Scarta capo'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Scarta'));
     await tester.pumpAndSettle();
 
-    expect(sent(log, 'DELETE').map((r) => r.url.path), ['/items/2']);
-    expect(sent(log, 'PATCH'), isEmpty);
-    expect(find.text('Fatto!'), findsOneWidget);
-    expect(find.text('1 capo aggiunto all\'armadio'), findsOneWidget);
-    expect(find.text('Giacca'), findsOneWidget);
-    expect(find.text('Camicia'), findsNothing);
+    expect(find.text('Passo 1 di 3 · Foto'), findsOneWidget);
+    expect(wardrobe.saveCalls, 0);
+    expect(wardrobe.deleted, isEmpty);
+    expect(wardrobe.items, isEmpty);
+    expect(photos.saved, isEmpty);
+    expect(photos.dir.listSync(), isEmpty);
   });
 
-  testWidgets('caricamento non riuscito: «Riprova» rifà la richiesta, «Salta foto» torna al passo 1',
+  testWidgets('database che fallisce: la foto appena scritta si cancella, errore, resta il passo 2',
       (tester) async {
-    final log = <http.Request>[];
-    final api = fakeApi(log, (req) async {
-      if (req.method == 'POST') return http.Response(jsonEncode({'error': 'Errore del server'}), 500);
-      return http.Response('{"error":"non trovato"}', 404);
-    });
-    await pumpAdd(tester, api);
+    final wardrobe = MemoryWardrobe()..failSave = true;
+    final photos = PhotoStore();
+    await pumpAdd(tester, wardrobe, photos);
     await tester.tap(find.text('Scatta foto'));
     await tester.pumpAndSettle();
-    expect(find.text('Errore del server'), findsOneWidget);
-    expect(sent(log, 'POST'), hasLength(1));
+    await typeName(tester, 'Maglia');
 
-    await tester.tap(find.text('Riprova'));
-    await tester.pumpAndSettle();
-    expect(sent(log, 'POST'), hasLength(2));
-    expect(find.text('Errore del server'), findsOneWidget);
+    await tester.tap(find.text('Salva'));
+    await tester.pump();
+    await letFilesSettle(tester);
 
-    await tester.tap(find.text('Salta foto'));
+    expect(wardrobe.saveCalls, 1);
+    expect(photos.saved, hasLength(1));
+    expect(File(photos.saved.single).existsSync(), isFalse);
+    expect(find.text('Salvataggio non riuscito. Riprova.'), findsOneWidget);
+    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
+    expect(wardrobe.items, isEmpty);
+    expect(find.widgetWithText(TextField, 'Maglia'), findsOneWidget);
+    expect(enabled(tester, 'Salva'), isTrue);
+
+    // Riprovando con il database di nuovo a posto il capo si salva con la foto.
+    wardrobe.failSave = false;
+    await tester.tap(find.text('Salva'));
     await tester.pumpAndSettle();
-    expect(find.text('Passo 1 di 3 · Foto'), findsOneWidget);
-    expect(find.text('Errore del server'), findsNothing);
+    expect(wardrobe.items, hasLength(1));
+    expect(File(photos.saved.last).existsSync(), isTrue);
+    expect(find.text('Fatto!'), findsOneWidget);
   });
 
-  testWidgets('foto da migliorare: «Scarta foto» non carica nulla, «Usa comunque» prosegue', (tester) async {
-    final log = <http.Request>[];
+  testWidgets('salvataggio della foto che fallisce: errore e nessun capo', (tester) async {
+    final wardrobe = MemoryWardrobe();
+    final photos = PhotoStore();
     await pumpAdd(
       tester,
-      fakeApi(log, uploads(['Maglia'])),
-      checkQuality: (_) async => quality(issues: ['Foto mossa']),
+      wardrobe,
+      photos,
+      savePhoto: (bytes, {required id}) async => throw const FileSystemException('disco pieno'),
     );
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+    await typeName(tester, 'Maglia');
+    await tester.tap(find.text('Salva'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Salvataggio non riuscito. Riprova.'), findsOneWidget);
+    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
+    expect(wardrobe.saveCalls, 0);
+  });
+
+  testWidgets('due tocchi su «Salva» con il salvataggio lento fanno un solo salvataggio', (tester) async {
+    final wardrobe = MemoryWardrobe()..saveGate = Completer<void>();
+    final photos = PhotoStore();
+    await pumpAdd(tester, wardrobe, photos);
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+    await typeName(tester, 'Maglia lenta');
+
+    // Il secondo tocco arriva prima che la schermata si ricostruisca con il pulsante disattivato.
+    await tester.tap(find.text('Salva'));
+    await tester.tap(find.text('Salva'));
+    await tester.pump();
+    expect(wardrobe.saveCalls, 1);
+    expect(photos.saved, hasLength(1));
+
+    wardrobe.saveGate!.complete();
+    await tester.pumpAndSettle();
+    expect(wardrobe.saveCalls, 1);
+    expect(photos.saved, hasLength(1));
+    expect(wardrobe.items, hasLength(1));
+    expect(find.text('Fatto!'), findsOneWidget);
+    expect(find.text('Maglia lenta'), findsOneWidget);
+  });
+
+  testWidgets('due foto dalla galleria: si salva la prima, si scarta la seconda', (tester) async {
+    final wardrobe = MemoryWardrobe();
+    final photos = PhotoStore();
+    await pumpAdd(tester, wardrobe, photos, pickPhotos: ({required bool camera}) async => [png, png]);
+    await tester.tap(find.text('Dalla galleria'));
+    await tester.pumpAndSettle();
+    expect(find.text('Capo 1 di 2'), findsOneWidget);
+
+    await typeName(tester, 'Giacca');
+    await tester.tap(find.text('Salva e continua'));
+    await tester.pumpAndSettle();
+    expect(find.text('Capo 2 di 2'), findsOneWidget);
+    expect(find.text('Salva'), findsOneWidget);
+    // Il secondo capo parte da un modulo vuoto, non dai dati del primo.
+    expect(find.widgetWithText(TextField, 'Giacca'), findsNothing);
+    expect(enabled(tester, 'Salva'), isFalse);
+
+    await tester.tap(find.text('Scarta capo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Scarta'));
+    await tester.pumpAndSettle();
+
+    expect(wardrobe.items.values.map((i) => i.name), ['Giacca']);
+    expect(photos.saved, hasLength(1));
+    expect(find.text('Fatto!'), findsOneWidget);
+    expect(find.text('1 capo aggiunto all\'armadio'), findsOneWidget);
+  });
+
+  testWidgets('foto da migliorare: «Scarta foto» non salva nulla, «Usa comunque» prosegue', (tester) async {
+    final wardrobe = MemoryWardrobe();
+    final photos = PhotoStore();
+    await pumpAdd(tester, wardrobe, photos, checkQuality: (_) async => quality(issues: ['Foto mossa']));
     await tester.tap(find.text('Scatta foto'));
     await tester.pumpAndSettle();
     expect(find.text('Foto da migliorare'), findsOneWidget);
@@ -233,141 +311,111 @@ void main() {
 
     await tester.tap(find.text('Scarta foto'));
     await tester.pumpAndSettle();
-    expect(sent(log, 'POST'), isEmpty);
+    expect(photos.saved, isEmpty);
+    expect(wardrobe.items, isEmpty);
     expect(find.text('Passo 1 di 3 · Foto'), findsOneWidget);
 
     await tester.tap(find.text('Scatta foto'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Usa comunque'));
     await tester.pumpAndSettle();
-    expect(sent(log, 'POST'), hasLength(1));
     expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
-    expect(find.widgetWithText(TextField, 'Maglia'), findsOneWidget);
-  });
-
-  testWidgets('salvataggio rifiutato: messaggio, resta il passo 2 con i campi come scritti', (tester) async {
-    final log = <http.Request>[];
-    final api = fakeApi(log, (req) async {
-      if (req.method == 'POST') return http.Response(jsonEncode({'item': itemJson('1', name: 'Maglia')}), 201);
-      if (req.method == 'PATCH') return http.Response(jsonEncode({'error': 'Nome troppo lungo'}), 400);
-      return http.Response('{"error":"non trovato"}', 404);
-    });
-    await pumpAdd(tester, api);
-    await tester.tap(find.text('Scatta foto'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Maglia'), 'Maglia nuova');
-    await tester.tap(find.text('Salva'));
-    await tester.pumpAndSettle();
-
-    expect(sent(log, 'PATCH'), hasLength(1));
-    expect(find.text('Nome troppo lungo'), findsOneWidget);
-    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
-    expect(find.widgetWithText(TextField, 'Maglia nuova'), findsOneWidget);
-    expect(enabled(tester, 'Salva'), isTrue);
+    expect(wardrobe.items, isEmpty);
   });
 
   testWidgets('fotocamera non disponibile: avviso e si resta al passo 1', (tester) async {
-    final log = <http.Request>[];
     await pumpAdd(
       tester,
-      fakeApi(log, uploads(['Maglia'])),
-      photos: ({required bool camera}) async => throw Exception('nessuna fotocamera'),
+      MemoryWardrobe(),
+      PhotoStore(),
+      pickPhotos: ({required bool camera}) async => throw Exception('nessuna fotocamera'),
     );
     await tester.tap(find.text('Scatta foto'));
     await tester.pumpAndSettle();
     expect(find.text('Fotocamera non disponibile.'), findsOneWidget);
     expect(find.text('Passo 1 di 3 · Foto'), findsOneWidget);
-    expect(sent(log, 'POST'), isEmpty);
   });
 
-  testWidgets('il colore segnaposto della foto resta sul capo dopo la PATCH', (tester) async {
-    final log = <http.Request>[];
-    await pumpAdd(tester, fakeApi(log, uploads(['Maglia'])));
+  testWidgets('foto non leggibile: avviso e si resta al passo 1', (tester) async {
+    await pumpAdd(
+      tester,
+      MemoryWardrobe(),
+      PhotoStore(),
+      pickPhotos: ({required bool camera}) async => throw const PhotoFormatException(),
+    );
+    await tester.tap(find.text('Dalla galleria'));
+    await tester.pumpAndSettle();
+    expect(find.text('Foto non leggibile: scegline un\'altra.'), findsOneWidget);
+    expect(find.text('Passo 1 di 3 · Foto'), findsOneWidget);
+  });
+
+  testWidgets('controllo qualità che non legge i pixel (FormatException): avviso e nessun capo', (tester) async {
+    final wardrobe = MemoryWardrobe();
+    await pumpAdd(
+      tester,
+      wardrobe,
+      PhotoStore(),
+      checkQuality: (_) async => throw const FormatException('Impossibile leggere i pixel della foto'),
+    );
     await tester.tap(find.text('Scatta foto'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Maglia'), 'Maglia blu');
+    expect(find.text('Foto non leggibile: scegline un\'altra.'), findsOneWidget);
+    expect(find.text('Passo 1 di 3 · Foto'), findsOneWidget);
+    expect(wardrobe.items, isEmpty);
+  });
+
+  testWidgets('«Rifai» con foto non leggibile: avviso, nessun capo', (tester) async {
+    var picks = 0;
+    await pumpAdd(
+      tester,
+      MemoryWardrobe(),
+      PhotoStore(),
+      pickPhotos: ({required bool camera}) async {
+        if (++picks == 2) throw const PhotoFormatException();
+        return [png];
+      },
+      checkQuality: (_) async => quality(issues: ['Foto mossa']),
+    );
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rifai'));
+    await tester.pumpAndSettle();
+
+    expect(picks, 2);
+    expect(find.text('Foto non leggibile: scegline un\'altra.'), findsOneWidget);
+    expect(find.text('Passo 1 di 3 · Foto'), findsOneWidget);
+  });
+
+  test('enableAndroidPhotoPicker attiva il selettore di foto di Android', () {
+    final previous = ImagePickerPlatform.instance;
+    addTearDown(() => ImagePickerPlatform.instance = previous);
+    final android = ImagePickerAndroid();
+    ImagePickerPlatform.instance = android;
+    expect(android.useAndroidPhotoPicker, isFalse);
+    enableAndroidPhotoPicker();
+    expect(android.useAndroidPhotoPicker, isTrue);
+  });
+
+  testWidgets('il colore segnaposto della foto resta sul capo salvato', (tester) async {
+    final wardrobe = MemoryWardrobe();
+    await pumpAdd(tester, wardrobe, PhotoStore());
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+    await typeName(tester, 'Maglia blu');
     await tester.tap(find.text('Salva'));
     await tester.pumpAndSettle();
 
-    expect(sent(log, 'PATCH'), hasLength(1));
+    expect(wardrobe.items.values.single.dominantColor, placeholder);
     expect(find.text('Fatto!'), findsOneWidget);
-    // La risposta del server non ha il colore: il riquadro della foto lo mostra comunque.
     expect(find.byWidgetPredicate((w) => w is ColoredBox && w.color == const Color(placeholder)), findsOneWidget);
   });
 
-  testWidgets('il secondo capo si carica mentre si controlla il primo: attesa, poi l\'editor si riempie',
-      (tester) async {
-    final log = <http.Request>[];
-    final second = Completer<http.Response>();
-    var posts = 0;
-    final api = fakeApi(log, (req) async {
-      if (req.method == 'POST') {
-        posts++;
-        if (posts == 1) return http.Response(jsonEncode({'item': itemJson('1', name: 'Giacca')}), 201);
-        return second.future;
-      }
-      return http.Response('{"error":"non trovato"}', 404);
-    });
-    await pumpAdd(tester, api, photos: ({required bool camera}) async => [png, png]);
-    await tester.tap(find.text('Dalla galleria'));
-    await tester.pump();
-    await tester.pump();
-    await tester.pump();
-    expect(sent(log, 'POST'), hasLength(2));
-    expect(find.text('Capo 1 di 2'), findsOneWidget);
-    expect(find.widgetWithText(TextField, 'Giacca'), findsOneWidget);
-
-    await tester.tap(find.text('Salva e continua'));
-    // Il secondo capo è ancora in caricamento: la rotellina gira, niente pumpAndSettle.
-    await tester.pump();
-    await tester.pump();
-    expect(find.text('Capo 2 di 2'), findsOneWidget);
-    expect(find.text('L\'AI sta analizzando il capo…'), findsOneWidget);
-    expect(enabled(tester, 'Salva'), isFalse);
-    expect(enabled(tester, 'Scarta capo'), isFalse);
-
-    second.complete(http.Response(jsonEncode({'item': itemJson('2', name: 'Camicia')}), 201));
-    await tester.pumpAndSettle();
-    expect(find.text('L\'AI sta analizzando il capo…'), findsNothing);
-    expect(find.widgetWithText(TextField, 'Camicia'), findsOneWidget);
-    expect(enabled(tester, 'Salva'), isTrue);
-  });
-
-  testWidgets('due tocchi su «Salva» con la PATCH lenta mandano una sola PATCH', (tester) async {
-    final log = <http.Request>[];
-    final patch = Completer<http.Response>();
-    final api = fakeApi(log, (req) {
-      if (req.method == 'POST') {
-        return Future.value(http.Response(jsonEncode({'item': itemJson('1', name: 'Maglia')}), 201));
-      }
-      if (req.method == 'PATCH') return patch.future;
-      return Future.value(http.Response('{"error":"non trovato"}', 404));
-    });
-    await pumpAdd(tester, api);
-    await tester.tap(find.text('Scatta foto'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Maglia'), 'Maglia lenta');
-    await tester.pump();
-
-    // Il secondo tocco arriva prima che la schermata si ricostruisca con il pulsante disattivato.
-    await tester.tap(find.text('Salva'));
-    await tester.tap(find.text('Salva'));
-    await tester.pump();
-    expect(sent(log, 'PATCH'), hasLength(1));
-
-    patch.complete(echoPatch(sent(log, 'PATCH').single));
-    await tester.pumpAndSettle();
-    expect(sent(log, 'PATCH'), hasLength(1));
-    expect(find.text('Fatto!'), findsOneWidget);
-    expect(find.text('Maglia lenta'), findsOneWidget);
-  });
-
   testWidgets('«Vai all\'armadio» apre l\'armadio e riporta al passo 1', (tester) async {
-    final log = <http.Request>[];
     var opened = 0;
-    await pumpAdd(tester, fakeApi(log, uploads(['Maglia'])), onOpenWardrobe: () => opened++);
+    await pumpAdd(tester, MemoryWardrobe(), PhotoStore(), onOpenWardrobe: () => opened++);
     await tester.tap(find.text('Scatta foto'));
     await tester.pumpAndSettle();
+    await typeName(tester, 'Maglia');
     await tester.tap(find.text('Salva'));
     await tester.pumpAndSettle();
     expect(find.text('Fatto!'), findsOneWidget);
@@ -378,14 +426,14 @@ void main() {
     expect(find.text('Passo 1 di 3 · Foto'), findsOneWidget);
   });
 
-  testWidgets('«Rifai» chiede un\'altra foto e carica quella', (tester) async {
-    final log = <http.Request>[];
+  testWidgets('«Rifai» chiede un\'altra foto e prosegue con quella', (tester) async {
     var picks = 0;
     var checks = 0;
     await pumpAdd(
       tester,
-      fakeApi(log, uploads(['Maglia'])),
-      photos: ({required bool camera}) async {
+      MemoryWardrobe(),
+      PhotoStore(),
+      pickPhotos: ({required bool camera}) async {
         picks++;
         return [png];
       },
@@ -401,40 +449,35 @@ void main() {
     expect(picks, 2);
     expect(checks, 2);
     expect(find.text('Foto da migliorare'), findsNothing);
-    expect(sent(log, 'POST'), hasLength(1));
-    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
-    expect(find.widgetWithText(TextField, 'Maglia'), findsOneWidget);
-  });
-
-  testWidgets('con il nome vuoto «Salva» è disattivato e non parte la PATCH', (tester) async {
-    final log = <http.Request>[];
-    await pumpAdd(tester, fakeApi(log, uploads(['Maglia'])));
-    await tester.tap(find.text('Scatta foto'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Maglia'), '   ');
-    await tester.pump();
-    expect(find.text('Il nome non può essere vuoto.'), findsOneWidget);
-    expect(enabled(tester, 'Salva'), isFalse);
-
-    await tester.tap(find.text('Salva'));
-    await tester.pumpAndSettle();
-    expect(sent(log, 'PATCH'), isEmpty);
     expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
   });
 
-  testWidgets('una modifica annullata (testo cambiato e rimesso uguale) non manda la PATCH', (tester) async {
-    final log = <http.Request>[];
-    await pumpAdd(tester, fakeApi(log, uploads(['Maglia'])));
+  Item filler(int n) => Item.fromJson(itemJson('capo$n', name: 'Capo $n'));
+
+  testWidgets('con meno di 10 capi si vedono i consigli per la foto', (tester) async {
+    await pumpAdd(tester, MemoryWardrobe([filler(1), filler(2)]), PhotoStore());
+    expect(find.text('Consigli per una buona foto'), findsOneWidget);
+  });
+
+  testWidgets('con 10 capi i consigli non si vedono più', (tester) async {
+    await pumpAdd(tester, MemoryWardrobe([for (var i = 0; i < 10; i++) filler(i)]), PhotoStore());
+    expect(find.text('Consigli per una buona foto'), findsNothing);
+  });
+
+  testWidgets('il conteggio dei capi sale a ogni salvataggio: al decimo capo i consigli spariscono', (tester) async {
+    final wardrobe = MemoryWardrobe([for (var i = 0; i < 9; i++) filler(i)]);
+    await pumpAdd(tester, wardrobe, PhotoStore());
+    expect(find.text('Consigli per una buona foto'), findsOneWidget);
+
     await tester.tap(find.text('Scatta foto'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Maglia'), 'Altro nome');
-    await tester.pump();
-    await tester.enterText(find.widgetWithText(TextField, 'Altro nome'), 'Maglia');
-    await tester.pump();
-
+    await typeName(tester, 'Decimo');
     await tester.tap(find.text('Salva'));
     await tester.pumpAndSettle();
-    expect(sent(log, 'PATCH'), isEmpty);
-    expect(find.text('Fatto!'), findsOneWidget);
+    await tester.tap(find.text('Aggiungi altri capi'));
+    await tester.pumpAndSettle();
+
+    expect(wardrobe.items, hasLength(10));
+    expect(find.text('Consigli per una buona foto'), findsNothing);
   });
 }

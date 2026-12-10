@@ -11,7 +11,12 @@ dependencies:
     sdk: flutter
   http: ^1.2.2
   http_parser: ^4.0.2
+  # Pulizia delle foto sul telefono (rotazione EXIF, niente metadati, riduzione): lib/photo_metadata.dart.
+  image: ^4.13.1
   image_picker: ^1.1.2
+  # Dirette perché add.dart attiva il selettore foto di Android (photo picker): versioni già nel lock.
+  image_picker_android: ^0.8.13+25
+  image_picker_platform_interface: ^2.11.2
   path: ^1.9.1
   path_provider: ^2.1.5
   shared_preferences: ^2.3.2

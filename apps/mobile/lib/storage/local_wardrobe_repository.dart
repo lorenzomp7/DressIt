@@ -8,7 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../models.dart';
 import 'local_database.dart';
 
-/// Accesso ai capi locali; l'interfaccia non dipende da HTTP e sarà usata dalle schermate offline.
+/// Accesso ai capi locali; l'interfaccia non dipende da HTTP ed è quella che usano le schermate (armadio, scheda del capo, aggiunta).
 /// Le query rispettano i limiti della SQLite di Android 7 descritti in [LocalDatabase.instance].
 class LocalWardrobeRepository {
   /// [photosDirectory] restituisce la cartella delle foto dei capi: solo i file lì dentro
@@ -33,23 +33,49 @@ class LocalWardrobeRepository {
 
   static final _dayPattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
 
+  /// I capi, i più recenti per primi. [Item.imageUrl] è il percorso assoluto della foto se nel database
+  /// c'è solo il nome del file (vedi [saveItem]).
   Future<List<Item>> listItems() async {
     final db = await database.instance;
     final rows = await db.rawQuery('$_selectItems ORDER BY i.created_at DESC');
-    return rows.map(_fromRow).toList();
+    final root = await _photosDirectory();
+    return rows.map((row) => _withResolvedPhoto(_fromRow(row), root)).toList();
   }
 
   Future<Item?> getItem(String id) async {
     final db = await database.instance;
     final rows = await db.rawQuery('$_selectItems WHERE i.id = ? LIMIT 1', [id]);
-    return rows.isEmpty ? null : _fromRow(rows.first);
+    if (rows.isEmpty) return null;
+    return _withResolvedPhoto(_fromRow(rows.first), await _photosDirectory());
+  }
+
+  /// Nel database `image_path` contiene solo il NOME del file della foto (per esempio `<id>.jpg`): il
+  /// percorso assoluto dipende dalla cartella dell'app e può cambiare, quindi si ricostruisce in lettura
+  /// con la cartella delle foto. Percorsi assoluti già presenti, URL e URI file: restano com'erano.
+  Item _withResolvedPhoto(Item item, String root) => item.copyWith(imageUrl: _resolvedPhoto(item.imageUrl, root));
+
+  static String _resolvedPhoto(String stored, String root) {
+    if (stored.isEmpty || p.isAbsolute(stored)) return stored;
+    if (Uri.tryParse(stored)?.hasScheme ?? false) return stored;
+    return p.join(root, stored);
+  }
+
+  /// Il valore da scrivere in image_path: un file direttamente nella cartella delle foto diventa solo il
+  /// suo nome; tutto il resto (fuori cartella, URL, URI file:, nomi già semplici) si salva com'è.
+  Future<String> _storedPhoto(String path) async {
+    if (!p.isAbsolute(path)) return path;
+    final root = p.normalize(await _photosDirectory());
+    final normalized = p.normalize(path);
+    return p.dirname(normalized) == root ? p.basename(normalized) : path;
   }
 
   /// Crea il capo o ne aggiorna gli attributi. Un capo già presente conserva created_at e lo storico:
   /// niente INSERT OR REPLACE, che cancellerebbe la riga e con lei (a cascata) i giorni indossati.
+  /// La foto ([imagePath], o [Item.imageUrl] se manca) si salva come nome del file se sta nella cartella delle foto.
   Future<void> saveItem(Item item, {String? imagePath}) async {
+    final stored = await _storedPhoto(imagePath ?? item.imageUrl);
     final db = await database.instance;
-    final row = _toRow(item, imagePath: imagePath);
+    final row = _toRow(item, imagePath: stored);
     final changes = Map.of(row)
       ..remove('id')
       ..remove('created_at');
@@ -121,13 +147,17 @@ class LocalWardrobeRepository {
     throw ArgumentError.value(day, 'day', 'deve essere un giorno esistente nel formato YYYY-MM-DD');
   }
 
-  /// Cancella la foto del capo solo se è un file locale dentro la cartella delle foto: URL remoti,
-  /// percorsi relativi o fuori cartella (anche con `..`) restano dove sono. Un file mancante o un errore
-  /// (anche di path_provider) non fanno fallire la cancellazione del capo, già avvenuta: si annotano e basta.
+  /// Cancella la foto del capo solo se è un file locale dentro la cartella delle foto: un nome di file
+  /// (come lo salva [saveItem]) si cerca lì; URL remoti o percorsi fuori cartella (anche con `..`) restano
+  /// dove sono. Un file mancante o un errore (anche di path_provider) non fanno fallire la cancellazione
+  /// del capo, già avvenuta: si annotano e basta.
   /// Per questo si cattura tutto, non solo Exception: uri.toFilePath() lancia UnsupportedError o
   /// ArgumentError (sono Error) per esempio con `file:///photos/a%2Fb.jpg`.
-  Future<void> _deletePhoto(String imagePath) async {
+  Future<void> _deletePhoto(String stored) async {
+    var imagePath = stored;
     try {
+      final root = await _photosDirectory();
+      imagePath = _resolvedPhoto(stored, root);
       final String localPath;
       if (p.isAbsolute(imagePath)) {
         localPath = imagePath;
@@ -140,7 +170,6 @@ class LocalWardrobeRepository {
         localPath = uri.toFilePath();
       }
       if (!p.isAbsolute(localPath)) return;
-      final root = await _photosDirectory();
       if (!p.isWithin(p.normalize(root), p.normalize(localPath))) return;
       final file = File(p.normalize(localPath));
       if (await file.exists()) await file.delete();

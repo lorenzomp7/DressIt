@@ -1,19 +1,23 @@
-import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:image_picker_android/image_picker_android.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 
-import '../api.dart';
 import '../app.dart';
 import '../models.dart';
+import '../photo_metadata.dart';
 import '../photo_quality.dart';
+import '../storage/photo_files.dart' as photo_files;
 import 'item.dart';
 
-/// I tre passi di «Aggiungi capi»: scegli le foto, controlla i dati dell'AI, fatto.
+/// I tre passi di «Aggiungi capi»: scegli le foto, compila i dati, fatto.
 enum _Step { photo, review, done }
 
-enum _Status { queued, analyzing, done, error }
+enum _Status { queued, analyzing, done }
 
 enum _PhotoDecision { retry, discard, useAnyway }
 
@@ -22,25 +26,46 @@ typedef _Photo = ({Uint8List bytes, int? dominantColor});
 
 List<String> _splitList(String v) => v.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
 
-/// I dati modificabili come li confronta «Salva»: l'ordine delle stagioni non conta (togliere e rimettere
-/// una stagione la sposta in fondo). Stessa funzione, stesso ordine delle chiavi.
-String _comparable(Item i) => jsonEncode(i.copyWith(seasons: [...i.seasons]..sort()).editableJson());
+/// Un identificativo casuale di 32 cifre esadecimali (128 bit da Random.secure): è anche il nome del file della foto.
+String _newItemId() {
+  final random = Random.secure();
+  return [for (var i = 0; i < 16; i++) random.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
+}
+
+/// Il capo vuoto da compilare, solo in memoria: finisce nel database quando l'utente preme «Salva».
+Item _blankItem({int? dominantColor}) => Item(
+      id: _newItemId(),
+      imageUrl: '',
+      name: '',
+      category: 'top',
+      subcategory: '',
+      colors: const [],
+      pattern: '',
+      material: '',
+      seasons: const [],
+      formality: 'casual',
+      warmth: 3,
+      tags: const [],
+      description: '',
+      lastWornAt: null,
+      createdAt: DateTime.now().toUtc().toIso8601String(),
+      dominantColor: dominantColor,
+    );
 
 class _Upload {
   _Upload(this.key, this.bytes, this.dominantColor);
   final int key;
   final Uint8List bytes;
 
-  /// Resta sul telefono: non va al server, passa all'Item mostrato dopo il caricamento.
+  /// Il colore segnaposto della foto: passa al capo.
   final int? dominantColor;
   _Status status = _Status.queued;
   Item? item;
-  String? error;
 
-  /// L'utente ha controllato i dati e tenuto il capo.
+  /// Il capo è stato salvato nell'armadio.
   bool confirmed = false;
 
-  /// Capo tolto dall'armadio, o foto saltata dopo un caricamento non riuscito.
+  /// Foto scartata dall'utente: non si scrive nulla.
   bool discarded = false;
 }
 
@@ -50,29 +75,76 @@ typedef PhotoSource = Future<List<Uint8List>> Function({required bool camera});
 /// Controllo della qualità di una foto sul telefono. Nei test si sostituisce.
 typedef PhotoQualityCheck = Future<PhotoQualityResult> Function(Uint8List bytes);
 
-/// Foto ridotte a 1600 px e JPEG 85 % come nella versione web.
-Future<List<Uint8List>> pickPhotos({required bool camera}) async {
-  final picker = ImagePicker();
-  if (camera) {
-    final f = await picker.pickImage(
-        source: ImageSource.camera, maxWidth: 1600, maxHeight: 1600, imageQuality: 85);
-    return f == null ? const [] : [await f.readAsBytes()];
+/// Scrive la foto già ripulita nella cartella delle foto e restituisce il percorso. Nei test si sostituisce.
+typedef PhotoSaver = Future<String> Function(Uint8List jpeg, {required String id});
+
+const _unreadablePhoto ='Foto non leggibile: scegline un\'altra.';
+
+/// Su Android usa il selettore di foto di sistema (photo picker), che non chiede permessi di accesso ai file.
+/// Si imposta una volta sola, e solo se il plugin attivo è quello Android.
+void enableAndroidPhotoPicker() {
+  final platform = ImagePickerPlatform.instance;
+  if (platform is ImagePickerAndroid && !platform.useAndroidPhotoPicker) {
+    platform.useAndroidPhotoPicker = true;
   }
-  final files = await picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 85);
-  return [for (final f in files) await f.readAsBytes()];
 }
 
-/// «Aggiungi capi» in tre passi: Foto, Controlla (un capo alla volta, mentre i successivi si caricano),
-/// Fatto. L'AI aggiunge il capo all'armadio già al caricamento: «Controlla» corregge i dati o lo toglie.
+/// Foto ripulite sul telefono ([cleanPhoto]): rotazione applicata, niente EXIF né posizione, lato lungo
+/// al massimo 1600 px, JPEG 85 %. Il plugin non ridimensiona (imageQuality 95); il file temporaneo di
+/// image_picker si cancella dopo la lettura. Una foto non leggibile lancia [PhotoFormatException].
+Future<List<Uint8List>> pickPhotos({required bool camera}) async {
+  enableAndroidPhotoPicker();
+  final picker = ImagePicker();
+  try {
+    final List<XFile> files;
+    if (camera) {
+      final f = await picker.pickImage(source: ImageSource.camera, imageQuality: 95);
+      files = f == null ? const [] : [f];
+    } else {
+      files = await picker.pickMultiImage(imageQuality: 95);
+    }
+    return await cleanPickedFiles(files);
+  } finally {
+    // Il plugin lascia in cache anche gli originali con EXIF e GPS: si cancellano sempre, errori compresi.
+    await photo_files.cleanPickerCache();
+  }
+}
+
+/// Ripulisce le foto scelte e cancella SEMPRE tutti i file temporanei della selezione (contengono il GPS),
+/// anche se una foto non è leggibile e [PhotoFormatException] interrompe il ciclo.
+Future<List<Uint8List>> cleanPickedFiles(List<XFile> files) async {
+  final photos = <Uint8List>[];
+  try {
+    for (final f in files) {
+      photos.add(await cleanPhotoInBackground(await f.readAsBytes()));
+    }
+  } finally {
+    for (final f in files) {
+      try {
+        await File(f.path).delete();
+      } catch (_) {
+        // Il file temporaneo può essere già stato rimosso: nessun problema.
+      }
+    }
+  }
+  return photos;
+}
+
+/// «Aggiungi capi» in tre passi: Foto, Controlla (un capo alla volta), Fatto. Il capo entra nell'armadio
+/// solo con «Salva»: la foto va nella cartella delle foto e i dati nel database del telefono.
 class AddScreen extends StatefulWidget {
   const AddScreen({
     super.key,
     this.photos = pickPhotos,
     this.checkQuality = analyzePhotoQuality,
+    this.savePhoto = photo_files.savePhoto,
     this.onOpenWardrobe,
   });
   final PhotoSource photos;
   final PhotoQualityCheck checkQuality;
+
+  /// Scrive la foto del capo sul telefono. Nei test si sostituisce.
+  final PhotoSaver savePhoto;
 
   /// «Vai all'armadio» alla fine; senza, il pulsante non c'è.
   final VoidCallback? onOpenWardrobe;
@@ -126,8 +198,9 @@ class _AddScreenState extends State<AddScreen> {
   }
 
   Future<void> _loadWardrobeCount() async {
+    final repository = WardrobeScope.of(context);
     try {
-      final items = await Session.of(context).api.listItems();
+      final items = await repository.listItems();
       if (mounted) setState(() => _wardrobeCount = items.length);
     } catch (_) {
       // Mantieni visibili i consigli se il conteggio non è disponibile.
@@ -138,7 +211,7 @@ class _AddScreenState extends State<AddScreen> {
 
   List<_Upload> get _confirmed => [for (final u in _batch) if (u.confirmed && !u.discarded) u];
 
-  /// Riempie l'editor con i dati riconosciuti dall'AI. Mai dentro build.
+  /// Riempie l'editor con i dati del capo. Mai dentro build.
   void _fill(Item i) {
     _draft = i;
     _name.text = i.name;
@@ -187,6 +260,10 @@ class _AddScreenState extends State<AddScreen> {
       List<Uint8List> photos;
       try {
         photos = await widget.photos(camera: camera);
+      } on PhotoFormatException {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(_unreadablePhoto)));
+        return;
       } catch (_) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -224,8 +301,13 @@ class _AddScreenState extends State<AddScreen> {
       PhotoQualityResult quality;
       try {
         quality = await widget.checkQuality(photo);
+      } on FormatException {
+        // analyzePhotoQuality lancia FormatException quando non riesce a leggere i pixel.
+        if (!mounted) return null;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(_unreadablePhoto)));
+        return null;
       } catch (_) {
-        // Un formato non decodificabile viene lasciato all'API, che restituisce l'errore comprensibile.
+        // Il controllo della qualità non è riuscito: la foto, già ripulita, prosegue senza colore segnaposto.
         return (bytes: photo, dominantColor: null);
       }
       // L'analisi è asincrona: la schermata può essere stata chiusa nel frattempo.
@@ -260,6 +342,10 @@ class _AddScreenState extends State<AddScreen> {
             final replacements = await widget.photos(camera: camera);
             if (replacements.isEmpty) return null;
             photo = replacements.first;
+          } on PhotoFormatException {
+            if (!mounted) return null;
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(_unreadablePhoto)));
+            return null;
           } catch (_) {
             if (!mounted) return null;
             ScaffoldMessenger.of(context).showSnackBar(
@@ -274,34 +360,22 @@ class _AddScreenState extends State<AddScreen> {
     return null;
   }
 
-  /// Una foto alla volta: il riconoscimento dell'AI richiede qualche secondo per capo. Intanto l'utente
-  /// controlla i capi già pronti.
+  /// Una foto alla volta: a ogni foto in coda si prepara un capo vuoto in memoria, da compilare. Non si
+  /// scrive nulla: il capo entra nell'armadio solo con «Salva». (L'AI sul telefono, più avanti, riempirà
+  /// qui i dati e potrà metterci qualche secondo per capo.)
   Future<void> _drain() async {
     if (_running) return;
     _running = true;
-    final api = Session.of(context).api;
     while (_queue.isNotEmpty) {
       if (!mounted) break;
       final u = _queue.removeAt(0);
       setState(() => u.status = _Status.analyzing);
-      try {
-        final item = await api.uploadItem(u.bytes);
-        u
-          ..item = item.copyWith(dominantColor: u.dominantColor)
-          ..status = _Status.done;
-        _wardrobeCount = (_wardrobeCount ?? 0) + 1;
-      } on ApiError catch (e) {
-        u
-          ..error = e.message
-          ..status = _Status.error;
-      } catch (_) {
-        u
-          ..error = 'Caricamento non riuscito'
-          ..status = _Status.error;
-      }
+      u
+        ..item = _blankItem(dominantColor: u.dominantColor)
+        ..status = _Status.done;
       if (!mounted) break;
       setState(() {
-        // Il capo che l'utente sta guardando è pronto: l'editor si riempie con i dati dell'AI.
+        // Il capo che l'utente sta guardando è pronto: l'editor si riempie.
         final item = u.item;
         if (u.status == _Status.done && item != null && identical(u, _currentUpload)) _fill(item);
       });
@@ -309,49 +383,46 @@ class _AddScreenState extends State<AddScreen> {
     _running = false;
   }
 
-  /// «Salva e continua»: manda le correzioni solo se i dati sono davvero diversi da quelli dell'AI (una
-  /// modifica annullata non conta). Con il nome vuoto il pulsante è disattivato.
+  /// «Salva» / «Salva e continua»: scrive la foto nella cartella delle foto e poi il capo nel database.
+  /// Se il database fallisce la foto appena scritta si cancella, così non resta un file orfano.
+  /// Con il nome vuoto il pulsante è disattivato; durante il salvataggio un secondo tocco non fa nulla.
   Future<void> _save() async {
     final u = _currentUpload;
     final item = u?.item;
     final draft = _draft;
     if (u == null || item == null || draft == null || _busy || _name.text.trim().isEmpty) return;
+    final repository = WardrobeScope.of(context);
     final edited = draft.copyWith(
       name: _name.text.trim(),
       subcategory: _subcategory.text.trim(),
       colors: _splitList(_colors.text),
       material: _material.text.trim(),
     );
-    if (_comparable(edited) == _comparable(item)) {
-      setState(() {
-        u.confirmed = true;
-        _advance();
-      });
-      return;
-    }
-    final api = Session.of(context).api;
     setState(() {
       _busy = true;
       _error = null;
     });
+    String? photoPath;
     try {
-      final updated = await api.updateItem(edited);
+      photoPath = await widget.savePhoto(u.bytes, id: edited.id);
+      await repository.saveItem(edited, imagePath: photoPath);
       if (!mounted) return;
       setState(() {
-        // Il colore segnaposto non passa dal server: si rimette sul capo aggiornato.
         u
-          ..item = updated.copyWith(dominantColor: u.dominantColor)
+          ..item = edited.copyWith(imageUrl: photoPath)
           ..confirmed = true;
+        _wardrobeCount = (_wardrobeCount ?? 0) + 1;
         _busy = false;
         _advance();
       });
-    } on ApiError catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = e.message;
-      });
     } catch (_) {
+      if (photoPath != null) {
+        try {
+          await File(photoPath).delete();
+        } catch (_) {
+          // La foto può essere già sparita: il capo non è stato salvato, non c'è altro da fare.
+        }
+      }
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -360,17 +431,15 @@ class _AddScreenState extends State<AddScreen> {
     }
   }
 
-  /// «Scarta capo»: l'AI l'ha già messo nell'armadio, quindi scartarlo vuol dire eliminarlo.
+  /// «Scarta capo»: la foto non è mai stata scritta, quindi non si cancella nulla.
   Future<void> _discard() async {
     final u = _currentUpload;
-    final item = u?.item;
-    if (u == null || item == null || _busy) return;
-    final api = Session.of(context).api;
+    if (u == null || u.item == null || _busy) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Scartare il capo?'),
-        content: const Text('L\'AI l\'ha già aggiunto all\'armadio: scartandolo lo togli.'),
+        title: const Text('Scartare la foto?'),
+        content: const Text('La foto non verrà salvata nell\'armadio.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
           TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Scarta')),
@@ -378,53 +447,6 @@ class _AddScreenState extends State<AddScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await api.deleteItem(item.id);
-      if (!mounted) return;
-      setState(() {
-        u.discarded = true;
-        final count = _wardrobeCount;
-        if (count != null && count > 0) _wardrobeCount = count - 1;
-        _busy = false;
-        _advance();
-      });
-    } on ApiError catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = e.message;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = 'Eliminazione non riuscita. Riprova.';
-      });
-    }
-  }
-
-  /// «Riprova» dopo un caricamento non riuscito: gli stessi byte tornano in testa alla coda.
-  void _retry() {
-    final u = _currentUpload;
-    if (u == null) return;
-    setState(() {
-      u
-        ..status = _Status.queued
-        ..error = null;
-      _error = null;
-    });
-    _queue.insert(0, u);
-    _drain();
-  }
-
-  /// «Salta foto» dopo un caricamento non riuscito.
-  void _skip() {
-    final u = _currentUpload;
-    if (u == null) return;
     setState(() {
       u.discarded = true;
       _advance();
@@ -481,8 +503,8 @@ class _AddScreenState extends State<AddScreen> {
     final muted = theme.colorScheme.onSurfaceVariant;
     return [
       Text(
-        'Fotografa un capo alla volta su uno sfondo semplice: l\'AI riconosce tipo, colori, materiale e stile. '
-        'Poi controlli i dati prima di finire.',
+        'Fotografa un capo alla volta su uno sfondo semplice. '
+        'Poi compili i dati del capo prima di finire.',
         style: TextStyle(color: muted),
       ),
       if ((_wardrobeCount ?? 0) < 10) ...[
@@ -524,7 +546,7 @@ class _AddScreenState extends State<AddScreen> {
         Text('Capo ${_current + 1} di ${_batch.length}', style: const TextStyle(fontWeight: FontWeight.w600)),
         const SizedBox(height: 4),
       ],
-      Text('Controlla i dati riconosciuti dall\'AI e correggi quello che non va.', style: TextStyle(color: muted)),
+      Text('Compila i dati del capo.', style: TextStyle(color: muted)),
       const SizedBox(height: 12),
       ClipRRect(
         borderRadius: BorderRadius.circular(16),
@@ -549,7 +571,7 @@ class _AddScreenState extends State<AddScreen> {
             child: Row(children: [
               Icon(Icons.hourglass_empty, size: 16, color: muted),
               const SizedBox(width: 8),
-              Flexible(child: Text('In attesa del caricamento…', style: TextStyle(color: muted))),
+              Flexible(child: Text('In attesa…', style: TextStyle(color: muted))),
             ]),
           ),
         _Status.analyzing => Semantics(
@@ -557,15 +579,7 @@ class _AddScreenState extends State<AddScreen> {
             child: const Row(children: [
               SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
               SizedBox(width: 8),
-              Flexible(child: Text('L\'AI sta analizzando il capo…')),
-            ]),
-          ),
-        _Status.error => Semantics(
-            liveRegion: true,
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Icon(Icons.error_outline, size: 16, color: scheme.error),
-              const SizedBox(width: 6),
-              Flexible(child: Text(u.error ?? 'Caricamento non riuscito', style: TextStyle(color: scheme.error))),
+              Flexible(child: Text('Sto preparando la foto…')),
             ]),
           ),
         _Status.done => draft != null && item != null && draft.id == item.id
@@ -629,8 +643,7 @@ class _AddScreenState extends State<AddScreen> {
           ),
       };
 
-  /// Finché il capo è in coda o si carica le azioni sono disattivate; dopo un errore si riprova o si salta
-  /// la foto.
+  /// Finché il capo è in coda o si prepara le azioni sono disattivate.
   _ActionFooter _reviewFooter() {
     final saveLabel = _current >= _batch.length - 1 ? 'Salva' : 'Salva e continua';
     return switch (_currentUpload?.status ?? _Status.queued) {
@@ -651,15 +664,6 @@ class _AddScreenState extends State<AddScreen> {
           secondaryIcon: null,
           onSecondary: _discard,
           busy: _busy,
-        ),
-      _Status.error => _ActionFooter(
-          primaryLabel: 'Riprova',
-          primaryIcon: Icons.refresh,
-          onPrimary: _retry,
-          secondaryLabel: 'Salta foto',
-          secondaryIcon: null,
-          onSecondary: _skip,
-          busy: false,
         ),
     };
   }
@@ -731,7 +735,7 @@ class _StepHeader extends StatelessWidget {
   }
 }
 
-/// Editor compatto dei dati riconosciuti dall'AI. Calore, fantasia e tag restano nella scheda del capo.
+/// Editor compatto dei dati del capo. Calore, fantasia e tag restano nella scheda del capo.
 class _ReviewForm extends StatelessWidget {
   const _ReviewForm({
     super.key,
@@ -982,7 +986,7 @@ class _UploadTile extends StatelessWidget {
         body = const Row(children: [
           SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
           SizedBox(width: 8),
-          Flexible(child: Text('L\'AI sta analizzando il capo…')),
+          Flexible(child: Text('Sto preparando la foto…')),
         ]);
       case _Status.done:
         body = Column(
@@ -1012,12 +1016,6 @@ class _UploadTile extends StatelessWidget {
             ]),
           ],
         );
-      case _Status.error:
-        body = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(Icons.error_outline, size: 16, color: theme.colorScheme.error),
-          const SizedBox(width: 6),
-          Flexible(child: Text(u.error ?? '', style: TextStyle(color: theme.colorScheme.error))),
-        ]);
     }
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
