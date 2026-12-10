@@ -10,6 +10,10 @@
   "remoteEnv": {
     "PATH": "/home/node/flutter/bin:/home/node/.local/bin:${containerEnv:PATH}"
   },
+  // Chiave API della Console per .claude/crediti.sh (crediti API mensili del piano Max).
+  "secrets": {
+    "ANTHROPIC_CREDITI_KEY": { "description": "Chiave API della Console (sk-ant-...). La usa solo bash .claude/crediti.sh." }
+  },
   "postCreateCommand": "bash .devcontainer/post-create.sh",
   "customizations": {
     "vscode": {

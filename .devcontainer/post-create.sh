@@ -12,6 +12,9 @@ bash .claude/hooks/installa_flutter.sh
 echo "== Claude Code"
 command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash
 
+echo "== Comando breve per i crediti API: crediti \"compito\""
+grep -q "alias crediti=" ~/.bashrc 2>/dev/null || echo "alias crediti='bash $(pwd)/.claude/crediti.sh'" >> ~/.bashrc
+
 echo
 echo "Pronto. Verifica dell'app: cd apps/mobile && flutter analyze --no-fatal-infos && flutter test"
-echo "Avvia Claude Code con: claude  (al primo avvio scegli 'Claude Console' per usare i crediti API)"
+echo "Con i crediti API della Console: crediti \"compito\" (vedi .claude/crediti.sh). claude interattivo usa l'abbonamento."

@@ -17,7 +17,7 @@ AGENTS.md (importato sopra) vale per tutti gli agenti; qui solo ciò che riguard
 
 - All'avvio di ogni sessione cloud `.claude/hooks/session_start.sh` scarica il submodule `tools/agent-skills` (skill), esegue `npm ci` per API e web (vecchia 1.x) e avvia in background l'installazione di Flutter stable con `flutter pub get` in `apps/mobile` (`.claude/hooks/installa_flutter.sh`). Il messaggio iniziale della sessione riporta l'esito.
 - Prima di usare Flutter in una sessione cloud: `bash .claude/hooks/wait_setup.sh flutter-sdk`. Se l'installazione fallisce (per esempio perché la rete della sessione non raggiunge i server di Flutter), dillo invece di dare per buoni analyze e test.
-- In GitHub Codespaces l'ambiente è in `.devcontainer/` (Flutter, Node 22, Claude Code); lì Claude Code si usa con l'account Console.
+- In GitHub Codespaces l'ambiente è in `.devcontainer/` (Flutter, Node 22, Claude Code). I crediti API mensili della Console (inclusi nel piano Max) non coprono le sessioni interattive di Claude Code, ma coprono `claude -p` con una chiave API: per usarli il proprietario lancia `bash .claude/crediti.sh "compito"` (e `-c "…"` per continuare), con la chiave nel Codespaces secret `ANTHROPIC_CREDITI_KEY`. In quelle esecuzioni commit, push e `gh` sono bloccati.
 - Se qualcosa manca, i dettagli sono in `.claude/hooks/.state/session-setup.log`; per ripetere la preparazione: `CLAUDE_SETUP_FORCE=1 bash .claude/hooks/session_start.sh`.
 
 ### Hook automatici (`.claude/settings.json`)
