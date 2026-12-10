@@ -3,9 +3,6 @@
     "apps/*",
     "package.json"
   ],
-  "ignore": [
-    "apps/mobile/pubspec.lock"
-  ],
   "steps": [
     {
       "name": "App: flutter analyze",
