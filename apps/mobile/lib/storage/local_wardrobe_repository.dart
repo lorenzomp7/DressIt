@@ -31,7 +31,7 @@ class LocalWardrobeRepository {
       '(SELECT MAX(h.worn_on) FROM wear_history h WHERE h.item_id = i.id) AS last_worn_at '
       'FROM items i';
 
-  static final _dayPattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+  static final _dayPattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
 
   Future<List<Item>> listItems() async {
     final db = await database.instance;
@@ -105,23 +105,27 @@ class LocalWardrobeRepository {
     return rows.map((row) => row['worn_on']! as String).toList();
   }
 
-  /// Un giorno valido è YYYY-MM-DD ed esiste nel calendario: DateTime.tryParse accetterebbe 2026-02-30
-  /// spostandolo al 2 marzo, quindi il giorno riscritto deve tornare uguale. Il controllo avviene prima
+  /// Un giorno valido è YYYY-MM-DD ed esiste nel calendario: DateTime.utc accetterebbe 2026-02-30
+  /// spostandolo al 2 marzo, quindi anno, mese e giorno devono tornare uguali. Si usa UTC e non l'ora
+  /// locale, dove in alcuni fusi la mezzanotte del cambio d'ora non esiste. Il controllo avviene prima
   /// di aprire il database.
   static void _checkDay(String day) {
-    final parsed = _dayPattern.hasMatch(day) ? DateTime.tryParse(day) : null;
-    if (parsed == null || _formatDay(parsed) != day) {
-      throw ArgumentError.value(day, 'day', 'deve essere un giorno esistente nel formato YYYY-MM-DD');
+    final match = _dayPattern.firstMatch(day);
+    if (match != null) {
+      final year = int.parse(match.group(1)!);
+      final month = int.parse(match.group(2)!);
+      final dayOfMonth = int.parse(match.group(3)!);
+      final date = DateTime.utc(year, month, dayOfMonth);
+      if (date.year == year && date.month == month && date.day == dayOfMonth) return;
     }
+    throw ArgumentError.value(day, 'day', 'deve essere un giorno esistente nel formato YYYY-MM-DD');
   }
-
-  static String _formatDay(DateTime date) => '${date.year.toString().padLeft(4, '0')}-'
-      '${date.month.toString().padLeft(2, '0')}-'
-      '${date.day.toString().padLeft(2, '0')}';
 
   /// Cancella la foto del capo solo se è un file locale dentro la cartella delle foto: URL remoti,
   /// percorsi relativi o fuori cartella (anche con `..`) restano dove sono. Un file mancante o un errore
   /// (anche di path_provider) non fanno fallire la cancellazione del capo, già avvenuta: si annotano e basta.
+  /// Per questo si cattura tutto, non solo Exception: uri.toFilePath() lancia UnsupportedError o
+  /// ArgumentError (sono Error) per esempio con `file:///photos/a%2Fb.jpg`.
   Future<void> _deletePhoto(String imagePath) async {
     try {
       final String localPath;
@@ -140,7 +144,7 @@ class LocalWardrobeRepository {
       if (!p.isWithin(p.normalize(root), p.normalize(localPath))) return;
       final file = File(p.normalize(localPath));
       if (await file.exists()) await file.delete();
-    } on Exception catch (error) {
+    } catch (error) {
       debugPrint('DressIt: foto del capo non cancellata ($imagePath): $error');
     }
   }

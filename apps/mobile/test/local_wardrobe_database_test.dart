@@ -7,7 +7,7 @@ import 'package:dressit/storage/local_database.dart';
 import 'package:dressit/storage/local_wardrobe_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:sqflite_common_ffi/sqflite_ffi.dart' show databaseFactoryFfi, inMemoryDatabasePath, sqfliteFfiInit;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart' show DatabaseException, databaseFactoryFfi, inMemoryDatabasePath, sqfliteFfiInit;
 
 import 'fixtures.dart';
 
@@ -97,6 +97,15 @@ void main() {
     expect(await repository.listItems(), isEmpty);
   });
 
+  test('la chiave dello storico rifiuta un giorno duplicato anche con un INSERT diretto', () async {
+    await repository.saveItem(testItem('a'));
+    final db = await database.instance;
+    await db.insert('wear_history', {'item_id': 'a', 'worn_on': '2026-12-09'});
+    await expectLater(
+        db.insert('wear_history', {'item_id': 'a', 'worn_on': '2026-12-09'}), throwsA(isA<DatabaseException>()));
+    expect(await historyRows(), 1);
+  });
+
   test('i giorni non validi sono rifiutati', () async {
     await repository.saveItem(testItem('a'));
     const invalid = [
@@ -150,5 +159,31 @@ void main() {
     expect(await repository.deleteItem('url'), isTrue);
     expect(photo.existsSync(), isTrue);
     expect(await repository.listItems(), isEmpty);
+  });
+
+  test('una foto indicata come URI file:// nella cartella delle foto si cancella', () async {
+    final photo = File(p.join(photos.path, 'uri.jpg'))..writeAsStringSync('foto');
+    await repository.saveItem(testItem('a'), imagePath: Uri.file(photo.path).toString());
+
+    expect(await repository.deleteItem('a'), isTrue);
+    expect(photo.existsSync(), isFalse);
+    expect(await repository.getItem('a'), isNull);
+  });
+
+  test('un percorso relativo non cancella nulla', () async {
+    final photo = File(p.join(photos.path, 'relativa.jpg'))..writeAsStringSync('foto');
+    await repository.saveItem(testItem('a'), imagePath: 'relativa.jpg');
+
+    expect(await repository.deleteItem('a'), isTrue);
+    expect(photo.existsSync(), isTrue);
+    expect(await repository.getItem('a'), isNull);
+  });
+
+  test('un URI file: che non diventa un percorso non fa fallire la cancellazione', () async {
+    // %2F è una «/» dentro un nome di file: uri.toFilePath() lancia UnsupportedError.
+    await repository.saveItem(testItem('a'), imagePath: '${Uri.directory(photos.path)}a%2Fb.jpg');
+
+    expect(await repository.deleteItem('a'), isTrue);
+    expect(await repository.getItem('a'), isNull);
   });
 }
