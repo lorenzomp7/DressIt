@@ -6,7 +6,8 @@
   "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
   // Macchina più piccola: 2 core = 60 ore gratis al mese con GitHub Free.
   "hostRequirements": { "cpus": 2 },
-  "containerEnv": {
+  // remoteEnv (non containerEnv): ${containerEnv:PATH} esiste solo qui.
+  "remoteEnv": {
     "PATH": "/home/node/flutter/bin:/home/node/.local/bin:${containerEnv:PATH}"
   },
   "postCreateCommand": "bash .devcontainer/post-create.sh",
