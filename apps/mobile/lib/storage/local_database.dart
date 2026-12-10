@@ -16,8 +16,10 @@ class LocalDatabase {
   Future<Database>? _opening;
 
   /// Dal 6a il database è in uso sui telefoni: ogni modifica allo schema alza la versione e aggiunge
-  /// `onUpgrade` che migra i dati senza DROP.
-  static const version = 1;
+  /// un passo a [_migrate] che migra i dati senza DROP. Versioni:
+  /// 1 = capi e storico (6a); 2 = tabella `settings` (7e, scelte dell'utente come la fonte del meteo);
+  /// 3 = tabelle `looks` e `look_items` (passo 8, look salvati).
+  static const version = 3;
 
   /// Le query devono funzionare con la SQLite di sistema del telefono più vecchio supportato:
   /// il minSdk dell'APK è 26 (tool/min_sdk.py, controllato dal workflow «App Android»): Android 8.0
@@ -43,41 +45,91 @@ class LocalDatabase {
       path,
       options: OpenDatabaseOptions(
         version: version,
+        // Un'installazione nuova crea lo schema della versione 1 e applica le migrazioni in ordine, come
+        // un telefono aggiornato: così i due schemi restano identici (lo controlla un test).
         onCreate: (db, _) async {
-          await db.execute('''
-            CREATE TABLE items (
-              id TEXT PRIMARY KEY,
-              image_path TEXT NOT NULL,
-              name TEXT NOT NULL,
-              category TEXT NOT NULL,
-              subcategory TEXT NOT NULL,
-              colors TEXT NOT NULL,
-              pattern TEXT NOT NULL,
-              material TEXT NOT NULL,
-              seasons TEXT NOT NULL,
-              formality TEXT NOT NULL,
-              warmth INTEGER NOT NULL,
-              tags TEXT NOT NULL,
-              description TEXT NOT NULL,
-              created_at TEXT NOT NULL,
-              updated_at TEXT NOT NULL,
-              dominant_color INTEGER
-            )
-          ''');
-          // L'ultimo giorno indossato non è una colonna di items: si calcola in lettura con MAX(worn_on),
-          // come fa il server (apps/api/src/repositories/items.ts, migrazione 006).
-          // Un giorno per capo al più una volta: la chiave composta fa anche da indice.
-          await db.execute('''
-            CREATE TABLE wear_history (
-              item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-              worn_on TEXT NOT NULL, -- YYYY-MM-DD
-              PRIMARY KEY (item_id, worn_on)
-            )
-          ''');
+          await _createSchemaV1(db);
+          await _migrate(db, from: 1);
         },
+        onUpgrade: (db, oldVersion, _) => _migrate(db, from: oldVersion),
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       ),
     );
+  }
+
+  /// Applica in ordine i passi dopo la versione [from]. Mai DROP né ALTER che perdano dati:
+  /// `IF NOT EXISTS`, così ripetere un passo non fa danni.
+  static Future<void> _migrate(Database db, {required int from}) async {
+    if (from < 2) {
+      // Chiave e valore di testo. Niente coordinate GPS né meteo: solo scelte (fonte del meteo, città).
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        )
+      ''');
+    }
+    if (from < 3) {
+      // Solo tabelle e indici nuovi. Un look tiene il nome del capo (item_name): se il capo viene cancellato
+      // item_id diventa NULL (ON DELETE SET NULL) e il look mostra ancora «Capo eliminato: <nome>».
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS looks (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 80),
+          source TEXT NOT NULL DEFAULT 'manuale' CHECK (source IN ('stylist','manuale')),
+          favourite INTEGER NOT NULL DEFAULT 0 CHECK (favourite IN (0,1)),
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+      ''');
+      await db.execute('CREATE INDEX IF NOT EXISTS looks_list_idx ON looks (favourite DESC, created_at DESC)');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS look_items (
+          look_id TEXT NOT NULL REFERENCES looks(id) ON DELETE CASCADE,
+          position INTEGER NOT NULL CHECK (position >= 0),
+          item_id TEXT REFERENCES items(id) ON DELETE SET NULL,
+          item_name TEXT NOT NULL,
+          PRIMARY KEY (look_id, position)
+        )
+      ''');
+      await db.execute(
+          'CREATE UNIQUE INDEX IF NOT EXISTS look_items_unique_item_idx ON look_items (look_id, item_id) WHERE item_id IS NOT NULL');
+      await db.execute('CREATE INDEX IF NOT EXISTS look_items_item_idx ON look_items (item_id)');
+    }
+  }
+
+  /// Lo schema com'era nella versione 1: non si cambia, i cambiamenti stanno in [_migrate].
+  static Future<void> _createSchemaV1(Database db) async {
+    await db.execute('''
+      CREATE TABLE items (
+        id TEXT PRIMARY KEY,
+        image_path TEXT NOT NULL,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL,
+        subcategory TEXT NOT NULL,
+        colors TEXT NOT NULL,
+        pattern TEXT NOT NULL,
+        material TEXT NOT NULL,
+        seasons TEXT NOT NULL,
+        formality TEXT NOT NULL,
+        warmth INTEGER NOT NULL,
+        tags TEXT NOT NULL,
+        description TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        dominant_color INTEGER
+      )
+    ''');
+    // L'ultimo giorno indossato non è una colonna di items: si calcola in lettura con MAX(worn_on),
+    // come fa il server (apps/api/src/repositories/items.ts, migrazione 006).
+    // Un giorno per capo al più una volta: la chiave composta fa anche da indice.
+    await db.execute('''
+      CREATE TABLE wear_history (
+        item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+        worn_on TEXT NOT NULL, -- YYYY-MM-DD
+        PRIMARY KEY (item_id, worn_on)
+      )
+    ''');
   }
 
   Future<void> close() async {

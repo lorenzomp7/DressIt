@@ -16,5 +16,6 @@ void main() {
   unawaited(cleanPhotoTempFiles());
   // Toglie il file delle preferenze della 1.x (sessione dell'account), se c'è ancora.
   unawaited(cleanLegacyPrefsFile());
-  runApp(DressItApp(wardrobe: LocalWardrobeRepository(LocalDatabase())));
+  final wardrobe = LocalWardrobeRepository(LocalDatabase());
+  runApp(DressItApp(wardrobe: wardrobe, services: AppServices.onThisPhone(wardrobe)));
 }

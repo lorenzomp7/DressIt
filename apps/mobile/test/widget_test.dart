@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures.dart';
 import 'memory_wardrobe.dart';
+import 'stylist_fakes.dart';
 
 MemoryWardrobe twoItems() => MemoryWardrobe([
       Item.fromJson(itemJson('1', name: 'Maglione blu')),
@@ -22,7 +23,7 @@ Future<void> scrollTo(WidgetTester tester, Finder target) async {
 
 void main() {
   testWidgets('l\'app parte sull\'armadio, senza accesso: filtro per categoria e scheda del capo', (tester) async {
-    await tester.pumpWidget(DressItApp(wardrobe: twoItems()));
+    await tester.pumpWidget(DressItApp(wardrobe: twoItems(), services: fakeServices()));
     await tester.pumpAndSettle();
 
     expect(find.text('Continua come ospite'), findsNothing);
@@ -46,8 +47,27 @@ void main() {
     expect(find.text('Non abbinare con…'), findsNothing);
   });
 
+  testWidgets('le schede Look e Stylist non sono più «In arrivo»: Look ha l\'invito, Stylist meteo e proposta',
+      (tester) async {
+    await tester.pumpWidget(DressItApp(wardrobe: twoItems(), services: fakeServices()));
+    await tester.pumpAndSettle();
+    final bar = find.byType(NavigationBar);
+
+    await tester.tap(find.descendant(of: bar, matching: find.text('Look')));
+    await tester.pumpAndSettle();
+    expect(find.text('In arrivo nella prossima versione dell\'app.'), findsNothing);
+    expect(find.text('Non hai ancora look'), findsOneWidget);
+
+    await tester.tap(find.descendant(of: bar, matching: find.text('Stylist')));
+    await tester.pumpAndSettle();
+    expect(find.text('In arrivo nella prossima versione dell\'app.'), findsNothing);
+    expect(find.text('Meteo'), findsOneWidget);
+    expect(find.text('Usa la mia posizione'), findsOneWidget);
+    expect(find.text('La proposta di oggi'), findsOneWidget);
+  });
+
   testWidgets('armadio vuoto: invito ad aggiungere il primo capo', (tester) async {
-    await tester.pumpWidget(DressItApp(wardrobe: MemoryWardrobe()));
+    await tester.pumpWidget(DressItApp(wardrobe: MemoryWardrobe(), services: fakeServices()));
     await tester.pumpAndSettle();
     expect(find.text('Il tuo armadio è vuoto'), findsOneWidget);
     expect(find.text('Aggiungi il primo capo'), findsOneWidget);
@@ -55,14 +75,14 @@ void main() {
   });
 
   testWidgets('se l\'armadio non si legge: messaggio generico', (tester) async {
-    await tester.pumpWidget(DressItApp(wardrobe: twoItems()..failList = true));
+    await tester.pumpWidget(DressItApp(wardrobe: twoItems()..failList = true, services: fakeServices()));
     await tester.pumpAndSettle();
     expect(find.text('Impossibile leggere l\'armadio.'), findsOneWidget);
   });
 
   testWidgets('«Salva modifiche» scrive il capo nel repository', (tester) async {
     final wardrobe = twoItems();
-    await tester.pumpWidget(DressItApp(wardrobe: wardrobe));
+    await tester.pumpWidget(DressItApp(wardrobe: wardrobe, services: fakeServices()));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Maglione blu'));
     await tester.pumpAndSettle();
@@ -80,7 +100,7 @@ void main() {
 
   testWidgets('«Salva modifiche» che fallisce mostra l\'errore', (tester) async {
     final wardrobe = twoItems()..failSave = true;
-    await tester.pumpWidget(DressItApp(wardrobe: wardrobe));
+    await tester.pumpWidget(DressItApp(wardrobe: wardrobe, services: fakeServices()));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Maglione blu'));
     await tester.pumpAndSettle();
@@ -93,7 +113,7 @@ void main() {
 
   testWidgets('«Elimina» toglie il capo e riporta all\'armadio vuoto', (tester) async {
     final wardrobe = MemoryWardrobe([Item.fromJson(itemJson('1', name: 'Maglione blu'))]);
-    await tester.pumpWidget(DressItApp(wardrobe: wardrobe));
+    await tester.pumpWidget(DressItApp(wardrobe: wardrobe, services: fakeServices()));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Maglione blu'));
     await tester.pumpAndSettle();

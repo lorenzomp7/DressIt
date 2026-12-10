@@ -57,6 +57,10 @@ class WeatherSummary {
     this.weatherCode = 0,
     this.event,
     this.swing,
+    this.temperatureC,
+    this.description,
+    this.windKmh,
+    this.note,
   });
 
   final int feelsLikeC;
@@ -67,6 +71,13 @@ class WeatherSummary {
   final WeatherEvent? event;
   final WeatherSwing? swing;
 
+  /// Solo per mostrare il meteo all'utente (le regole non li usano): temperatura di adesso, descrizione
+  /// («sereno»), vento in km/h e, se la previsione oraria non è utilizzabile, il perché.
+  final int? temperatureC;
+  final String? description;
+  final int? windKmh;
+  final String? note;
+
   factory WeatherSummary.fromJson(Map<String, dynamic> json) => WeatherSummary(
         feelsLikeC: (json['feelsLikeC'] as num).round(),
         minC: (json['minC'] as num).round(),
@@ -75,6 +86,10 @@ class WeatherSummary {
         weatherCode: (json['weatherCode'] as num?)?.round() ?? 0,
         event: json['event'] is Map ? WeatherEvent.fromJson(Map<String, dynamic>.from(json['event'] as Map)) : null,
         swing: json['swing'] is Map ? WeatherSwing.fromJson(Map<String, dynamic>.from(json['swing'] as Map)) : null,
+        temperatureC: (json['temperatureC'] as num?)?.round(),
+        description: json['description'] as String?,
+        windKmh: (json['windKmh'] as num?)?.round(),
+        note: json['note'] as String?,
       );
 }
 

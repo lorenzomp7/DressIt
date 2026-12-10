@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prepara la cartella android/ dell'app (non è nella repo): la genera con flutter create, poi mette
-# nome «DressIt», il permesso di usare Internet anche nella versione release e l'icona di DressIt.
+# nome «DressIt», il permesso di usare Internet anche nella versione release, la posizione approssimativa
+# (ACCESS_COARSE_LOCATION; quella precisa è rimossa con tools:node="remove") e l'icona di DressIt.
 # Con tool/firma_release.py la release si firma con la chiave fissa di DressIt (variabili DRESSIT_KEY*
 # o android/key.properties), così ogni APK si installa come aggiornamento sopra il precedente.
 # Con tool/min_sdk.py il minSdk è 26 (Android 8.0), non quello predefinito di Flutter.
@@ -21,6 +22,15 @@ s = open(p, encoding='utf-8').read()
 s = re.sub(r'android:label="[^"]*"', 'android:label="DressIt"', s, count=1)
 if 'android.permission.INTERNET' not in s:
     s = s.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
+# Posizione: solo approssimativa (ACCESS_COARSE_LOCATION), per il meteo, come dice site/privacy/. Quella
+# precisa (ACCESS_FINE_LOCATION) non serve e non deve entrare nell'APK nemmeno dal manifest di una libreria:
+# tools:node="remove" la toglie in fase di unione dei manifest.
+if 'xmlns:tools=' not in s:
+    s = s.replace('<manifest', '<manifest xmlns:tools="http://schemas.android.com/tools"', 1)
+if 'android.permission.ACCESS_COARSE_LOCATION' not in s:
+    s = s.replace('<application', '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n    <application', 1)
+s = re.sub(r'\n?[ \t]*<uses-permission\s+android:name="android\.permission\.ACCESS_FINE_LOCATION"[^>]*/>', '', s)
+s = s.replace('<application', '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove"/>\n    <application', 1)
 # niente backup automatico di Android: attributi messi (o corretti) nel tag <application>
 def senza_backup(m):
     tag = m.group(0)
@@ -67,6 +77,9 @@ cat > android/app/src/main/res/xml/data_extraction_rules.xml <<'XML'
 XML
 grep -q 'android:label="DressIt"' android/app/src/main/AndroidManifest.xml
 grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml
+grep -q 'xmlns:tools="http://schemas.android.com/tools"' android/app/src/main/AndroidManifest.xml
+grep -q '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>' android/app/src/main/AndroidManifest.xml
+grep -q '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove"/>' android/app/src/main/AndroidManifest.xml
 grep -q 'android:allowBackup="false"' android/app/src/main/AndroidManifest.xml
 grep -q 'android:fullBackupContent="false"' android/app/src/main/AndroidManifest.xml
 grep -q 'android:dataExtractionRules="@xml/data_extraction_rules"' android/app/src/main/AndroidManifest.xml

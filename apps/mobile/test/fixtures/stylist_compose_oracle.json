@@ -1,0 +1,1894 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "least_recent_wins",
+      "input": {
+        "weather": null,
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-12-05"
+          },
+          {
+            "id": "t2",
+            "name": "t2",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-11-01"
+          },
+          {
+            "id": "t3",
+            "name": "t3",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": null
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": "2026-12-01"
+          },
+          {
+            "id": "b2",
+            "name": "b2",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": "2026-10-01"
+          }
+        ],
+        "forbidden": []
+      },
+      "expected": {
+        "coverage": {
+          "ok": true,
+          "possible": true,
+          "missing": [],
+          "message": null,
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 3,
+            "bottom": 2,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "t2",
+            "t3",
+            "b1",
+            "b2"
+          ]
+        },
+        "compose": [
+          "t3",
+          "b2"
+        ],
+        "find": {
+          "ids": [
+            "t3",
+            "b2"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "same_date_keeps_wardrobe_order",
+      "input": {
+        "weather": null,
+        "wardrobe": [
+          {
+            "id": "tB",
+            "name": "tB",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-12-01"
+          },
+          {
+            "id": "tA",
+            "name": "tA",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-12-01"
+          },
+          {
+            "id": "tC",
+            "name": "tC",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-12-01"
+          },
+          {
+            "id": "bX",
+            "name": "bX",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": null
+          }
+        ],
+        "forbidden": []
+      },
+      "expected": {
+        "coverage": {
+          "ok": false,
+          "possible": true,
+          "missing": [
+            "bottom"
+          ],
+          "message": "Con pochi capi nel tuo armadio ti propongo una combinazione con i capi che non metti da più tempo: aggiungi un altro capo sotto per avere proposte diverse.",
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 3,
+            "bottom": 1,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "tB",
+            "tA",
+            "tC",
+            "bX"
+          ]
+        },
+        "compose": [
+          "tB",
+          "bX"
+        ],
+        "find": {
+          "ids": [
+            "tB",
+            "bX"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "forbidden_pair_skips_oldest",
+      "input": {
+        "weather": null,
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-10-01"
+          },
+          {
+            "id": "t2",
+            "name": "t2",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-11-01"
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": "2026-10-05"
+          },
+          {
+            "id": "b2",
+            "name": "b2",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": "2026-11-05"
+          }
+        ],
+        "forbidden": [
+          [
+            "t1",
+            "b1"
+          ]
+        ]
+      },
+      "expected": {
+        "coverage": {
+          "ok": true,
+          "possible": true,
+          "missing": [],
+          "message": null,
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 2,
+            "bottom": 2,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "t2",
+            "b1",
+            "b2"
+          ]
+        },
+        "compose": [
+          "t1",
+          "b2"
+        ],
+        "find": {
+          "ids": [
+            "t1",
+            "b2"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "forbidden_prunes_top",
+      "input": {
+        "weather": null,
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-10-01"
+          },
+          {
+            "id": "t2",
+            "name": "t2",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-11-01"
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": "2026-10-01"
+          }
+        ],
+        "forbidden": [
+          [
+            "t1",
+            "b1"
+          ]
+        ]
+      },
+      "expected": {
+        "coverage": {
+          "ok": false,
+          "possible": true,
+          "missing": [
+            "bottom"
+          ],
+          "message": "Con pochi capi nel tuo armadio ti propongo una combinazione con i capi che non metti da più tempo: aggiungi un altro capo sotto per avere proposte diverse.",
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 2,
+            "bottom": 1,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "t2",
+            "b1"
+          ]
+        },
+        "compose": [
+          "t2",
+          "b1"
+        ],
+        "find": {
+          "ids": [
+            "t2",
+            "b1"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "rules_block_the_only_outfit",
+      "input": {
+        "weather": null,
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": null
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": null
+          }
+        ],
+        "forbidden": [
+          [
+            "t1",
+            "b1"
+          ]
+        ]
+      },
+      "expected": {
+        "coverage": {
+          "ok": false,
+          "possible": false,
+          "missing": [],
+          "message": "Oggi con il meteo e le tue regole «Non abbinare» non resta nessun outfit possibile: ricontrolla le regole (troppe regole possono impedire le proposte).",
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": true,
+          "counts": {
+            "top": 1,
+            "bottom": 1,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "b1"
+          ]
+        },
+        "compose": [],
+        "find": {
+          "ids": null,
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "node_cap_1_truncated",
+      "input": {
+        "weather": null,
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-10-01"
+          },
+          {
+            "id": "t2",
+            "name": "t2",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-11-01"
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": "2026-10-01"
+          },
+          {
+            "id": "b2",
+            "name": "b2",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": "2026-11-01"
+          }
+        ],
+        "forbidden": [],
+        "maxNodes": 1
+      },
+      "expected": {
+        "coverage": {
+          "ok": true,
+          "possible": true,
+          "missing": [],
+          "message": null,
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 2,
+            "bottom": 2,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "t2",
+            "b1",
+            "b2"
+          ]
+        },
+        "compose": [
+          "t1",
+          "b1"
+        ],
+        "find": {
+          "ids": null,
+          "truncated": true
+        }
+      }
+    },
+    {
+      "name": "node_cap_2_is_enough",
+      "input": {
+        "weather": null,
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-10-01"
+          },
+          {
+            "id": "t2",
+            "name": "t2",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-11-01"
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": "2026-10-01"
+          },
+          {
+            "id": "b2",
+            "name": "b2",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": "2026-11-01"
+          }
+        ],
+        "forbidden": [],
+        "maxNodes": 2
+      },
+      "expected": {
+        "coverage": {
+          "ok": true,
+          "possible": true,
+          "missing": [],
+          "message": null,
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 2,
+            "bottom": 2,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "t2",
+            "b1",
+            "b2"
+          ]
+        },
+        "compose": [
+          "t1",
+          "b1"
+        ],
+        "find": {
+          "ids": [
+            "t1",
+            "b1"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "empty_wardrobe",
+      "input": {
+        "weather": null,
+        "wardrobe": [],
+        "forbidden": []
+      },
+      "expected": {
+        "coverage": {
+          "ok": false,
+          "possible": false,
+          "missing": [
+            "top",
+            "bottom"
+          ],
+          "message": "Per proporti un outfit ti mancano capi «Sopra» (magliette, camicie o maglie): non ne hai e capi «Sotto» (pantaloni, gonne o shorts): non ne hai. Aggiungine almeno uno per tipo, oppure un abito.",
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 0,
+            "bottom": 0,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": []
+        },
+        "compose": [],
+        "find": {
+          "ids": null,
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "only_a_dress",
+      "input": {
+        "weather": null,
+        "wardrobe": [
+          {
+            "id": "d1",
+            "name": "d1",
+            "category": "dress",
+            "warmth": 3,
+            "lastWornAt": null
+          }
+        ],
+        "forbidden": []
+      },
+      "expected": {
+        "coverage": {
+          "ok": true,
+          "possible": true,
+          "missing": [],
+          "message": null,
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 0,
+            "bottom": 0,
+            "dress": 1,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "d1"
+          ]
+        },
+        "compose": [
+          "d1"
+        ],
+        "find": {
+          "ids": [
+            "d1"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "dress_with_shoes",
+      "input": {
+        "weather": null,
+        "wardrobe": [
+          {
+            "id": "d1",
+            "name": "d1",
+            "category": "dress",
+            "warmth": 3,
+            "lastWornAt": null
+          },
+          {
+            "id": "sh1",
+            "name": "sh1",
+            "category": "shoes",
+            "warmth": 3,
+            "lastWornAt": null
+          }
+        ],
+        "forbidden": []
+      },
+      "expected": {
+        "coverage": {
+          "ok": true,
+          "possible": true,
+          "missing": [],
+          "message": null,
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 0,
+            "bottom": 0,
+            "dress": 1,
+            "outerwear": 0,
+            "shoes": 1,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "d1",
+            "sh1"
+          ]
+        },
+        "compose": [
+          "d1",
+          "sh1"
+        ],
+        "find": {
+          "ids": [
+            "d1",
+            "sh1"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "only_tops",
+      "input": {
+        "weather": null,
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": null
+          },
+          {
+            "id": "t2",
+            "name": "t2",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": null
+          }
+        ],
+        "forbidden": []
+      },
+      "expected": {
+        "coverage": {
+          "ok": false,
+          "possible": false,
+          "missing": [
+            "bottom"
+          ],
+          "message": "Per proporti un outfit ti mancano capi «Sotto» (pantaloni, gonne o shorts): non ne hai. Aggiungine uno, oppure un abito.",
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 2,
+            "bottom": 0,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "t2"
+          ]
+        },
+        "compose": [],
+        "find": {
+          "ids": null,
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "cold_weather_full_outfit",
+      "input": {
+        "weather": {
+          "description": "sereno",
+          "temperatureC": 7,
+          "feelsLikeC": 6,
+          "minC": 3,
+          "maxC": 9,
+          "precipitationProbability": 10,
+          "windKmh": 5
+        },
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": null
+          },
+          {
+            "id": "t2",
+            "name": "t2",
+            "category": "top",
+            "warmth": 4,
+            "lastWornAt": "2026-11-01"
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": null
+          },
+          {
+            "id": "b2",
+            "name": "b2",
+            "category": "bottom",
+            "warmth": 1,
+            "lastWornAt": null
+          },
+          {
+            "id": "sh1",
+            "name": "sh1",
+            "category": "shoes",
+            "warmth": 3,
+            "lastWornAt": null
+          },
+          {
+            "id": "c1",
+            "name": "c1",
+            "category": "outerwear",
+            "warmth": 4,
+            "lastWornAt": null
+          },
+          {
+            "id": "c2",
+            "name": "c2",
+            "category": "outerwear",
+            "warmth": 5,
+            "lastWornAt": "2026-10-01"
+          }
+        ],
+        "forbidden": []
+      },
+      "expected": {
+        "coverage": {
+          "ok": false,
+          "possible": true,
+          "missing": [
+            "bottom"
+          ],
+          "message": "Con pochi capi adatti al meteo ti propongo una combinazione con i capi che non metti da più tempo: aggiungi un altro capo sotto per avere proposte diverse.",
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 2,
+            "bottom": 1,
+            "dress": 0,
+            "outerwear": 2,
+            "shoes": 1,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "t2",
+            "b1",
+            "sh1",
+            "c1",
+            "c2"
+          ]
+        },
+        "compose": [
+          "t1",
+          "b1",
+          "sh1",
+          "c1"
+        ],
+        "find": {
+          "ids": [
+            "t1",
+            "b1",
+            "sh1",
+            "c1"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "hot_weather_no_bottoms",
+      "input": {
+        "weather": {
+          "description": "sereno",
+          "temperatureC": 29,
+          "feelsLikeC": 30,
+          "minC": 25,
+          "maxC": 31,
+          "precipitationProbability": 0,
+          "windKmh": 3
+        },
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 1,
+            "lastWornAt": null
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 5,
+            "lastWornAt": null
+          },
+          {
+            "id": "c1",
+            "name": "c1",
+            "category": "outerwear",
+            "warmth": 3,
+            "lastWornAt": null
+          }
+        ],
+        "forbidden": []
+      },
+      "expected": {
+        "coverage": {
+          "ok": false,
+          "possible": false,
+          "missing": [
+            "bottom"
+          ],
+          "message": "Per 30 °C ti mancano capi «Sotto» leggeri (shorts, gonne o pantaloni leggeri): quelli che hai non sono adatti. Aggiungine uno, oppure un abito.",
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 1,
+            "bottom": 0,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1"
+          ]
+        },
+        "compose": [],
+        "find": {
+          "ids": null,
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "hot_weather_dress_too_heavy",
+      "input": {
+        "weather": {
+          "description": "sereno",
+          "temperatureC": 29,
+          "feelsLikeC": 30,
+          "minC": 25,
+          "maxC": 31,
+          "precipitationProbability": 0,
+          "windKmh": 3
+        },
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 1,
+            "lastWornAt": null
+          },
+          {
+            "id": "d1",
+            "name": "d1",
+            "category": "dress",
+            "warmth": 5,
+            "lastWornAt": null
+          }
+        ],
+        "forbidden": []
+      },
+      "expected": {
+        "coverage": {
+          "ok": false,
+          "possible": false,
+          "missing": [
+            "bottom"
+          ],
+          "message": "Per 30 °C ti mancano capi «Sotto» (pantaloni, gonne o shorts): non ne hai. Aggiungine uno, oppure un abito più leggero: il tuo abito è troppo pesante per 30 °C.",
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 1,
+            "bottom": 0,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1"
+          ]
+        },
+        "compose": [],
+        "find": {
+          "ids": null,
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "shoes_rescued",
+      "input": {
+        "weather": {
+          "description": "sereno",
+          "temperatureC": 29,
+          "feelsLikeC": 30,
+          "minC": 25,
+          "maxC": 31,
+          "precipitationProbability": 0,
+          "windKmh": 3
+        },
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 1,
+            "lastWornAt": null
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 2,
+            "lastWornAt": null
+          },
+          {
+            "id": "sh1",
+            "name": "Stivali",
+            "category": "shoes",
+            "warmth": 5,
+            "lastWornAt": null
+          }
+        ],
+        "forbidden": []
+      },
+      "expected": {
+        "coverage": {
+          "ok": false,
+          "possible": true,
+          "missing": [
+            "top",
+            "bottom"
+          ],
+          "message": "Con pochi capi adatti al meteo ti propongo una combinazione con i capi che non metti da più tempo: aggiungi un altro capo sopra o sotto per avere proposte diverse.",
+          "warnings": [
+            "Nessuna delle tue scarpe è davvero adatta a 30 °C: le più vicine sono «Stivali»."
+          ],
+          "rescuedIds": [
+            "sh1"
+          ],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 1,
+            "bottom": 1,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 1,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "b1",
+            "sh1"
+          ]
+        },
+        "compose": [
+          "t1",
+          "b1",
+          "sh1"
+        ],
+        "find": {
+          "ids": [
+            "t1",
+            "b1",
+            "sh1"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "rescued_shoes_dropped_when_forbidden",
+      "input": {
+        "weather": {
+          "description": "sereno",
+          "temperatureC": 29,
+          "feelsLikeC": 30,
+          "minC": 25,
+          "maxC": 31,
+          "precipitationProbability": 0,
+          "windKmh": 3
+        },
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 1,
+            "lastWornAt": null
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 2,
+            "lastWornAt": null
+          },
+          {
+            "id": "sh1",
+            "name": "Stivali",
+            "category": "shoes",
+            "warmth": 5,
+            "lastWornAt": null
+          }
+        ],
+        "forbidden": [
+          [
+            "b1",
+            "sh1"
+          ]
+        ]
+      },
+      "expected": {
+        "coverage": {
+          "ok": false,
+          "possible": true,
+          "missing": [
+            "top",
+            "bottom"
+          ],
+          "message": "Con pochi capi adatti al meteo ti propongo una combinazione con i capi che non metti da più tempo: aggiungi un altro capo sopra o sotto per avere proposte diverse.",
+          "warnings": [
+            "Nessuna delle tue scarpe è davvero adatta a 30 °C: le più vicine sono «Stivali»."
+          ],
+          "rescuedIds": [
+            "sh1"
+          ],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 1,
+            "bottom": 1,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 1,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "b1",
+            "sh1"
+          ]
+        },
+        "compose": [
+          "t1",
+          "b1"
+        ],
+        "find": {
+          "ids": [
+            "t1",
+            "b1"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "coat_rescued_in_cold",
+      "input": {
+        "weather": {
+          "description": "sereno",
+          "temperatureC": 7,
+          "feelsLikeC": 6,
+          "minC": 3,
+          "maxC": 9,
+          "precipitationProbability": 10,
+          "windKmh": 5
+        },
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": null
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": null
+          },
+          {
+            "id": "c1",
+            "name": "Giacca leggera",
+            "category": "outerwear",
+            "warmth": 1,
+            "lastWornAt": null
+          }
+        ],
+        "forbidden": []
+      },
+      "expected": {
+        "coverage": {
+          "ok": false,
+          "possible": true,
+          "missing": [
+            "top",
+            "bottom"
+          ],
+          "message": "Con pochi capi adatti al meteo ti propongo una combinazione con i capi che non metti da più tempo: aggiungi un altro capo sopra o sotto per avere proposte diverse.",
+          "warnings": [
+            "Oggi serve un capospalla (6 °C) e nessuno dei tuoi è davvero adatto: il più vicino è «Giacca leggera»."
+          ],
+          "rescuedIds": [
+            "c1"
+          ],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 1,
+            "bottom": 1,
+            "dress": 0,
+            "outerwear": 1,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "b1",
+            "c1"
+          ]
+        },
+        "compose": [
+          "t1",
+          "b1",
+          "c1"
+        ],
+        "find": {
+          "ids": [
+            "t1",
+            "b1",
+            "c1"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "cold_no_coat_in_wardrobe",
+      "input": {
+        "weather": {
+          "description": "sereno",
+          "temperatureC": 7,
+          "feelsLikeC": 6,
+          "minC": 3,
+          "maxC": 9,
+          "precipitationProbability": 10,
+          "windKmh": 5
+        },
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 2,
+            "lastWornAt": null
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": null
+          }
+        ],
+        "forbidden": []
+      },
+      "expected": {
+        "coverage": {
+          "ok": false,
+          "possible": true,
+          "missing": [
+            "top",
+            "bottom"
+          ],
+          "message": "Con pochi capi adatti al meteo ti propongo una combinazione con i capi che non metti da più tempo: aggiungi un altro capo sopra o sotto per avere proposte diverse.",
+          "warnings": [
+            "Oggi servirebbe un capospalla (6 °C), ma non ne trovo nel tuo armadio."
+          ],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 1,
+            "bottom": 1,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "b1"
+          ]
+        },
+        "compose": [
+          "t1",
+          "b1"
+        ],
+        "find": {
+          "ids": [
+            "t1",
+            "b1"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "rain_makes_coat_optional",
+      "input": {
+        "weather": {
+          "description": "pioggia",
+          "temperatureC": 35,
+          "feelsLikeC": 35,
+          "minC": 35,
+          "maxC": 35,
+          "precipitationProbability": 0,
+          "windKmh": 0,
+          "weatherCode": 63
+        },
+        "wardrobe": [
+          {
+            "id": "top",
+            "name": "top",
+            "category": "top",
+            "warmth": 1,
+            "lastWornAt": null
+          },
+          {
+            "id": "bottom",
+            "name": "bottom",
+            "category": "bottom",
+            "warmth": 1,
+            "lastWornAt": null
+          },
+          {
+            "id": "piumino",
+            "name": "Piumino",
+            "category": "outerwear",
+            "warmth": 5,
+            "lastWornAt": null
+          }
+        ],
+        "forbidden": []
+      },
+      "expected": {
+        "coverage": {
+          "ok": false,
+          "possible": true,
+          "missing": [
+            "top",
+            "bottom"
+          ],
+          "message": "Con pochi capi adatti al meteo ti propongo una combinazione con i capi che non metti da più tempo: aggiungi un altro capo sopra o sotto per avere proposte diverse.",
+          "warnings": [
+            "Oggi piove: nessun tuo capospalla è adatto a 35 °C, porta un ombrello."
+          ],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 1,
+            "bottom": 1,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "top",
+            "bottom"
+          ]
+        },
+        "compose": [
+          "top",
+          "bottom"
+        ],
+        "find": {
+          "ids": [
+            "top",
+            "bottom"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "backtracking",
+      "input": {
+        "weather": null,
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-01-01"
+          },
+          {
+            "id": "t2",
+            "name": "t2",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-02-01"
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": "2026-01-01"
+          },
+          {
+            "id": "b2",
+            "name": "b2",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": "2026-02-01"
+          },
+          {
+            "id": "s1",
+            "name": "s1",
+            "category": "shoes",
+            "warmth": 3,
+            "lastWornAt": "2026-01-01"
+          },
+          {
+            "id": "s2",
+            "name": "s2",
+            "category": "shoes",
+            "warmth": 3,
+            "lastWornAt": "2026-02-01"
+          }
+        ],
+        "forbidden": [
+          [
+            "t1",
+            "b2"
+          ],
+          [
+            "t1",
+            "s2"
+          ],
+          [
+            "b1",
+            "s1"
+          ]
+        ]
+      },
+      "expected": {
+        "coverage": {
+          "ok": true,
+          "possible": true,
+          "missing": [],
+          "message": null,
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 2,
+            "bottom": 2,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 2,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "t2",
+            "b1",
+            "b2",
+            "s1",
+            "s2"
+          ]
+        },
+        "compose": [
+          "t2",
+          "b1",
+          "s2"
+        ],
+        "find": {
+          "ids": [
+            "t2",
+            "b1",
+            "s2"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "backtracking_cap_4_truncated",
+      "input": {
+        "weather": null,
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-01-01"
+          },
+          {
+            "id": "t2",
+            "name": "t2",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-02-01"
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": "2026-01-01"
+          },
+          {
+            "id": "b2",
+            "name": "b2",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": "2026-02-01"
+          },
+          {
+            "id": "s1",
+            "name": "s1",
+            "category": "shoes",
+            "warmth": 3,
+            "lastWornAt": "2026-01-01"
+          },
+          {
+            "id": "s2",
+            "name": "s2",
+            "category": "shoes",
+            "warmth": 3,
+            "lastWornAt": "2026-02-01"
+          }
+        ],
+        "forbidden": [
+          [
+            "t1",
+            "b2"
+          ],
+          [
+            "t1",
+            "s2"
+          ],
+          [
+            "b1",
+            "s1"
+          ]
+        ],
+        "maxNodes": 4
+      },
+      "expected": {
+        "coverage": {
+          "ok": true,
+          "possible": true,
+          "missing": [],
+          "message": null,
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 2,
+            "bottom": 2,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 2,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "t2",
+            "b1",
+            "b2",
+            "s1",
+            "s2"
+          ]
+        },
+        "compose": [
+          "t2",
+          "b1",
+          "s2"
+        ],
+        "find": {
+          "ids": null,
+          "truncated": true
+        }
+      }
+    },
+    {
+      "name": "backtracking_cap_5_enough",
+      "input": {
+        "weather": null,
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-01-01"
+          },
+          {
+            "id": "t2",
+            "name": "t2",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": "2026-02-01"
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": "2026-01-01"
+          },
+          {
+            "id": "b2",
+            "name": "b2",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": "2026-02-01"
+          },
+          {
+            "id": "s1",
+            "name": "s1",
+            "category": "shoes",
+            "warmth": 3,
+            "lastWornAt": "2026-01-01"
+          },
+          {
+            "id": "s2",
+            "name": "s2",
+            "category": "shoes",
+            "warmth": 3,
+            "lastWornAt": "2026-02-01"
+          }
+        ],
+        "forbidden": [
+          [
+            "t1",
+            "b2"
+          ],
+          [
+            "t1",
+            "s2"
+          ],
+          [
+            "b1",
+            "s1"
+          ]
+        ],
+        "maxNodes": 5
+      },
+      "expected": {
+        "coverage": {
+          "ok": true,
+          "possible": true,
+          "missing": [],
+          "message": null,
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 2,
+            "bottom": 2,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 2,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "t2",
+            "b1",
+            "b2",
+            "s1",
+            "s2"
+          ]
+        },
+        "compose": [
+          "t2",
+          "b1",
+          "s2"
+        ],
+        "find": {
+          "ids": [
+            "t2",
+            "b1",
+            "s2"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "top_bottom_before_dress",
+      "input": {
+        "weather": null,
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": null
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": null
+          },
+          {
+            "id": "d1",
+            "name": "d1",
+            "category": "dress",
+            "warmth": 3,
+            "lastWornAt": null
+          }
+        ],
+        "forbidden": []
+      },
+      "expected": {
+        "coverage": {
+          "ok": true,
+          "possible": true,
+          "missing": [],
+          "message": null,
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 1,
+            "bottom": 1,
+            "dress": 1,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "b1",
+            "d1"
+          ]
+        },
+        "compose": [
+          "t1",
+          "b1"
+        ],
+        "find": {
+          "ids": [
+            "t1",
+            "b1"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "dress_when_pair_forbidden",
+      "input": {
+        "weather": null,
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": null
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": null
+          },
+          {
+            "id": "d1",
+            "name": "d1",
+            "category": "dress",
+            "warmth": 3,
+            "lastWornAt": null
+          }
+        ],
+        "forbidden": [
+          [
+            "t1",
+            "b1"
+          ]
+        ]
+      },
+      "expected": {
+        "coverage": {
+          "ok": true,
+          "possible": true,
+          "missing": [],
+          "message": null,
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": false,
+          "counts": {
+            "top": 1,
+            "bottom": 1,
+            "dress": 1,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "b1",
+            "d1"
+          ]
+        },
+        "compose": [
+          "d1"
+        ],
+        "find": {
+          "ids": [
+            "d1"
+          ],
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "occasion_rules_blocked",
+      "input": {
+        "weather": {
+          "description": "sereno",
+          "temperatureC": 20,
+          "feelsLikeC": 20,
+          "minC": 15,
+          "maxC": 22,
+          "precipitationProbability": 0,
+          "windKmh": 0,
+          "event": {
+            "start": "2026-12-11T20:00",
+            "end": "2026-12-11T23:00",
+            "label": "domani 20:00–23:00",
+            "source": "selettore",
+            "description": "sereno",
+            "weatherCode": 0,
+            "minC": 15,
+            "maxC": 15,
+            "minApparentC": 15,
+            "maxApparentC": 15,
+            "precipitationProbability": 0,
+            "windKmh": 0
+          },
+          "swing": {
+            "from": "2026-12-11T20:00",
+            "to": "2026-12-11T23:00",
+            "minApparentC": 15,
+            "maxApparentC": 15,
+            "rangeC": 0,
+            "precipitationProbability": 0,
+            "weatherCode": 0
+          }
+        },
+        "wardrobe": [
+          {
+            "id": "t1",
+            "name": "t1",
+            "category": "top",
+            "warmth": 3,
+            "lastWornAt": null
+          },
+          {
+            "id": "b1",
+            "name": "b1",
+            "category": "bottom",
+            "warmth": 3,
+            "lastWornAt": null
+          }
+        ],
+        "forbidden": [
+          [
+            "t1",
+            "b1"
+          ]
+        ]
+      },
+      "expected": {
+        "coverage": {
+          "ok": false,
+          "possible": false,
+          "missing": [],
+          "message": "Per domani 20:00–23:00 con il meteo e le tue regole «Non abbinare» non resta nessun outfit possibile: ricontrolla le regole (troppe regole possono impedire le proposte).",
+          "warnings": [],
+          "rescuedIds": [],
+          "rulesBlocked": true,
+          "counts": {
+            "top": 1,
+            "bottom": 1,
+            "dress": 0,
+            "outerwear": 0,
+            "shoes": 0,
+            "accessory": 0,
+            "bag": 0
+          },
+          "eligibleIds": [
+            "t1",
+            "b1"
+          ]
+        },
+        "compose": [],
+        "find": {
+          "ids": null,
+          "truncated": false
+        }
+      }
+    }
+  ]
+}

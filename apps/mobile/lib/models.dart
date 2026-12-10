@@ -168,6 +168,43 @@ class Item {
       };
 }
 
+/// Da dove viene un look: proposto dallo stylist e salvato, oppure composto a mano.
+const lookSourceStylist = 'stylist';
+const lookSourceManual = 'manuale';
+
+/// Un capo dentro un look. [itemId] è null se il capo è stato cancellato dall'armadio: il look
+/// tiene il nome che il capo aveva, per mostrare «Capo eliminato: nome».
+class LookItem {
+  const LookItem({required this.itemId, required this.name});
+  final String? itemId;
+  final String name;
+
+  bool get deleted => itemId == null;
+}
+
+/// Un look salvato sul telefono: un titolo e dei capi dell'armadio, in ordine.
+class Look {
+  const Look({
+    required this.id,
+    required this.title,
+    required this.source,
+    required this.favourite,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.items,
+  });
+
+  final String id;
+  final String title;
+
+  /// [lookSourceStylist] o [lookSourceManual].
+  final String source;
+  final bool favourite;
+  final String createdAt;
+  final String updatedAt;
+  final List<LookItem> items;
+}
+
 /// Tipo di capo come lo confrontano le regole: minuscolo, spazi singoli, al più 40 caratteri.
 String subcategoryKey(String v) {
   final s = v.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');

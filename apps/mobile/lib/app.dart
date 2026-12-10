@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 
 import 'screens/home.dart';
+import 'storage/local_looks_repository.dart';
 import 'storage/local_wardrobe_repository.dart';
+import 'storage/settings_repository.dart';
+import 'weather/location.dart';
+import 'weather/open_meteo.dart';
 
 /// Colori della versione web (apps/web/src/app/globals.css), chiaro e scuro.
 class DressItColors {
@@ -87,21 +91,56 @@ class WardrobeScope extends InheritedWidget {
   bool updateShouldNotify(WardrobeScope oldWidget) => repository != oldWidget.repository;
 }
 
+/// I servizi dello stylist e dei look: scelte salvate, meteo, posizione e look salvati. L'app usa quelli
+/// veri ([AppServices.onThisPhone]); i test ne passano di finti.
+class AppServices {
+  const AppServices({required this.settings, required this.weather, required this.location, required this.looks});
+
+  final SettingsRepository settings;
+  final WeatherClient weather;
+  final LocationSource location;
+  final LocalLooksRepository looks;
+
+  /// Impostazioni e look nel database del telefono, meteo di Open-Meteo, posizione approssimativa di Android.
+  factory AppServices.onThisPhone(LocalWardrobeRepository wardrobe) => AppServices(
+        settings: SettingsRepository(wardrobe.database),
+        weather: WeatherClient(),
+        location: AndroidLocationSource(),
+        looks: LocalLooksRepository(wardrobe.database),
+      );
+}
+
+/// I servizi dell'app, per le schermate: `ServicesScope.of(context)`.
+class ServicesScope extends InheritedWidget {
+  const ServicesScope({super.key, required this.services, required super.child});
+  final AppServices services;
+
+  static AppServices of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ServicesScope>()!.services;
+
+  @override
+  bool updateShouldNotify(ServicesScope oldWidget) => services != oldWidget.services;
+}
+
 /// L'app parte direttamente sull'armadio: niente account né server.
 class DressItApp extends StatelessWidget {
-  const DressItApp({super.key, required this.wardrobe});
+  const DressItApp({super.key, required this.wardrobe, required this.services});
   final LocalWardrobeRepository wardrobe;
+  final AppServices services;
 
   @override
   Widget build(BuildContext context) {
     return WardrobeScope(
       repository: wardrobe,
-      child: MaterialApp(
-        title: 'DressIt',
-        debugShowCheckedModeBanner: false,
-        theme: _theme(Brightness.light),
-        darkTheme: _theme(Brightness.dark),
-        home: const HomeShell(),
+      child: ServicesScope(
+        services: services,
+        child: MaterialApp(
+          title: 'DressIt',
+          debugShowCheckedModeBanner: false,
+          theme: _theme(Brightness.light),
+          darkTheme: _theme(Brightness.dark),
+          home: const HomeShell(),
+        ),
       ),
     );
   }

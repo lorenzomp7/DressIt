@@ -11,6 +11,9 @@ dependencies:
     sdk: flutter
   # Pulizia delle foto sul telefono (rotazione EXIF, niente metadati, riduzione): lib/photo_metadata.dart.
   image: ^4.13.1
+  # Posizione approssimativa per il meteo (solo ACCESS_COARSE_LOCATION, forceLocationManager: niente Play Services):
+  # lib/weather/location.dart. Il permesso si chiede solo al tocco di «Usa la mia posizione».
+  geolocator: ^14.0.2
   image_picker: ^1.1.2
   # Dirette perché add.dart attiva il selettore foto di Android (photo picker): versioni già nel lock.
   image_picker_android: ^0.8.13+25
@@ -24,6 +27,8 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^5.0.0
   flutter_launcher_icons: ^0.14.4
+  # Piattaforma finta del plugin posizione nei test (test/location_test.dart).
+  plugin_platform_interface: ^2.1.8
   # SQLite vera nei test del database locale (flutter test, senza telefono); dalla 2.4 porta SQLite con sé.
   sqflite_common_ffi: ^2.4.0
 

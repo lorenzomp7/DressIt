@@ -30,7 +30,7 @@
 <li>Nella nuova versione DressIt non ha account e non ha un server: capi, foto, look e impostazioni restano sul tuo telefono. Lo sviluppatore non li riceve.</li>
 <li>Il backup è cifrato sul telefono con una password che scegli tu. Va su Google Drive solo se colleghi il tuo account Google, in una cartella nascosta riservata a DressIt.</li>
 <li>L'intelligenza artificiale (ML Kit e, sui telefoni compatibili, Gemini Nano) lavora sul telefono: le foto non vengono inviate a servizi di intelligenza artificiale online.</li>
-<li>Per il meteo l'app invia la posizione a Open-Meteo, solo se le dai il permesso.</li>
+<li>Per il meteo l'app invia a Open-Meteo le coordinate della tua posizione approssimativa, solo se le dai il permesso, oppure quelle del centro di una città che scegli tu da un elenco dell'app.</li>
 <li>Niente pubblicità, niente statistiche o tracciamento, nessuna vendita di dati.</li>
 </ul>
 
@@ -48,7 +48,7 @@
 <ul>
 <li>le foto dei capi che scatti o scegli dalla galleria, con le informazioni che aggiungi o che l'app riconosce (per esempio tipo di capo, colore, stagione, note);</li>
 <li>outfit, look salvati e regole di abbinamento;</li>
-<li>le impostazioni dell'app, comprese quelle del backup.</li>
+<li>le impostazioni dell'app, comprese quelle del backup e la scelta del luogo del meteo (posizione del telefono oppure il nome di una città). L'app non salva la tua posizione né i dati meteo.</li>
 </ul>
 <p>Nella nuova versione questi dati non vengono inviati allo sviluppatore. La chiave che cifra i backup resta sul telefono, protetta dal sistema Android. DressIt disattiva il backup automatico di Android: i dati escono dal telefono solo con il backup cifrato descritto qui sotto.</p>
 <p>Puoi cancellare i singoli capi nell'app, cancellare i dati di DressIt dalle impostazioni di Android oppure disinstallare l'app: negli ultimi due casi Android cancella tutti i dati dell'app, comprese le copie di backup salvate sul telefono.</p>
@@ -75,14 +75,19 @@
 </ul>
 
 <h2 id="it-meteo">Meteo</h2>
-<p>Per mostrarti le previsioni e suggerire capi adatti al tempo, DressIt chiede il meteo a <a href="https://open-meteo.com/">Open-Meteo</a>, un servizio con sede in Svizzera. La richiesta parte dal telefono e contiene le coordinate della posizione approssimativa; come in ogni collegamento a Internet, Open-Meteo vede anche l'indirizzo IP del telefono. DressIt usa la posizione solo per chiedere il meteo e non la invia ad altri.</p>
-<p>Secondo le sue <a href="https://open-meteo.com/en/terms">condizioni e informativa</a>, Open-Meteo può registrare le coordinate nei log dei server e cancella questi log dopo 90 giorni. Puoi negare o revocare il permesso di posizione: DressIt funziona lo stesso, senza previsioni meteo.</p>
+<p>Per mostrarti le previsioni e suggerire capi adatti al tempo, DressIt chiede il meteo a <a href="https://open-meteo.com/">Open-Meteo</a>, un servizio con sede in Svizzera. La richiesta parte dal telefono; come in ogni collegamento a Internet, Open-Meteo vede anche l'indirizzo IP del telefono. Scegli tu da dove prendere il luogo:</p>
+<ul>
+<li><strong>«Usa la mia posizione».</strong> Solo quando tocchi questo pulsante Android ti chiede il permesso di posizione approssimativa (mai all'avvio dell'app). La richiesta contiene le coordinate della posizione approssimativa, arrotondate a due decimali (circa un chilometro).</li>
+<li><strong>«Scegli una città».</strong> Scegli la città da un elenco di città italiane che è dentro l'app: non c'è nessuna ricerca online e non serve il permesso di posizione. La richiesta contiene le coordinate del centro della città scelta, a due decimali.</li>
+<li><strong>«Senza meteo».</strong> Non parte nessuna richiesta.</li>
+</ul>
+<p>DressIt usa le coordinate solo per chiedere il meteo e non le invia ad altri. Non salva la tua posizione né le previsioni: sul telefono resta soltanto la tua scelta (posizione del telefono, nome e coordinate della città scelta, oppure nessun meteo). Secondo le sue <a href="https://open-meteo.com/en/terms">condizioni e informativa</a>, Open-Meteo può registrare le coordinate nei log dei server e cancella questi log dopo 90 giorni. Puoi negare o revocare il permesso di posizione, o non usare il meteo: DressIt funziona lo stesso, proponendo i capi senza tener conto del tempo.</p>
 
 <h2 id="it-permessi">Permessi Android</h2>
 <ul>
 <li><strong>Fotocamera</strong>: per fotografare i capi.</li>
 <li><strong>Foto</strong>: le scegli tu con il selettore di Android; DressIt vede solo le foto che selezioni.</li>
-<li><strong>Posizione approssimativa</strong> (facoltativa): solo per il meteo.</li>
+<li><strong>Posizione approssimativa</strong> (facoltativa): solo per il meteo, e solo quando tocchi «Usa la mia posizione». Con una città scelta dall'elenco non serve.</li>
 <li><strong>Internet</strong>: per il meteo, il backup su Google Drive e i componenti di ML Kit.</li>
 </ul>
 
@@ -107,7 +112,7 @@
 <tbody role="rowgroup">
 <tr role="row"><td role="cell" data-label="Servizio">Google: accesso all'account e Google Drive</td><td role="cell" data-label="Quando">Solo se colleghi il backup su Drive</td><td role="cell" data-label="Cosa riceve">La richiesta di accesso al tuo account e il file di backup cifrato</td><td role="cell" data-label="Informativa"><a href="https://policies.google.com/privacy">Privacy di Google</a></td></tr>
 <tr role="row"><td role="cell" data-label="Servizio">Google: ML Kit e Gemini Nano (AICore)</td><td role="cell" data-label="Quando">Quando l'app analizza una foto o prepara un suggerimento</td><td role="cell" data-label="Cosa riceve">Dati tecnici di diagnostica e di utilizzo, nessuna foto</td><td role="cell" data-label="Informativa"><a href="https://developers.google.com/ml-kit/android-data-disclosure">Dati raccolti da ML Kit</a></td></tr>
-<tr role="row"><td role="cell" data-label="Servizio">Open-Meteo</td><td role="cell" data-label="Quando">Quando l'app mostra il meteo, se hai dato il permesso di posizione</td><td role="cell" data-label="Cosa riceve">Coordinate della posizione approssimativa e indirizzo IP</td><td role="cell" data-label="Informativa"><a href="https://open-meteo.com/en/terms">Condizioni di Open-Meteo</a></td></tr>
+<tr role="row"><td role="cell" data-label="Servizio">Open-Meteo</td><td role="cell" data-label="Quando">Quando l'app mostra il meteo: con la posizione approssimativa, se hai dato il permesso, oppure con la città che hai scelto</td><td role="cell" data-label="Cosa riceve">Coordinate (della posizione approssimativa o del centro della città scelta, a due decimali) e indirizzo IP</td><td role="cell" data-label="Informativa"><a href="https://open-meteo.com/en/terms">Condizioni di Open-Meteo</a></td></tr>
 <tr role="row"><td role="cell" data-label="Servizio">GitHub</td><td role="cell" data-label="Quando">Quando visiti questo sito o scarichi l'APK</td><td role="cell" data-label="Cosa riceve">Indirizzo IP, registrato per sicurezza; per scaricare l'APK, il tuo account GitHub</td><td role="cell" data-label="Informativa"><a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">Privacy di GitHub</a></td></tr>
 </tbody>
 </table>
@@ -147,7 +152,7 @@
 <li>In the new version DressIt has no accounts and no server: your clothes, photos, outfits and settings stay on your phone. The developer never receives them.</li>
 <li>Backups are encrypted on the phone with a password you choose. They go to Google Drive only if you connect your own Google account, into a hidden folder reserved for DressIt.</li>
 <li>AI features (ML Kit and, on compatible phones, Gemini Nano) run on the phone: photos are not sent to online AI services.</li>
-<li>For the weather, the app sends your location to Open-Meteo, only if you allow it.</li>
+<li>For the weather, the app sends Open-Meteo the coordinates of your approximate location, only if you allow it, or those of the centre of a city you pick from a list inside the app.</li>
 <li>No ads, no analytics or tracking, no sale of data.</li>
 </ul>
 
@@ -170,10 +175,10 @@
 <p>DressIt does not use online AI services. Image recognition uses Google ML Kit, which Google states processes data on the device. As described on Google's <a href="https://developers.google.com/ml-kit/android-data-disclosure">ML Kit data disclosure page</a>, ML Kit may send Google technical diagnostics and usage data over HTTPS, such as device and app information, performance metrics, request configuration (for example image format and resolution), input and output size, error codes and per-installation identifiers; Google states it does not transfer this data to third parties. Photos are not part of this data. On compatible phones, written suggestions are generated by Gemini Nano through the ML Kit GenAI APIs and Android AICore, which Google states run entirely on the device, with input, inference and output processed locally; ML Kit may also send the diagnostics data above, plus identifiers and configured languages. On phones without Gemini Nano this feature is missing or simpler, but DressIt never replaces it with an online service.</p>
 
 <h3 id="en-weather">Weather</h3>
-<p>To show forecasts and suggest weather-appropriate clothes, DressIt requests the weather from <a href="https://open-meteo.com/">Open-Meteo</a>, based in Switzerland. The request goes from your phone and contains the coordinates of your approximate location; like any internet connection, it also reveals your IP address. DressIt uses the location only to request the weather and does not send it to anyone else. According to its <a href="https://open-meteo.com/en/terms">terms and privacy policy</a>, Open-Meteo's server logs may contain coordinates and are deleted after 90 days. You can deny or revoke the location permission: DressIt still works, without weather forecasts.</p>
+<p>To show forecasts and suggest weather-appropriate clothes, DressIt requests the weather from <a href="https://open-meteo.com/">Open-Meteo</a>, based in Switzerland. The request goes from your phone; like any internet connection, it also reveals your IP address. You choose where the place comes from. With "Use my location" (the button asks Android for the approximate location permission only when you tap it, never at app start) the request contains the coordinates of your approximate location, rounded to two decimals (about one kilometre). With "Choose a city" you pick a city from a list of Italian cities built into the app: there is no online search and the location permission is not needed; the request contains the coordinates of the city centre, to two decimals. With "No weather" no request is sent. DressIt uses the coordinates only to request the weather and does not send them to anyone else. It does not store your location or the forecasts: only your choice stays on the phone (phone location, the name and coordinates of the chosen city, or no weather). According to its <a href="https://open-meteo.com/en/terms">terms and privacy policy</a>, Open-Meteo's server logs may contain coordinates and are deleted after 90 days. You can deny or revoke the location permission, or not use the weather: DressIt still works and suggests clothes without taking the weather into account.</p>
 
 <h3 id="en-permissions">Android permissions</h3>
-<p>Camera, to photograph clothes; photos, chosen by you in the Android photo picker; approximate location (optional), for the weather only; internet, for the weather, the Google Drive backup and ML Kit components.</p>
+<p>Camera, to photograph clothes; photos, chosen by you in the Android photo picker; approximate location (optional), for the weather only and only when you tap "Use my location" (not needed if you pick a city from the list); internet, for the weather, the Google Drive backup and ML Kit components.</p>
 
 <h3 id="en-not">What DressIt does not do</h3>
 <p>In the new version, no accounts and no DressIt server. No ads, no analytics, tracking or automatic crash reporting. No sale of data and no sharing for advertising. No use of your data to train AI models. No access to other files in your Google Drive.</p>
@@ -186,7 +191,7 @@
 <ul>
 <li><strong>Google, account access and Google Drive</strong> (only if you connect the Drive backup): the sign-in request and the encrypted backup file. <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</li>
 <li><strong>Google, ML Kit and Gemini Nano (AICore)</strong>: technical diagnostics and usage data, no photos. <a href="https://developers.google.com/ml-kit/android-data-disclosure">ML Kit data disclosure</a>.</li>
-<li><strong>Open-Meteo</strong> (only with the location permission): approximate coordinates and IP address. <a href="https://open-meteo.com/en/terms">Open-Meteo terms</a>.</li>
+<li><strong>Open-Meteo</strong> (when the app shows the weather, with your approximate location if you allowed it or with the city you picked): coordinates, rounded to two decimals, and IP address. <a href="https://open-meteo.com/en/terms">Open-Meteo terms</a>.</li>
 <li><strong>GitHub</strong>, which hosts this website and the APK downloads: IP address, logged for security, and your GitHub account if you download the APK. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>.</li>
 </ul>
 

@@ -149,6 +149,102 @@ void main() {
     expect(find.text('Scatta foto'), findsOneWidget);
   });
 
+  /// Il calore mostrato dal controllo «Calore» del passo 2.
+  int shownWarmth(WidgetTester tester) => tester.widget<SegmentedButton<int>>(find.byType(SegmentedButton<int>)).selected.single;
+
+  /// Scrive nel campo «Tipo» (il secondo campo di testo, dopo il nome).
+  Future<void> typeType(WidgetTester tester, String type) async {
+    await tester.enterText(find.byType(TextField).at(1), type);
+    await tester.pump();
+  }
+
+  /// Sceglie una categoria dal menu (il primo menu del modulo è «Categoria»).
+  Future<void> chooseCategory(WidgetTester tester, String label) async {
+    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(label).last);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('il calore si riempie da solo dal tipo e dalla categoria, e il valore mostrato è quello salvato',
+      (tester) async {
+    final wardrobe = MemoryWardrobe();
+    await pumpAdd(tester, wardrobe, PhotoStore());
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fantasia e tag si cambiano dalla scheda del capo, nell\'armadio.'), findsOneWidget);
+
+    // «Sopra» senza tipo: 3.
+    expect(shownWarmth(tester), 3);
+
+    // Ogni valore ha un'etichetta per TalkBack.
+    final segments = tester.widget<SegmentedButton<int>>(find.byType(SegmentedButton<int>)).segments;
+    expect([for (final s in segments) s.tooltip], [for (var w = 1; w <= 5; w++) 'Calore $w su 5']);
+
+    await typeType(tester, 'Piumino');
+    expect(shownWarmth(tester), 5);
+
+    await typeType(tester, 'canotta');
+    expect(shownWarmth(tester), 1);
+
+    // Un tipo sconosciuto: torna il valore della categoria.
+    await typeType(tester, 'boh');
+    expect(shownWarmth(tester), 3);
+
+    await typeType(tester, 'maglione');
+    await typeName(tester, 'Maglione verde');
+    expect(shownWarmth(tester), 4);
+
+    await tester.tap(find.text('Salva'));
+    await tester.pumpAndSettle();
+    expect(wardrobe.items.values.single.warmth, 4);
+  });
+
+  testWidgets('un capospalla senza tipo parte da 3, un tipo noto lo cambia', (tester) async {
+    final wardrobe = MemoryWardrobe();
+    await pumpAdd(tester, wardrobe, PhotoStore());
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+    expect(shownWarmth(tester), 3);
+
+    await chooseCategory(tester, 'Capispalla');
+    expect(shownWarmth(tester), 3);
+    await chooseCategory(tester, 'Scarpe');
+    expect(shownWarmth(tester), 3);
+    await chooseCategory(tester, 'Capispalla');
+    await typeType(tester, 'giacca');
+    expect(shownWarmth(tester), 4);
+    await typeType(tester, '');
+    expect(shownWarmth(tester), 3);
+    // Un tipo noto vince sulla categoria.
+    await typeType(tester, 'cappotto');
+    expect(shownWarmth(tester), 5);
+  });
+
+  testWidgets('dopo un tocco sul calore il valore non cambia più con categoria e tipo', (tester) async {
+    final wardrobe = MemoryWardrobe();
+    await pumpAdd(tester, wardrobe, PhotoStore());
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+
+    await typeType(tester, 'piumino');
+    expect(shownWarmth(tester), 5);
+
+    await tester.tap(find.descendant(of: find.byType(SegmentedButton<int>), matching: find.text('2')));
+    await tester.pumpAndSettle();
+    expect(shownWarmth(tester), 2);
+
+    await typeType(tester, 'cappotto');
+    expect(shownWarmth(tester), 2, reason: 'scelto dall\'utente: non si sovrascrive');
+    await chooseCategory(tester, 'Capispalla');
+    expect(shownWarmth(tester), 2);
+
+    await typeName(tester, 'Maglia leggera');
+    await tester.tap(find.text('Salva'));
+    await tester.pumpAndSettle();
+    expect(wardrobe.items.values.single.warmth, 2);
+  });
+
   testWidgets('con il nome vuoto «Salva» è disattivato e non scrive nulla', (tester) async {
     final wardrobe = MemoryWardrobe();
     final photos = PhotoStore();

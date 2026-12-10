@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -8,10 +7,12 @@ import 'package:image_picker_android/image_picker_android.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 
 import '../app.dart';
+import '../ids.dart';
 import '../models.dart';
 import '../photo_metadata.dart';
 import '../photo_quality.dart';
 import '../storage/photo_files.dart' as photo_files;
+import '../stylist/warmth_defaults.dart';
 import 'item.dart';
 
 /// I tre passi di «Aggiungi capi»: scegli le foto, compila i dati, fatto.
@@ -26,15 +27,9 @@ typedef _Photo = ({Uint8List bytes, int? dominantColor});
 
 List<String> _splitList(String v) => v.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
 
-/// Un identificativo casuale di 32 cifre esadecimali (128 bit da Random.secure): è anche il nome del file della foto.
-String _newItemId() {
-  final random = Random.secure();
-  return [for (var i = 0; i < 16; i++) random.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
-}
-
 /// Il capo vuoto da compilare, solo in memoria: finisce nel database quando l'utente preme «Salva».
 Item _blankItem({int? dominantColor}) => Item(
-      id: _newItemId(),
+      id: newId(),
       imageUrl: '',
       name: '',
       category: 'top',
@@ -175,6 +170,9 @@ class _AddScreenState extends State<AddScreen> {
   /// Dati del capo corrente come li sta correggendo l'utente (categoria, stile, stagioni; i campi di
   /// testo stanno nei controller).
   Item? _draft;
+
+  /// L'utente ha scelto il calore a mano: il valore suggerito non lo sovrascrive più.
+  bool _warmthTouched = false;
   final _name = TextEditingController();
   final _subcategory = TextEditingController();
   final _colors = TextEditingController();
@@ -214,6 +212,7 @@ class _AddScreenState extends State<AddScreen> {
   /// Riempie l'editor con i dati del capo. Mai dentro build.
   void _fill(Item i) {
     _draft = i;
+    _warmthTouched = false;
     _name.text = i.name;
     _subcategory.text = i.subcategory;
     _colors.text = i.colors.join(', ');
@@ -221,7 +220,16 @@ class _AddScreenState extends State<AddScreen> {
   }
 
   /// Ogni modifica ricostruisce la schermata: anche «Salva», che si disattiva con il nome vuoto.
-  void _edit(Item d) => setState(() => _draft = d);
+  /// Finché l'utente non tocca il calore, lo propone [suggestedWarmth] dalla categoria e dal tipo
+  /// (il testo del tipo sta nel controller, già aggiornato quando arriva la modifica).
+  void _edit(Item d) => setState(
+      () => _draft = _warmthTouched ? d : d.copyWith(warmth: suggestedWarmth(d.category, _subcategory.text)));
+
+  /// L'utente ha scelto il calore: resta quello, anche se poi cambia categoria o tipo.
+  void _setWarmth(int warmth) => setState(() {
+        _warmthTouched = true;
+        _draft = _draft?.copyWith(warmth: warmth);
+      });
 
   /// Passa al capo successivo; finita la coda, «Fatto» se ne resta almeno uno, altrimenti di nuovo «Foto».
   /// Da chiamare dentro setState.
@@ -592,6 +600,7 @@ class _AddScreenState extends State<AddScreen> {
                 material: _material,
                 enabled: !_busy,
                 onChanged: _edit,
+                onWarmthChanged: _setWarmth,
               )
             : const SizedBox.shrink(),
       },
@@ -735,7 +744,7 @@ class _StepHeader extends StatelessWidget {
   }
 }
 
-/// Editor compatto dei dati del capo. Calore, fantasia e tag restano nella scheda del capo.
+/// Editor compatto dei dati del capo. Fantasia e tag restano nella scheda del capo.
 class _ReviewForm extends StatelessWidget {
   const _ReviewForm({
     super.key,
@@ -746,6 +755,7 @@ class _ReviewForm extends StatelessWidget {
     required this.material,
     required this.enabled,
     required this.onChanged,
+    required this.onWarmthChanged,
   });
   final Item draft;
   final TextEditingController name;
@@ -758,6 +768,9 @@ class _ReviewForm extends StatelessWidget {
 
   /// Riceve la bozza aggiornata a ogni modifica (anche dei campi di testo, che stanno nei controller).
   final ValueChanged<Item> onChanged;
+
+  /// L'utente ha scelto il calore: da qui in poi non si aggiorna più da solo.
+  final ValueChanged<int> onWarmthChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -844,7 +857,23 @@ class _ReviewForm extends StatelessWidget {
               ),
           ]),
         ),
-        Text('Calore, fantasia e tag si cambiano dalla scheda del capo, nell\'armadio.',
+        _Field(
+          'Calore',
+          group: true,
+          SegmentedButton<int>(
+            showSelectedIcon: false,
+            segments: [
+              for (var w = 1; w <= 5; w++)
+                ButtonSegment<int>(value: w, label: Text('$w'), tooltip: 'Calore $w su 5'),
+            ],
+            selected: {draft.warmth.clamp(1, 5)},
+            onSelectionChanged: enabled ? (s) => onWarmthChanged(s.first) : null,
+          ),
+        ),
+        Text('Calore: 1 molto leggero, 5 molto pesante. Si imposta da solo in base al tipo di capo, finché non lo cambi tu.',
+            style: TextStyle(fontSize: 12, color: muted)),
+        const SizedBox(height: 4),
+        Text('Fantasia e tag si cambiano dalla scheda del capo, nell\'armadio.',
             style: TextStyle(fontSize: 12, color: muted)),
         const SizedBox(height: 12),
       ],
