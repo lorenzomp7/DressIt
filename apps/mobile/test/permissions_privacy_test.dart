@@ -35,6 +35,9 @@ void main() {
     expect(pubspec, isNot(contains('shared_preferences')));
     expect(pubspec, isNot(contains('google_mobile_ads')));
     expect(pubspec, isNot(contains('firebase')));
+    // L'app non apre link esterni né legge la versione da un plugin: gli indirizzi si copiano soltanto.
+    expect(pubspec, isNot(contains('url_launcher:')));
+    expect(pubspec, isNot(contains('package_info_plus:')));
   });
 
   test('il codice non usa shared_preferences né UPSERT', () {

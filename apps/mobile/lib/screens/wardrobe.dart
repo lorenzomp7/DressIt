@@ -4,6 +4,7 @@ import '../app.dart';
 import '../models.dart';
 import '../widgets/item_card.dart';
 import '../widgets/loading_skeleton.dart';
+import 'about.dart';
 import 'item.dart';
 
 class WardrobeScreen extends StatefulWidget {
@@ -69,8 +70,20 @@ class WardrobeScreenState extends State<WardrobeScreen> {
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
               sliver: SliverToBoxAdapter(
-                child: Text('Il tuo armadio',
-                    style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text('Il tuo armadio',
+                          style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.info_outline),
+                      tooltip: 'Informazioni',
+                      onPressed: () => Navigator.of(context)
+                          .push(MaterialPageRoute<void>(builder: (_) => const AboutScreen())),
+                    ),
+                  ],
+                ),
               ),
             ),
             if (_error != null)

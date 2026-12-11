@@ -1,4 +1,5 @@
 import 'package:dressit/app.dart';
+import 'package:dressit/app_info.dart';
 import 'package:dressit/models.dart';
 import 'package:dressit/screens/item.dart';
 import 'package:flutter/material.dart';
@@ -64,6 +65,20 @@ void main() {
     expect(find.text('Meteo'), findsOneWidget);
     expect(find.text('Usa la mia posizione'), findsOneWidget);
     expect(find.text('La proposta di oggi'), findsOneWidget);
+  });
+
+  testWidgets('l\'icona Informazioni apre la schermata con la versione e si torna all\'armadio', (tester) async {
+    await tester.pumpWidget(DressItApp(wardrobe: twoItems(), services: fakeServices()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Informazioni'));
+    await tester.pumpAndSettle();
+    expect(find.text('Informazioni'), findsOneWidget);
+    expect(find.text('Versione $appVersion'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Il tuo armadio'), findsOneWidget);
   });
 
   testWidgets('armadio vuoto: invito ad aggiungere il primo capo', (tester) async {
