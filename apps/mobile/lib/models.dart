@@ -48,6 +48,9 @@ List<String> _strings(Object? v) => v is List ? v.map((e) => '$e').toList() : co
 /// Colore ARGB a 32 bit da un numero JSON; null se manca o non è un numero intero.
 int? _argb(Object? v) => v is num && v.isFinite && v == v.roundToDouble() ? v.toInt() & 0xFFFFFFFF : null;
 
+/// Un conteggio da JSON: numero intero non negativo, altrimenti 0.
+int _count(Object? v) => v is num && v.isFinite && v >= 0 ? v.toInt() : 0;
+
 class User {
   const User({
     required this.id,
@@ -93,6 +96,7 @@ class Item {
     required this.createdAt,
     this.dominantColor,
     this.status = itemStatusDisponibile,
+    this.wearCount = 0,
   });
 
   final String id;
@@ -111,6 +115,9 @@ class Item {
 
   /// Ultimo giorno indossato (YYYY-MM-DD).
   final String? lastWornAt;
+
+  /// Quanti giorni diversi il capo risulta indossato (righe dello storico); si calcola in lettura.
+  final int wearCount;
   final String createdAt;
 
   /// Colore segnaposto della foto (ARGB opaco, come `Color.toARGB32()`), calcolato sul telefono
@@ -138,6 +145,7 @@ class Item {
         createdAt: '${j['createdAt'] ?? ''}',
         dominantColor: _argb(j['dominantColor']),
         status: normalizeItemStatus(j['status']),
+        wearCount: _count(j['wearCount']),
       );
 
   Item copyWith({
@@ -173,6 +181,7 @@ class Item {
         createdAt: createdAt,
         dominantColor: dominantColor ?? this.dominantColor,
         status: status == null ? this.status : normalizeItemStatus(status),
+        wearCount: wearCount,
       );
 
   /// Campi modificabili, come li manda «Salva modifiche» della scheda del capo.

@@ -36,6 +36,22 @@ void main() {
     expect(item.editableJson().containsKey('status'), isFalse);
   });
 
+  test('Item.fromJson legge wearCount; assente, nullo, negativo o non numerico = 0', () {
+    expect(Item.fromJson(itemJson('1')).wearCount, 0);
+    expect(Item.fromJson({...itemJson('1'), 'wearCount': 4}).wearCount, 4);
+    expect(Item.fromJson({...itemJson('1'), 'wearCount': null}).wearCount, 0);
+    expect(Item.fromJson({...itemJson('1'), 'wearCount': '4'}).wearCount, 0);
+    expect(Item.fromJson({...itemJson('1'), 'wearCount': -2}).wearCount, 0);
+  });
+
+  test('copyWith conserva wearCount e lastWornAt; editableJson non li manda', () {
+    final item = Item.fromJson({...itemJson('1'), 'wearCount': 3, 'lastWornAt': '2026-12-01'});
+    final copy = item.copyWith(name: 'Altro', status: itemStatusPrestato);
+    expect(copy.wearCount, 3);
+    expect(copy.lastWornAt, '2026-12-01');
+    expect(item.editableJson().containsKey('wearCount'), isFalse);
+  });
+
   test('copyWith conserva il colore e lo imposta; editableJson non lo manda al server', () {
     final item = Item.fromJson(itemJson('1'));
     final colored = item.copyWith(dominantColor: 0xFFCC8844);

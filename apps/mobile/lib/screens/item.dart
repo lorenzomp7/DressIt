@@ -2,14 +2,17 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../models.dart';
+import '../wear_day.dart';
 import '../widgets/item_card.dart';
 
 List<String> _splitList(String v) => v.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
 
 /// Scheda del capo: modifica dei dati ed eliminazione. Il capo sta nel database del telefono.
 class ItemScreen extends StatefulWidget {
-  const ItemScreen({super.key, required this.itemId});
+  /// [now] serve ai test per fissare l'orologio.
+  const ItemScreen({super.key, required this.itemId, this.now});
   final String itemId;
+  final DateTime Function()? now;
 
   @override
   State<ItemScreen> createState() => _ItemScreenState();
@@ -134,6 +137,14 @@ class _ItemScreenState extends State<ItemScreen> {
     }
   }
 
+  /// «Indossato 3 volte · ultima volta ieri», oppure «Mai indossato».
+  String _usageText(Item item) {
+    final count = wearCountLabel(item.wearCount);
+    if (item.wearCount <= 0) return count;
+    final last = lastWornLabel(item.lastWornAt, (widget.now ?? DateTime.now)());
+    return last == null ? count : '$count · ultima volta $last';
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -171,6 +182,13 @@ class _ItemScreenState extends State<ItemScreen> {
                 const SizedBox(height: 12),
                 if (item.description.isNotEmpty)
                   Text(item.description, style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+                const SizedBox(height: 8),
+                // Un solo testo, quindi un solo nodo per lo screen reader.
+                Text(
+                  _usageText(item),
+                  key: const ValueKey('utilizzi-capo'),
+                  style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                ),
                 const SizedBox(height: 16),
                 _Field('Nome', TextField(controller: _name, onChanged: (_) => _set((d) => d))),
                 Row(children: [

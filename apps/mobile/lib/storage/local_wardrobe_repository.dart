@@ -27,8 +27,10 @@ class LocalWardrobeRepository {
 
   /// Il capo con l'ultimo giorno indossato calcolato dallo storico, come ITEM_COLUMNS del server
   /// (apps/api/src/repositories/items.ts): i giorni YYYY-MM-DD in ordine di testo sono in ordine di data.
+  /// Anche il numero di giorni indossati (righe dello storico), calcolato in lettura: nessuna colonna da migrare.
   static const _selectItems = 'SELECT i.*, '
-      '(SELECT MAX(h.worn_on) FROM wear_history h WHERE h.item_id = i.id) AS last_worn_at '
+      '(SELECT MAX(h.worn_on) FROM wear_history h WHERE h.item_id = i.id) AS last_worn_at, '
+      '(SELECT COUNT(*) FROM wear_history h WHERE h.item_id = i.id) AS wear_count '
       'FROM items i';
 
   static final _dayPattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
@@ -217,7 +219,7 @@ class LocalWardrobeRepository {
   @visibleForTesting
   static Item itemFromRowForTest(Map<String, Object?> row) => _fromRow(row);
 
-  /// Item.lastWornAt non si scrive: items non ha la colonna, il valore si calcola dallo storico.
+  /// Item.lastWornAt e Item.wearCount non si scrivono: items non ha le colonne, si calcolano dallo storico.
   static Map<String, Object?> _toRow(Item item, {String? imagePath}) => {
         'id': item.id,
         'image_path': imagePath ?? item.imageUrl,
@@ -254,6 +256,7 @@ class LocalWardrobeRepository {
         description: row['description']! as String,
         // Dalla sottoquery di _selectItems: null se il capo non è mai stato indossato.
         lastWornAt: row['last_worn_at'] as String?,
+        wearCount: (row['wear_count'] as num?)?.toInt() ?? 0,
         createdAt: row['created_at']! as String,
         dominantColor: (row['dominant_color'] as num?)?.toInt(),
         status: normalizeItemStatus(row['status']),

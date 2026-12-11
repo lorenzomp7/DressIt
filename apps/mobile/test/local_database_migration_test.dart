@@ -2,6 +2,7 @@
 import 'dart:io';
 
 import 'package:dressit/storage/local_database.dart';
+import 'package:dressit/storage/local_wardrobe_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' show Sqflite;
@@ -270,6 +271,20 @@ void main() {
     await db.insert('looks', {'id': 'l1', 'title': 'Look', 'created_at': 'x', 'updated_at': 'x'});
     await db.insert('look_items', {'look_id': 'l1', 'position': 0, 'item_id': 'capo-1', 'item_name': 'Maglione di prova'});
     expect((await db.query('look_items')).single['item_id'], 'capo-1');
+  });
+
+  test('un file della versione 1 con storico: utilizzi e ultimo giorno si calcolano senza nuove colonne', () async {
+    await writeV1File();
+    final database = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
+    addTearDown(database.close);
+    final repository = LocalWardrobeRepository(database, photosDirectory: () async => dir.path);
+
+    final item = (await repository.getItem('capo-1'))!;
+    expect(item.wearCount, 2);
+    expect(item.lastWornAt, '2026-12-02');
+    expect((await repository.listItems()).single.wearCount, 2);
+    final columns = (await (await database.instance).rawQuery('PRAGMA table_info(items)')).map((r) => r['name']);
+    expect(columns, isNot(contains('wear_count')));
   });
 
   test('un file della versione 2 arriva alla 4: capi, storico e impostazioni conservati, look aggiunti', () async {

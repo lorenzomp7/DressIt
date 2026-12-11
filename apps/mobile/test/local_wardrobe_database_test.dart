@@ -60,6 +60,38 @@ void main() {
     expect((await repository.listItems()).single.lastWornAt, '2026-12-05');
   });
 
+  test('wearCount: 0 se mai indossato; segue lo storico (markWorn, setWornOn, unmarkWorn) in getItem e listItems', () async {
+    await repository.saveItem(testItem('a'));
+    expect((await repository.getItem('a'))!.wearCount, 0);
+    expect((await repository.listItems()).single.wearCount, 0);
+
+    await repository.markWorn('a', '2026-12-01');
+    await repository.markWorn('a', '2026-12-05');
+    await repository.setWornOn('2026-12-09', add: {'a'}, remove: {});
+    expect((await repository.getItem('a'))!.wearCount, 3);
+    expect((await repository.listItems()).single.wearCount, 3);
+
+    await repository.unmarkWorn('a', '2026-12-05');
+    expect((await repository.getItem('a'))!.wearCount, 2);
+    expect((await repository.listItems()).single.wearCount, 2);
+  });
+
+  test('wearCount viene dallo storico, non dal capo salvato; due capi sono indipendenti', () async {
+    await repository.saveItem(testItem('a', {'wearCount': 99}));
+    await repository.saveItem(testItem('b'));
+    expect((await repository.getItem('a'))!.wearCount, 0);
+
+    await repository.markWorn('a', '2026-12-01');
+    await repository.markWorn('b', '2026-12-01');
+    await repository.markWorn('b', '2026-12-02');
+    final counts = {for (final i in await repository.listItems()) i.id: i.wearCount};
+    expect(counts, {'a': 1, 'b': 2});
+
+    // Salvare di nuovo con un conteggio finto non lo cambia.
+    await repository.saveItem(testItem('a', {'wearCount': 99}));
+    expect((await repository.getItem('a'))!.wearCount, 1);
+  });
+
   test('lo stesso giorno si segna una volta sola', () async {
     await repository.saveItem(testItem('a'));
     expect(await repository.markWorn('a', '2026-12-09'), isTrue);

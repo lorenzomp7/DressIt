@@ -40,11 +40,41 @@ class MemoryWardrobe implements LocalWardrobeRepository {
   @override
   Future<List<Item>> listItems() async {
     if (failList) throw StateError('lettura non riuscita');
-    return items.values.toList().reversed.toList();
+    return items.values.toList().reversed.map(_withWear).toList();
+  }
+
+  /// Come il database: se lo storico ha giorni per il capo, ultimo giorno e conteggio vengono da lì;
+  /// altrimenti il capo resta com'è (i test dello stylist impostano lastWornAt a mano).
+  Item _withWear(Item item) {
+    final days = wear[item.id];
+    if (days == null || days.isEmpty) return item;
+    return Item(
+      id: item.id,
+      imageUrl: item.imageUrl,
+      name: item.name,
+      category: item.category,
+      subcategory: item.subcategory,
+      colors: item.colors,
+      pattern: item.pattern,
+      material: item.material,
+      seasons: item.seasons,
+      formality: item.formality,
+      warmth: item.warmth,
+      tags: item.tags,
+      description: item.description,
+      lastWornAt: (days.toList()..sort()).last,
+      createdAt: item.createdAt,
+      dominantColor: item.dominantColor,
+      status: item.status,
+      wearCount: days.length,
+    );
   }
 
   @override
-  Future<Item?> getItem(String id) async => items[id];
+  Future<Item?> getItem(String id) async {
+    final item = items[id];
+    return item == null ? null : _withWear(item);
+  }
 
   @override
   Future<void> saveItem(Item item, {String? imagePath}) async {
