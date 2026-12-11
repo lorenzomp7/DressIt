@@ -1,8 +1,28 @@
 # DressIt 👗✨
 
-> **Stato (7 dicembre 2026):** il server di prova è spento (VM e Render tolti). Le versioni 1.x dell'APK usavano quel
-> server: non funzionano più finché non esce la 2.0.0, tutta sul telefono e senza account. Il resto di questo README
-> descrive la versione 1.x e il codice tenuto come riferimento (`apps/api`, `apps/web`).
+## DressIt 2.x oggi (in sviluppo, 2.0.0-dev)
+
+Il server di prova è spento (7 dicembre 2026): le versioni 1.x dell'APK non funzionano più. La 2.x è l'app Flutter in `apps/mobile`, tutta sul telefono.
+
+- Senza account e senza server.
+- Capi in un database SQLite sul telefono.
+- Foto ridotte a 1600 px e senza EXIF/GPS.
+- Look salvati.
+- Stylist a regole, senza AI: porting di `outfitRules.ts` verificato contro l'oracolo (vedi `apps/mobile/tool/README_oracolo.md`).
+- Meteo da Open-Meteo con coordinate a due decimali, città dall'elenco o «Senza meteo»; il permesso di posizione si chiede solo al tocco.
+- Schermata Informazioni.
+
+Non ci sono ancora: ML Kit, Gemini Nano, backup cifrato e Google Drive, la conferma dei capi indossati e le regole «Non abbinare» nell'app.
+
+Verifica, da `apps/mobile`:
+
+```bash
+flutter pub get
+flutter analyze --no-fatal-infos
+flutter test
+```
+
+Da qui in giù il README descrive la versione 1.x (`apps/api`, `apps/web`), tenuta come riferimento.
 
 Fotografa i tuoi vestiti, l'AI li cataloga e ti suggerisce outfit in base a meteo, occasione, stile e capi indossati nei giorni precedenti.
 
@@ -19,14 +39,14 @@ Fotografa i tuoi vestiti, l'AI li cataloga e ti suggerisce outfit in base a mete
 
 ## Primi passi
 
-1. La 2.0.0, tutta sul telefono e senza account, è in arrivo; le versioni 1.x non funzionano più (vedi lo stato in cima).
+1. Per la 2.x vedi «DressIt 2.x oggi»: i passi qui sotto sono della 1.x.
 2. Aggiungi le foto dei tuoi capi e controlla i tag riconosciuti dall'AI.
 3. Apri la chat e descrivi l'occasione, ad esempio «Un outfit casual per l'ufficio».
 4. Consenti la posizione se vuoi consigli basati sul meteo.
 5. Quando scegli una proposta, premi **Indosso questo oggi** per registrarla.
 
 DressIt è un'app solo per Android: non c'è una versione per iPhone e la vecchia versione web non si pubblica più.
-Le funzioni di account, guardaroba e AI richiedono la connessione Internet.
+Nella 1.x account, guardaroba e AI richiedevano Internet; la 2.x usa Internet solo per il meteo.
 
 ## Memoria dei capi indossati
 
@@ -119,6 +139,7 @@ DressIt/
 ├── site/                        # sito su GitHub Pages: home e informativa sulla privacy
 ├── docker-compose.yml           # Postgres per lo sviluppo locale
 ├── apps/
+│   ├── mobile/                  # App Flutter 2.x, tutto sul telefono
 │   ├── api/                     # Backend Fastify
 │   │   ├── migrations/001_init.sql
 │   │   ├── Dockerfile           # alternativa al runtime Node nativo
@@ -249,7 +270,7 @@ Per provare la fotocamera da telefono in locale serve HTTPS (es. `npx next dev -
 ## Pubblicazione (gratuita: GitHub Pages e APK)
 
 - **Sito** → GitHub Pages, <https://lorenzomp7.github.io/DressIt/>: home e [informativa sulla privacy](https://lorenzomp7.github.io/DressIt/privacy/), file statici di `site/` (workflow `pages.yml`, a ogni push su `main` che tocca `site/`). La vecchia PWA di `apps/web` non si pubblica più.
-- **App Android** → l'APK lo compila e lo firma il workflow `mobile.yml` a ogni push su `main` che tocca `apps/mobile`.
+- **App Android** → l'APK lo compila e lo firma il workflow `mobile.yml` a ogni push su `main` o `main_claude` che tocca `apps/mobile`.
 
 La VM e la riserva su Render non ci sono più: `apps/api` e `apps/web` restano nella repo come riferimento e si avviano
 in locale (vedi *Sviluppo locale*; le variabili d'ambiente dell'API sono descritte in `apps/api/.env.example`).

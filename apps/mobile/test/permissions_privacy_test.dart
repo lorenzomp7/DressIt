@@ -76,4 +76,34 @@ void main() {
     expect(privacy, contains('never at app start'));
     expect(privacy, isNot(contains('posizione precisa')));
   });
+
+  test('finché pubspec.yaml e tool/prepara_android.sh non hanno ML Kit, Google Sign-In e Drive, backup e AI sono «in arrivo» nell\'informativa', () {
+    final sources = [
+      File('pubspec.yaml').readAsStringSync(),
+      if (File('tool/prepara_android.sh').existsSync()) File('tool/prepara_android.sh').readAsStringSync(),
+    ].map((s) => s.toLowerCase());
+    final markers = ['google_mlkit', 'mlkit', 'google_sign_in', 'googleapis', 'play-services-auth', 'genai'];
+    final shipped = sources.any((s) => markers.any(s.contains));
+    if (shipped) {
+      fail('Una di queste librerie è arrivata: togli «(in arrivo)» / «(coming)» dall\'informativa e da questo test.');
+    }
+    String heading(String id) {
+      final m = RegExp('<h[23] id="$id">([^<]*)</h[23]>').firstMatch(privacy);
+      expect(m, isNotNull, reason: 'titolo $id mancante');
+      return m!.group(1)!;
+    }
+
+    for (final id in ['it-backup', 'it-ai']) {
+      expect(heading(id), contains('(in arrivo)'), reason: id);
+    }
+    // Il titolo di Drive è «(facoltativo, in arrivo)».
+    expect(heading('it-drive'), contains('in arrivo)'));
+    // Gli h3 inglesi del backup (con Drive) e dell'AI.
+    for (final id in ['en-backup', 'en-ai']) {
+      expect(heading(id), contains('(coming)'), reason: id);
+    }
+    // Internet oggi solo per il meteo.
+    expect(privacy, contains('oggi solo per il meteo'));
+    expect(privacy, contains('today only for the weather'));
+  });
 }
