@@ -7,6 +7,9 @@ import '../widgets/loading_skeleton.dart';
 import 'about.dart';
 import 'item.dart';
 
+/// Valore del filtro per il chip «Archiviati»: non è una categoria.
+const _archivedFilter = 'archiviati';
+
 class WardrobeScreen extends StatefulWidget {
   const WardrobeScreen({super.key, required this.onAddFirst});
 
@@ -36,7 +39,12 @@ class WardrobeScreenState extends State<WardrobeScreen> {
         setState(() {
           _items = items;
           _error = null;
-          if (_filter != 'all' && !items.any((i) => i.category == _filter)) _filter = 'all';
+          final active = items.where((i) => i.status != itemStatusArchiviato);
+          if (_filter == _archivedFilter) {
+            if (active.length == items.length) _filter = 'all';
+          } else if (_filter != 'all' && !active.any((i) => i.category == _filter)) {
+            _filter = 'all';
+          }
         });
       }
     } catch (_) {
@@ -57,10 +65,18 @@ class WardrobeScreenState extends State<WardrobeScreen> {
     if (items == null && _error == null) {
       return const SafeArea(child: WardrobeLoadingSkeleton());
     }
-    final categories = <String>{for (final i in items ?? const <Item>[]) i.category}.toList();
-    final visible = items == null
-        ? const <Item>[]
-        : (_filter == 'all' ? items : items.where((i) => i.category == _filter).toList());
+    final all = items ?? const <Item>[];
+    final archived = all.where((i) => i.status == itemStatusArchiviato).toList();
+    final active = all.where((i) => i.status != itemStatusArchiviato).toList();
+    final categories = <String>{for (final i in active) i.category}.toList();
+    final List<Item> visible;
+    if (_filter == _archivedFilter) {
+      visible = archived;
+    } else if (_filter == 'all') {
+      visible = active;
+    } else {
+      visible = active.where((i) => i.category == _filter).toList();
+    }
 
     return SafeArea(
       child: RefreshIndicator(
@@ -126,11 +142,15 @@ class WardrobeScreenState extends State<WardrobeScreen> {
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     children: [
-                      for (final c in ['all', ...categories])
+                      for (final c in ['all', ...categories, if (archived.isNotEmpty) _archivedFilter])
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: ChoiceChip(
-                            label: Text(c == 'all' ? 'Tutti (${items.length})' : categoryLabel(c)),
+                            label: Text(c == 'all'
+                                ? 'Tutti (${active.length})'
+                                : c == _archivedFilter
+                                    ? 'Archiviati (${archived.length})'
+                                    : categoryLabel(c)),
                             selected: _filter == c,
                             onSelected: (_) => setState(() => _filter = c),
                           ),

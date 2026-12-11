@@ -33,6 +33,14 @@ class ItemCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant)),
+                  if (item.status != itemStatusDisponibile)
+                    // Il testo è già letto da TalkBack insieme al resto della card.
+                    Text(itemStatusLabels[item.status] ?? item.status,
+                        key: const ValueKey('stato-capo'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w600, color: theme.colorScheme.primary)),
                 ],
               ),
             ),

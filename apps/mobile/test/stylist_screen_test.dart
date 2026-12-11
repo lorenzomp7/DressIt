@@ -56,6 +56,55 @@ class _SlowWeather extends FakeWeather {
 const withoutWeather = {SettingsRepository.weatherSourceKey: 'nessuna'};
 
 void main() {
+  testWidgets('un capo in lavanderia, prestato o archiviato non viene proposto, anche se è il meno usato', (tester) async {
+    await pumpStylist(
+      tester,
+      MemoryWardrobe([
+        // Mai indossati: sarebbero i primi scelti, ma non sono disponibili.
+        garment('a', 'top', 'Maglia in lavanderia').copyWith(status: itemStatusLavanderia),
+        garment('b', 'bottom', 'Jeans prestati').copyWith(status: itemStatusPrestato),
+        garment('c', 'shoes', 'Scarpe archiviate').copyWith(status: itemStatusArchiviato),
+        garment('d', 'top', 'Maglia buona', lastWornAt: '2026-12-01'),
+        garment('e', 'bottom', 'Jeans buoni', lastWornAt: '2026-12-01'),
+      ]),
+      fakeServices(settings: MemorySettings(withoutWeather)),
+    );
+
+    expect(find.text('Maglia buona'), findsOneWidget);
+    expect(find.text('Jeans buoni'), findsOneWidget);
+    expect(find.text('Maglia in lavanderia'), findsNothing);
+    expect(find.text('Jeans prestati'), findsNothing);
+    expect(find.text('Scarpe archiviate'), findsNothing);
+  });
+
+  testWidgets('nessun capo disponibile: messaggio dedicato, niente «non ne hai» né «Salva come look»; il meteo si chiede comunque',
+      (tester) async {
+    final weather = FakeWeather(coldWeather);
+    await pumpStylist(
+      tester,
+      MemoryWardrobe([
+        garment('a', 'top', 'Maglia A').copyWith(status: itemStatusLavanderia),
+        garment('b', 'bottom', 'Jeans B').copyWith(status: itemStatusArchiviato),
+      ]),
+      fakeServices(
+        settings: MemorySettings({SettingsRepository.weatherSourceKey: 'posizione'}),
+        location: FakeLocation(const LocationResult.ok(45.4642, 9.19)),
+        weather: weather,
+      ),
+    );
+
+    expect(find.text('Oggi nessun capo è disponibile: cambia lo stato di qualche capo dalla sua scheda.'),
+        findsOneWidget);
+    expect(find.text('Non ho ancora capi da proporti'), findsNothing);
+    expect(find.textContaining('non ne hai'), findsNothing);
+    expect(find.text('Salva come look'), findsNothing);
+    expect(find.text('Maglia A'), findsNothing);
+    expect(find.text('Jeans B'), findsNothing);
+    // Comportamento fissato: con dei capi in armadio il meteo si legge comunque (la scheda Meteo resta utile).
+    expect(weather.calls, [(45.4642, 9.19)]);
+    expect(find.text('7 °C, sereno'), findsOneWidget);
+  });
+
   testWidgets('armadio vuoto: invito ad aggiungere un capo, nessun permesso chiesto', (tester) async {
     final location = FakeLocation(LocationResult.negato);
     var added = 0;

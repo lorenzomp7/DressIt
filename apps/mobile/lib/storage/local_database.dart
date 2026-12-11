@@ -18,8 +18,9 @@ class LocalDatabase {
   /// Dal 6a il database è in uso sui telefoni: ogni modifica allo schema alza la versione e aggiunge
   /// un passo a [_migrate] che migra i dati senza DROP. Versioni:
   /// 1 = capi e storico (6a); 2 = tabella `settings` (7e, scelte dell'utente come la fonte del meteo);
-  /// 3 = tabelle `looks` e `look_items` (passo 8, look salvati).
-  static const version = 3;
+  /// 3 = tabelle `looks` e `look_items` (passo 8, look salvati);
+  /// 4 = colonna `items.status` (stato del capo: disponibile, lavanderia, prestato, archiviato).
+  static const version = 4;
 
   /// Le query devono funzionare con la SQLite di sistema del telefono più vecchio supportato:
   /// il minSdk dell'APK è 26 (tool/min_sdk.py, controllato dal workflow «App Android»): Android 8.0
@@ -95,6 +96,15 @@ class LocalDatabase {
       await db.execute(
           'CREATE UNIQUE INDEX IF NOT EXISTS look_items_unique_item_idx ON look_items (look_id, item_id) WHERE item_id IS NOT NULL');
       await db.execute('CREATE INDEX IF NOT EXISTS look_items_item_idx ON look_items (item_id)');
+    }
+    if (from < 4) {
+      // Solo una colonna nuova: i capi già salvati diventano «disponibile». Si controlla prima che non ci sia
+      // già, perché ALTER TABLE ADD COLUMN non ha IF NOT EXISTS.
+      final cols = await db.rawQuery('PRAGMA table_info(items)');
+      if (!cols.any((c) => c['name'] == 'status')) {
+        await db.execute("ALTER TABLE items ADD COLUMN status TEXT NOT NULL DEFAULT 'disponibile' "
+            "CHECK (status IN ('disponibile','lavanderia','prestato','archiviato'))");
+      }
     }
   }
 

@@ -89,6 +89,38 @@ void main() {
     expect(await repository.unmarkWorn('a', '2026-12-15'), isFalse);
   });
 
+  test('lo stato del capo si salva e si rilegge; un capo senza stato è disponibile', () async {
+    await repository.saveItem(testItem('a'));
+    expect((await repository.getItem('a'))!.status, itemStatusDisponibile);
+
+    await repository.saveItem(testItem('b', {'status': 'prestato'}));
+    expect((await repository.getItem('b'))!.status, itemStatusPrestato);
+    final listed = {for (final i in await repository.listItems()) i.id: i.status};
+    expect(listed, {'a': itemStatusDisponibile, 'b': itemStatusPrestato});
+  });
+
+  test('salvare con copyWith (nome) conserva lo stato; cambiare lo stato conserva il resto; markWorn non lo tocca', () async {
+    await repository.saveItem(testItem('a', {'status': 'lavanderia'}));
+    final saved = (await repository.getItem('a'))!;
+
+    await repository.saveItem(saved.copyWith(name: 'Maglione rosso'));
+    var reread = (await repository.getItem('a'))!;
+    expect(reread.name, 'Maglione rosso');
+    expect(reread.status, itemStatusLavanderia);
+
+    await repository.markWorn('a', '2026-12-09');
+    reread = (await repository.getItem('a'))!;
+    expect(reread.status, itemStatusLavanderia);
+    expect(reread.lastWornAt, '2026-12-09');
+
+    await repository.saveItem(reread.copyWith(status: itemStatusArchiviato));
+    reread = (await repository.getItem('a'))!;
+    expect(reread.status, itemStatusArchiviato);
+    expect(reread.name, 'Maglione rosso');
+    expect(reread.createdAt, '2026-12-01T10:00:00Z');
+    expect(await repository.wearDays('a'), ['2026-12-09']);
+  });
+
   test('un capo inesistente non si segna, non si toglie e non si cancella', () async {
     expect(await repository.markWorn('manca', '2026-12-09'), isFalse);
     expect(await repository.unmarkWorn('manca', '2026-12-09'), isFalse);

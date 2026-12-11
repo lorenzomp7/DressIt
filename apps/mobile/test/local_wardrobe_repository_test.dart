@@ -33,6 +33,24 @@ void main() {
     expect(restored.warmth, item.warmth);
   });
 
+  test('la riga locale conserva lo stato; senza stato o con uno sconosciuto è disponibile', () {
+    final borrowed = Item.fromJson({
+      'id': 's-1',
+      'name': 'Giacca',
+      'category': 'outerwear',
+      'warmth': 3,
+      'createdAt': '2026-12-09T10:00:00Z',
+      'status': 'prestato',
+    });
+    final row = LocalWardrobeRepository.rowForTest(borrowed);
+    expect(row['status'], 'prestato');
+    expect(LocalWardrobeRepository.itemFromRowForTest(row).status, itemStatusPrestato);
+
+    expect(LocalWardrobeRepository.itemFromRowForTest({...row}..remove('status')).status, itemStatusDisponibile);
+    expect(LocalWardrobeRepository.itemFromRowForTest({...row, 'status': null}).status, itemStatusDisponibile);
+    expect(LocalWardrobeRepository.itemFromRowForTest({...row, 'status': 'perso'}).status, itemStatusDisponibile);
+  });
+
   test('la riga locale conserva il colore segnaposto, anche quando manca', () {
     final colored = Item.fromJson({
       'id': 'local-2',

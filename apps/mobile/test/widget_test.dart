@@ -144,6 +144,138 @@ void main() {
     expect(find.text('Il tuo armadio è vuoto'), findsOneWidget);
   });
 
+  testWidgets('la scheda del capo cambia lo stato e «Salva modifiche» lo scrive nel repository', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final wardrobe = twoItems();
+    await tester.pumpWidget(DressItApp(wardrobe: wardrobe, services: fakeServices()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Maglione blu'));
+    await tester.pumpAndSettle();
+
+    await scrollTo(tester, find.text('STATO'));
+    expect(find.text('Disponibile'), findsOneWidget);
+    await tester.tap(find.text('Disponibile'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('In lavanderia').last);
+    await tester.pumpAndSettle();
+    // Finché non si salva, il repository non cambia.
+    expect(wardrobe.items['1']!.status, itemStatusDisponibile);
+
+    await scrollTo(tester, find.text('Salva modifiche'));
+    await tester.tap(find.text('Salva modifiche'));
+    await tester.pumpAndSettle();
+
+    expect(wardrobe.items['1']!.status, itemStatusLavanderia);
+    expect(wardrobe.items['1']!.name, 'Maglione blu');
+    expect(find.text('Salvato ✓'), findsOneWidget);
+
+    // Tornando all'armadio la card porta l'etichetta.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('In lavanderia'), findsOneWidget);
+  });
+
+  testWidgets('armadio: etichetta su lavanderia e prestato, nessuna su disponibile; non sono filtrati', (tester) async {
+    final wardrobe = MemoryWardrobe([
+      Item.fromJson(itemJson('1', name: 'Maglione blu')),
+      Item.fromJson({...itemJson('2', name: 'Giacca nera'), 'status': 'lavanderia'}),
+      Item.fromJson({...itemJson('3', name: 'Gonna rossa'), 'status': 'prestato'}),
+    ]);
+    await tester.pumpWidget(DressItApp(wardrobe: wardrobe, services: fakeServices()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Maglione blu'), findsOneWidget);
+    expect(find.text('Giacca nera'), findsOneWidget);
+    expect(find.text('Gonna rossa'), findsOneWidget);
+    expect(find.text('In lavanderia'), findsOneWidget);
+    expect(find.text('Prestato'), findsOneWidget);
+    expect(find.text('Disponibile'), findsNothing);
+    expect(find.byKey(const ValueKey('stato-capo')), findsNWidgets(2));
+    expect(find.text('Tutti (3)'), findsOneWidget);
+    expect(find.textContaining('Archiviati'), findsNothing);
+  });
+
+  testWidgets('armadio: gli archiviati sono nascosti da «Tutti» e si vedono col chip «Archiviati (n)»', (tester) async {
+    final wardrobe = MemoryWardrobe([
+      Item.fromJson(itemJson('1', name: 'Maglione blu')),
+      Item.fromJson({...itemJson('2', category: 'shoes', name: 'Sneaker vecchie'), 'status': 'archiviato'}),
+      Item.fromJson({...itemJson('3', name: 'Felpa vecchia'), 'status': 'archiviato'}),
+    ]);
+    await tester.pumpWidget(DressItApp(wardrobe: wardrobe, services: fakeServices()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tutti (1)'), findsOneWidget);
+    expect(find.text('Archiviati (2)'), findsOneWidget);
+    expect(find.text('Maglione blu'), findsOneWidget);
+    expect(find.text('Sneaker vecchie'), findsNothing);
+    expect(find.text('Felpa vecchia'), findsNothing);
+    // Le categorie dei soli archiviati non compaiono tra i filtri.
+    expect(find.text('Scarpe'), findsNothing);
+
+    await tester.tap(find.text('Archiviati (2)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Maglione blu'), findsNothing);
+    expect(find.text('Sneaker vecchie'), findsOneWidget);
+    expect(find.text('Felpa vecchia'), findsOneWidget);
+    expect(find.text('Archiviato'), findsNWidgets(2));
+
+    await tester.tap(find.text('Tutti (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Maglione blu'), findsOneWidget);
+    expect(find.text('Sneaker vecchie'), findsNothing);
+  });
+
+  testWidgets('un capo archiviato dalla scheda sparisce da «Tutti» e il chip compare', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final wardrobe = twoItems();
+    await tester.pumpWidget(DressItApp(wardrobe: wardrobe, services: fakeServices()));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Archiviati'), findsNothing);
+
+    await tester.tap(find.text('Maglione blu'));
+    await tester.pumpAndSettle();
+    await scrollTo(tester, find.text('STATO'));
+    await tester.tap(find.text('Disponibile'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archiviato').last);
+    await tester.pumpAndSettle();
+    await scrollTo(tester, find.text('Salva modifiche'));
+    await tester.tap(find.text('Salva modifiche'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Maglione blu'), findsNothing);
+    expect(find.text('Tutti (1)'), findsOneWidget);
+    expect(find.text('Archiviati (1)'), findsOneWidget);
+  });
+
+  testWidgets('schermo stretto (320 px): card con stato e scheda con il menu Stato senza overflow', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final wardrobe = MemoryWardrobe([
+      Item.fromJson({
+        ...itemJson('1', name: 'Un cappotto di lana con un nome molto molto lungo'),
+        'status': 'lavanderia',
+      }),
+    ]);
+    await tester.pumpWidget(DressItApp(wardrobe: wardrobe, services: fakeServices()));
+    await tester.pumpAndSettle();
+    expect(find.text('In lavanderia'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.textContaining('Un cappotto'));
+    await tester.pumpAndSettle();
+    await scrollTo(tester, find.text('STATO'));
+    expect(find.text('In lavanderia'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('un capo che non c\'è: «Capo non trovato.»', (tester) async {
     await tester.pumpWidget(WardrobeScope.scope(
       MemoryWardrobe(),

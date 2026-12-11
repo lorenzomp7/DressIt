@@ -201,6 +201,17 @@ class _ItemScreenState extends State<ItemScreen> {
                       child: _Field('Fantasia', TextField(controller: _pattern, onChanged: (_) => _set((d) => d)))),
                 ]),
                 _Field(
+                  'Stato',
+                  DropdownButtonFormField<String>(
+                    initialValue: draft.status,
+                    isExpanded: true,
+                    items: [
+                      for (final e in itemStatusLabels.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+                    ],
+                    onChanged: (v) => _set((d) => d.copyWith(status: v)),
+                  ),
+                ),
+                _Field(
                   'Stile',
                   DropdownButtonFormField<String>(
                     initialValue: draft.formality,

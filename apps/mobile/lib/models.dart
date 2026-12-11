@@ -25,6 +25,22 @@ const formalityLabels = <String, String>{
   'formal': 'Elegante',
 };
 
+/// Stato di un capo: solo i disponibili finiscono nelle proposte dello stylist.
+const itemStatusDisponibile = 'disponibile';
+const itemStatusLavanderia = 'lavanderia';
+const itemStatusPrestato = 'prestato';
+const itemStatusArchiviato = 'archiviato';
+
+const itemStatusLabels = <String, String>{
+  itemStatusDisponibile: 'Disponibile',
+  itemStatusLavanderia: 'In lavanderia',
+  itemStatusPrestato: 'Prestato',
+  itemStatusArchiviato: 'Archiviato',
+};
+
+/// Lo stato noto per [v]; mancante o sconosciuto = disponibile.
+String normalizeItemStatus(Object? v) => v is String && itemStatusLabels.containsKey(v) ? v : itemStatusDisponibile;
+
 String categoryLabel(String c) => categoryLabels[c] ?? c;
 
 List<String> _strings(Object? v) => v is List ? v.map((e) => '$e').toList() : const [];
@@ -76,6 +92,7 @@ class Item {
     required this.lastWornAt,
     required this.createdAt,
     this.dominantColor,
+    this.status = itemStatusDisponibile,
   });
 
   final String id;
@@ -100,6 +117,9 @@ class Item {
   /// quando la foto è stata scelta; null se non c'è. Non va al server.
   final int? dominantColor;
 
+  /// Uno dei valori `itemStatus…` (disponibile, lavanderia, prestato, archiviato).
+  final String status;
+
   factory Item.fromJson(Map<String, dynamic> j) => Item(
         id: '${j['id']}',
         imageUrl: '${j['imageUrl'] ?? ''}',
@@ -117,6 +137,7 @@ class Item {
         lastWornAt: j['lastWornAt'] as String?,
         createdAt: '${j['createdAt'] ?? ''}',
         dominantColor: _argb(j['dominantColor']),
+        status: normalizeItemStatus(j['status']),
       );
 
   Item copyWith({
@@ -132,6 +153,7 @@ class Item {
     int? warmth,
     List<String>? tags,
     int? dominantColor,
+    String? status,
   }) =>
       Item(
         id: id,
@@ -150,6 +172,7 @@ class Item {
         lastWornAt: lastWornAt,
         createdAt: createdAt,
         dominantColor: dominantColor ?? this.dominantColor,
+        status: status == null ? this.status : normalizeItemStatus(status),
       );
 
   /// Campi modificabili, come li manda «Salva modifiche» della scheda del capo.

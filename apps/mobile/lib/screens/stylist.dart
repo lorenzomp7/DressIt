@@ -5,6 +5,7 @@ import '../models.dart';
 import '../storage/local_looks_repository.dart';
 import '../storage/local_wardrobe_repository.dart';
 import '../storage/settings_repository.dart';
+import '../stylist/availability.dart';
 import '../stylist/coverage.dart';
 import '../stylist/weather.dart';
 import '../weather/cities.dart';
@@ -444,7 +445,19 @@ class StylistScreenState extends State<StylistScreen> {
 
   List<Widget> _proposal(ThemeData theme, List<Item> items) {
     final muted = theme.colorScheme.onSurfaceVariant;
-    final cov = coverage(items, _weather);
+    final available = availableForStylist(items);
+    if (available.isEmpty) {
+      // Ci sono capi, ma nessuno disponibile: messaggio dedicato, non il «non ne hai» della copertura.
+      return [
+        Text('La proposta di oggi', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        Semantics(
+          liveRegion: true,
+          child: const Text('Oggi nessun capo è disponibile: cambia lo stato di qualche capo dalla sua scheda.'),
+        ),
+      ];
+    }
+    final cov = coverage(available, _weather);
     final outfit = cov.possible
         ? composeOutfit(cov.eligible, cov.rules, rescuedIds: cov.rescuedIds)
         : const <Item>[];
