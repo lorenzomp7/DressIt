@@ -11,6 +11,7 @@ import '../widgets/item_card.dart';
 import '../widgets/loading_skeleton.dart';
 import 'about.dart';
 import 'item.dart';
+import 'stats.dart';
 import 'undo_snackbar.dart';
 import 'worn_today.dart';
 
@@ -235,7 +236,10 @@ class WardrobeScreenState extends State<WardrobeScreen> {
                 child: Row(
                   children: [
                     Expanded(
+                      // Una riga sola: con schermo stretto e testo grande non spinge la griglia fuori dallo schermo.
                       child: Text('Il tuo armadio',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
                     ),
                     if (active.isNotEmpty)
@@ -243,6 +247,13 @@ class WardrobeScreenState extends State<WardrobeScreen> {
                         icon: const Icon(Icons.event_available),
                         tooltip: 'Oggi ho indossato',
                         onPressed: _openWornToday,
+                      ),
+                    if (active.isNotEmpty)
+                      IconButton(
+                        icon: const Icon(Icons.insights_outlined),
+                        tooltip: 'Statistiche',
+                        onPressed: () => Navigator.of(context)
+                            .push(MaterialPageRoute<void>(builder: (_) => const StatsScreen())),
                       ),
                     IconButton(
                       icon: const Icon(Icons.info_outline),
