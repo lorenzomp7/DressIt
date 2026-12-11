@@ -1,6 +1,14 @@
 // Dati di prova comuni ai test.
 
-Map<String, dynamic> itemJson(String id, {String category = 'top', String name = 'Maglia'}) => {
+Map<String, dynamic> itemJson(
+  String id, {
+  String category = 'top',
+  String name = 'Maglia',
+  List<String> seasons = const ['winter'],
+  int warmth = 4,
+  String? status,
+}) =>
+    {
       'id': id,
       'imageUrl': '',
       'name': name,
@@ -9,11 +17,12 @@ Map<String, dynamic> itemJson(String id, {String category = 'top', String name =
       'colors': ['blu', 'bianco'],
       'pattern': 'tinta unita',
       'material': 'lana',
-      'seasons': ['winter'],
+      'seasons': seasons,
       'formality': 'casual',
-      'warmth': 4,
+      'warmth': warmth,
       'tags': ['morbido'],
       'description': 'Un maglione',
       'lastWornAt': null,
       'createdAt': '2026-12-01T10:00:00Z',
+      if (status != null) 'status': status,
     };

@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app.dart';
 import '../models.dart';
+import '../wardrobe_filter.dart';
 import '../widgets/item_card.dart';
 import '../widgets/loading_skeleton.dart';
 import 'about.dart';
 import 'item.dart';
 import 'worn_today.dart';
-
-/// Valore del filtro per il chip «Archiviati»: non è una categoria.
-const _archivedFilter = 'archiviati';
 
 class WardrobeScreen extends StatefulWidget {
   const WardrobeScreen({super.key, required this.onAddFirst});
@@ -24,7 +23,119 @@ class WardrobeScreen extends StatefulWidget {
 class WardrobeScreenState extends State<WardrobeScreen> {
   List<Item>? _items;
   String? _error;
-  String _filter = 'all';
+  WardrobeFilter _filter = const WardrobeFilter();
+  final _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _setCategory(String category) => setState(() => _filter = _filter.copyWith(category: category));
+
+  void _setQuery(String query) => setState(() => _filter = _filter.copyWith(query: query));
+
+  void _clearPanelFilters() =>
+      _filter = _filter.copyWith(statuses: {}, seasons: {}, warmthMin: 1, warmthMax: 5);
+
+  /// «Azzera filtri»: stato, stagione, calore e ricerca; la categoria resta.
+  void _resetAll() {
+    _searchController.clear();
+    setState(() {
+      _clearPanelFilters();
+      _filter = _filter.copyWith(query: '');
+    });
+  }
+
+  Future<void> _openFilters() {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheet) {
+          void change(void Function() f) {
+            setState(f);
+            setSheet(() {});
+          }
+
+          final theme = Theme.of(context);
+          final archivedView = _filter.category == wardrobeFilterArchived;
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Filtri', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                  if (!archivedView) ...[
+                    const SizedBox(height: 16),
+                    Text('Stato', style: theme.textTheme.titleSmall),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final s in [itemStatusDisponibile, itemStatusLavanderia, itemStatusPrestato])
+                          FilterChip(
+                            label: Text(itemStatusLabels[s]!),
+                            selected: _filter.statuses.contains(s),
+                            onSelected: (on) => change(() {
+                              final next = {..._filter.statuses};
+                              on ? next.add(s) : next.remove(s);
+                              _filter = _filter.copyWith(statuses: next);
+                            }),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  Text('Stagione', style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final e in seasonLabels.entries)
+                        FilterChip(
+                          label: Text(e.value),
+                          selected: _filter.seasons.contains(e.key),
+                          onSelected: (on) => change(() {
+                            final next = {..._filter.seasons};
+                            on ? next.add(e.key) : next.remove(e.key);
+                            _filter = _filter.copyWith(seasons: next);
+                          }),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Text('Calore: da ${_filter.warmthMin} a ${_filter.warmthMax}', style: theme.textTheme.titleSmall),
+                  RangeSlider(
+                    values: RangeValues(_filter.warmthMin.toDouble(), _filter.warmthMax.toDouble()),
+                    min: 1,
+                    max: 5,
+                    divisions: 4,
+                    labels: RangeLabels('${_filter.warmthMin}', '${_filter.warmthMax}'),
+                    semanticFormatterCallback: (v) => 'Calore ${v.round()}',
+                    onChanged: (v) => change(
+                        () => _filter = _filter.copyWith(warmthMin: v.start.round(), warmthMax: v.end.round())),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () => change(_clearPanelFilters),
+                      child: const Text('Azzera'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -41,10 +152,11 @@ class WardrobeScreenState extends State<WardrobeScreen> {
           _items = items;
           _error = null;
           final active = items.where((i) => i.status != itemStatusArchiviato);
-          if (_filter == _archivedFilter) {
-            if (active.length == items.length) _filter = 'all';
-          } else if (_filter != 'all' && !active.any((i) => i.category == _filter)) {
-            _filter = 'all';
+          final category = _filter.category;
+          if (category == wardrobeFilterArchived) {
+            if (active.length == items.length) _filter = _filter.copyWith(category: wardrobeFilterAll);
+          } else if (category != wardrobeFilterAll && !active.any((i) => i.category == category)) {
+            _filter = _filter.copyWith(category: wardrobeFilterAll);
           }
         });
       }
@@ -75,19 +187,13 @@ class WardrobeScreenState extends State<WardrobeScreen> {
     final archived = all.where((i) => i.status == itemStatusArchiviato).toList();
     final active = all.where((i) => i.status != itemStatusArchiviato).toList();
     final categories = <String>{for (final i in active) i.category}.toList();
-    final List<Item> visible;
-    if (_filter == _archivedFilter) {
-      visible = archived;
-    } else if (_filter == 'all') {
-      visible = active;
-    } else {
-      visible = active.where((i) => i.category == _filter).toList();
-    }
+    final visible = filterWardrobe(all, _filter);
 
     return SafeArea(
       child: RefreshIndicator(
         onRefresh: reload,
         child: CustomScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           slivers: [
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
@@ -148,29 +254,90 @@ class WardrobeScreenState extends State<WardrobeScreen> {
               ),
             if (items != null && items.isNotEmpty) ...[
               SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _searchController,
+                          onChanged: _setQuery,
+                          keyboardType: TextInputType.text,
+                          textInputAction: TextInputAction.search,
+                          // Fino a 2 righe (senza andare a capo): così il campo non crea uno Scrollable
+                          // orizzontale e con il testo ingrandito la ricerca lunga resta leggibile.
+                          minLines: 1,
+                          maxLines: 2,
+                          inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'[\r\n]'), replacementString: ' ')],
+                          decoration: InputDecoration(
+                            hintText: 'Cerca per nome',
+                            prefixIcon: const Icon(Icons.search),
+                            isDense: true,
+                            border: const OutlineInputBorder(),
+                            suffixIcon: _filter.query.isEmpty
+                                ? null
+                                : IconButton(
+                                    icon: const Icon(Icons.close),
+                                    tooltip: 'Cancella ricerca',
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      _setQuery('');
+                                    },
+                                  ),
+                          ),
+                        ),
+                      ),
+                      Badge(
+                        isLabelVisible: _filter.activeCount > 0,
+                        label: Text('${_filter.activeCount}'),
+                        child: IconButton(
+                          icon: const Icon(Icons.tune),
+                          tooltip: 'Filtri',
+                          onPressed: _openFilters,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
                 child: SizedBox(
                   height: 48,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     children: [
-                      for (final c in ['all', ...categories, if (archived.isNotEmpty) _archivedFilter])
+                      for (final c in [wardrobeFilterAll, ...categories, if (archived.isNotEmpty) wardrobeFilterArchived])
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: ChoiceChip(
-                            label: Text(c == 'all'
+                            label: Text(c == wardrobeFilterAll
                                 ? 'Tutti (${active.length})'
-                                : c == _archivedFilter
+                                : c == wardrobeFilterArchived
                                     ? 'Archiviati (${archived.length})'
                                     : categoryLabel(c)),
-                            selected: _filter == c,
-                            onSelected: (_) => setState(() => _filter = c),
+                            selected: _filter.category == c,
+                            onSelected: (_) => _setCategory(c),
                           ),
                         ),
                     ],
                   ),
                 ),
               ),
+              if (visible.isEmpty && (_filter.activeCount > 0 || normalizeSearch(_filter.query).isNotEmpty))
+                SliverPadding(
+                  padding: const EdgeInsets.all(16),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      children: [
+                        Text('Nessun capo corrisponde alla ricerca o ai filtri',
+                            textAlign: TextAlign.center, style: TextStyle(color: muted)),
+                        const SizedBox(height: 8),
+                        TextButton(onPressed: _resetAll, child: const Text('Azzera filtri')),
+                      ],
+                    ),
+                  ),
+                ),
               SliverPadding(
                 padding: const EdgeInsets.all(16),
                 sliver: SliverGrid(
