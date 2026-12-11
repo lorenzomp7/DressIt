@@ -17,5 +17,7 @@ void main() {
   // Toglie il file delle preferenze della 1.x (sessione dell'account), se c'è ancora.
   unawaited(cleanLegacyPrefsFile());
   final wardrobe = LocalWardrobeRepository(LocalDatabase());
+  // Svuota il cestino delle foto dei capi eliminati (quelle che non si potevano più annullare).
+  unawaited(wardrobe.emptyPhotoTrash());
   runApp(DressItApp(wardrobe: wardrobe, services: AppServices.onThisPhone(wardrobe)));
 }

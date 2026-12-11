@@ -108,15 +108,7 @@ void main() {
 
     await tester.tap(find.text('Elimina'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Annulla'));
-    await tester.pumpAndSettle();
-    expect(w.deleted, isEmpty);
-    expect(find.byKey(_usage), findsOneWidget);
-
-    await tester.tap(find.text('Elimina'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Elimina').last);
-    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
     expect(w.deleted, ['1']);
     expect(find.byType(ItemScreen), findsNothing);
     expect(tester.takeException(), isNull);

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -12,8 +13,10 @@ import '../models.dart';
 import '../photo_metadata.dart';
 import '../photo_quality.dart';
 import '../storage/photo_files.dart' as photo_files;
+import '../storage/local_wardrobe_repository.dart' show DeletedItem;
 import '../stylist/warmth_defaults.dart';
 import 'item.dart';
+import 'undo_snackbar.dart';
 
 /// I tre passi di «Aggiungi capi»: scegli le foto, compila i dati, fatto.
 enum _Step { photo, review, done }
@@ -1052,8 +1055,18 @@ class _UploadTile extends StatelessWidget {
       child: InkWell(
         onTap: item == null
             ? null
-            : () => Navigator.of(context)
-                .push(MaterialPageRoute<void>(builder: (_) => ItemScreen(itemId: item.id))),
+            : () async {
+                final repository = WardrobeScope.of(context);
+                final deleted = await Navigator.of(context)
+                    .push<DeletedItem>(MaterialPageRoute<DeletedItem>(builder: (_) => ItemScreen(itemId: item.id)));
+                if (deleted == null) return;
+                if (context.mounted) {
+                  showItemDeletedSnackBar(context, deleted);
+                } else {
+                  // Senza schermata non c'è «Annulla»: l'eliminazione diventa definitiva.
+                  unawaited(repository.purgeDeleted(deleted));
+                }
+              },
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(

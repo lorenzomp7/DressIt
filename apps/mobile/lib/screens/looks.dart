@@ -4,6 +4,7 @@ import '../app.dart';
 import '../models.dart';
 import '../storage/local_looks_repository.dart';
 import 'look.dart';
+import 'undo_snackbar.dart';
 
 /// I look salvati sul telefono: i preferiti in cima, poi i più recenti. Se ne crea uno dal titolo e poi si
 /// scelgono i capi; dallo stylist se ne salva uno già composto.
@@ -61,8 +62,11 @@ class LooksScreenState extends State<LooksScreen> {
   }
 
   Future<void> _open(String id) async {
-    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => LookScreen(lookId: id)));
-    if (mounted) await reload();
+    final deleted =
+        await Navigator.of(context).push<DeletedLook>(MaterialPageRoute(builder: (_) => LookScreen(lookId: id)));
+    if (!mounted) return;
+    if (deleted != null) showLookDeletedSnackBar(context, deleted, onRestored: reload);
+    await reload();
   }
 
   @override

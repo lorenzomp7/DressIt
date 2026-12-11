@@ -164,22 +164,18 @@ class _LookScreenState extends State<LookScreen> {
   }
 
   Future<void> _delete() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Eliminare il look?'),
-        content: const Text('Il look viene eliminato; i capi restano nell\'armadio.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Elimina')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted || _busy) return;
+    if (_busy) return;
     setState(() => _busy = true);
     try {
-      await _looks.deleteLook(widget.lookId);
-      if (mounted) Navigator.pop(context);
+      // Il look esce dal database; «Annulla» (in chi apre questa schermata) lo rimette com'era.
+      final deleted = await _looks.removeLook(widget.lookId);
+      if (!mounted) return;
+      if (deleted == null) {
+        _say('Questo look non esiste più.');
+        Navigator.pop(context);
+        return;
+      }
+      Navigator.pop(context, deleted);
     } catch (_) {
       if (!mounted) return;
       setState(() => _busy = false);

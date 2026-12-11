@@ -5,8 +5,47 @@ import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../ids.dart';
 import '../models.dart';
 import 'local_database.dart';
+
+/// Un capo appena eliminato, con tutto quello che serve a [LocalWardrobeRepository.restoreItem]:
+/// la riga di `items` com'era, i giorni indossati, i collegamenti nei look (look, posizione, nome) e la
+/// foto nel cestino. Si ottiene da [LocalWardrobeRepository.removeItem].
+class DeletedItem {
+  DeletedItem({
+    required this.row,
+    this.wearDays = const [],
+    this.lookLinks = const [],
+    this.originalPhotoFile,
+    this.trashPhotoFile,
+  });
+
+  /// La riga grezza di `items`.
+  final Map<String, Object?> row;
+
+  /// I giorni YYYY-MM-DD dello storico.
+  final List<String> wearDays;
+
+  /// Righe di `look_items` che puntavano al capo: look_id, position, item_name.
+  final List<Map<String, Object?>> lookLinks;
+
+  /// Il percorso originale della foto, se è stata spostata nel cestino.
+  final String? originalPhotoFile;
+
+  /// Il percorso della foto nel cestino, se è stata spostata.
+  final String? trashPhotoFile;
+
+  String get id => row['id']! as String;
+  String get name => row['name']! as String;
+}
+
+class _ItemSnapshot {
+  _ItemSnapshot(this.row, this.wearDays, this.lookLinks);
+  final Map<String, Object?> row;
+  final List<String> wearDays;
+  final List<Map<String, Object?>> lookLinks;
+}
 
 /// Accesso ai capi locali; l'interfaccia non dipende da HTTP ed è quella che usano le schermate (armadio, scheda del capo, aggiunta).
 /// Le query rispettano i limiti della SQLite di Android 7 descritti in [LocalDatabase.instance].
@@ -90,17 +129,163 @@ class LocalWardrobeRepository {
   /// Cancella il capo, il suo storico (a cascata) e la sua foto se è nella cartella delle foto.
   /// false se il capo non esiste.
   Future<bool> deleteItem(String id) async {
-    final db = await database.instance;
-    final imagePath = await db.transaction<String?>((txn) async {
-      final rows = await txn.query('items', columns: ['image_path'], where: 'id = ?', whereArgs: [id], limit: 1);
-      if (rows.isEmpty) return null;
-      await txn.delete('items', where: 'id = ?', whereArgs: [id]);
-      return rows.first['image_path']! as String;
-    });
-    if (imagePath == null) return false;
-    // Il file si tocca solo dopo il commit: se la transazione fallisce, capo e foto restano entrambi.
-    await _deletePhoto(imagePath);
+    final deleted = await removeItem(id);
+    if (deleted == null) return false;
+    await purgeDeleted(deleted);
     return true;
+  }
+
+  /// Le foto dei capi eliminati in attesa di conferma: `emptyPhotoTrash` non le tocca.
+  final Set<String> _pendingTrash = {};
+
+  /// Il cestino delle foto: `<cartella delle foto>/eliminati`.
+  static const trashFolderName = 'eliminati';
+
+  /// Toglie il capo dal database (con storico e riferimenti nei look) e sposta la sua foto nel cestino
+  /// `photos/eliminati/<nuovo id>.jpg`, così [restoreItem] può rimettere tutto. null se il capo non esiste.
+  /// Chi chiama deve poi chiamare [restoreItem] oppure [purgeDeleted]. La foto si sposta solo se
+  /// è un file locale dentro la cartella delle foto (stesse regole di [deleteItem]) e solo dopo il commit.
+  Future<DeletedItem?> removeItem(String id) async {
+    final db = await database.instance;
+    final snapshot = await db.transaction<_ItemSnapshot?>((txn) async {
+      final rows = await txn.query('items', where: 'id = ?', whereArgs: [id], limit: 1);
+      if (rows.isEmpty) return null;
+      final days = await txn.query('wear_history', columns: ['worn_on'], where: 'item_id = ?', whereArgs: [id]);
+      final links = await txn.query('look_items',
+          columns: ['look_id', 'position', 'item_name'], where: 'item_id = ?', whereArgs: [id]);
+      await txn.delete('items', where: 'id = ?', whereArgs: [id]);
+      return _ItemSnapshot(
+        Map<String, Object?>.of(rows.first),
+        [for (final day in days) day['worn_on']! as String],
+        [for (final link in links) Map<String, Object?>.of(link)],
+      );
+    });
+    if (snapshot == null) return null;
+    // Il file si tocca solo dopo il commit: se la transazione fallisce, capo e foto restano entrambi.
+    final stored = snapshot.row['image_path']! as String;
+    String? originalFile;
+    String? trashFile;
+    try {
+      final source = await _localPhotoFile(stored);
+      if (source != null) {
+        if (await source.exists()) {
+          final trash = Directory(p.join(await _photosDirectory(), trashFolderName));
+          await trash.create(recursive: true);
+          final target = p.join(trash.path, '${newId()}.jpg');
+          _pendingTrash.add(target);
+          try {
+            await source.rename(target);
+            originalFile = source.path;
+            trashFile = target;
+          } catch (_) {
+            _pendingTrash.remove(target);
+            rethrow;
+          }
+        }
+      }
+    } catch (error) {
+      // Foto non spostata: il capo è già tolto, la foto resta dov'è (e verrà cancellata da purgeDeleted).
+      debugPrint('DressIt: foto del capo non spostata nel cestino ($stored): $error');
+    }
+    return DeletedItem(
+      row: snapshot.row,
+      wearDays: snapshot.wearDays,
+      lookLinks: snapshot.lookLinks,
+      originalPhotoFile: originalFile,
+      trashPhotoFile: trashFile,
+    );
+  }
+
+  /// Rimette il capo eliminato com'era: riga identica (anche created_at, updated_at e stato), foto, giorni
+  /// indossati e collegamenti nei look che non sono cambiati nel frattempo. false se esiste già un capo
+  /// con quell'id (niente viene scritto). Se la scrittura fallisce rilancia l'errore e la foto torna nel cestino.
+  Future<bool> restoreItem(DeletedItem deleted) async {
+    final db = await database.instance;
+    final id = deleted.row['id']! as String;
+    final existing = await db.query('items', columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
+    if (existing.isNotEmpty) return false;
+    final photoBack = await _moveBack(deleted.trashPhotoFile, deleted.originalPhotoFile);
+    try {
+      final restored = await db.transaction<bool>((txn) async {
+        final again = await txn.query('items', columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
+        if (again.isNotEmpty) return false;
+        await txn.insert('items', deleted.row);
+        for (final day in deleted.wearDays) {
+          await txn.rawInsert('INSERT OR IGNORE INTO wear_history (item_id, worn_on) VALUES (?, ?)', [id, day]);
+        }
+        for (final link in deleted.lookLinks) {
+          // Solo se il collegamento è ancora com'era: stessa posizione, ancora senza capo e con lo stesso nome.
+          await txn.rawUpdate(
+              'UPDATE look_items SET item_id = ? WHERE look_id = ? AND position = ? AND item_id IS NULL AND item_name = ?',
+              [id, link['look_id'], link['position'], link['item_name']]);
+        }
+        return true;
+      });
+      if (!restored) {
+        if (photoBack) await _moveBack(deleted.originalPhotoFile, deleted.trashPhotoFile);
+        return false;
+      }
+      _forget(deleted);
+      return true;
+    } catch (_) {
+      if (photoBack) await _moveBack(deleted.originalPhotoFile, deleted.trashPhotoFile);
+      rethrow;
+    }
+  }
+
+  /// Conferma l'eliminazione: cancella la foto nel cestino (o, se non era stata spostata, quella originale
+  /// con le regole di [deleteItem]). Non lancia mai.
+  Future<void> purgeDeleted(DeletedItem deleted) async {
+    final trash = deleted.trashPhotoFile;
+    try {
+      if (trash != null) {
+        final file = File(trash);
+        if (await file.exists()) await file.delete();
+      } else {
+        await _deletePhoto(deleted.row['image_path']! as String);
+      }
+    } catch (error) {
+      debugPrint('DressIt: foto eliminata non cancellata ($trash): $error');
+    } finally {
+      _forget(deleted);
+    }
+  }
+
+  void _forget(DeletedItem deleted) {
+    final trash = deleted.trashPhotoFile;
+    if (trash != null) _pendingTrash.remove(trash);
+  }
+
+  /// Sposta [from] in [to]; true se lo spostamento è avvenuto. Non lancia mai.
+  Future<bool> _moveBack(String? from, String? to) async {
+    if (from == null || to == null) return false;
+    try {
+      final file = File(from);
+      if (!await file.exists()) return false;
+      await file.rename(to);
+      return true;
+    } catch (error) {
+      debugPrint('DressIt: foto non spostata ($from): $error');
+      return false;
+    }
+  }
+
+  /// Svuota il cestino delle foto (all'avvio dell'app): solo i file direttamente in `photos/eliminati`,
+  /// tranne quelli di eliminazioni ancora in attesa. Non lancia mai.
+  Future<void> emptyPhotoTrash() async {
+    try {
+      final directory = Directory(p.join(await _photosDirectory(), trashFolderName));
+      if (!await directory.exists()) return;
+      await for (final entity in directory.list(recursive: false, followLinks: false)) {
+        try {
+          if (entity is File && !_pendingTrash.contains(entity.path)) await entity.delete();
+        } catch (_) {
+          // Un file già sparito o bloccato non ferma la pulizia degli altri.
+        }
+      }
+    } catch (_) {
+      // Cartella non leggibile o plugin non disponibile: niente da pulire.
+    }
   }
 
   /// Segna il capo come indossato nel giorno [day] (YYYY-MM-DD). false se il capo non esiste
@@ -187,28 +372,33 @@ class LocalWardrobeRepository {
   /// Per questo si cattura tutto, non solo Exception: uri.toFilePath() lancia UnsupportedError o
   /// ArgumentError (sono Error) per esempio con `file:///photos/a%2Fb.jpg`.
   Future<void> _deletePhoto(String stored) async {
-    var imagePath = stored;
     try {
-      final root = await _photosDirectory();
-      imagePath = _resolvedPhoto(stored, root);
-      final String localPath;
-      if (p.isAbsolute(imagePath)) {
-        localPath = imagePath;
-      } else {
-        final uri = Uri.tryParse(imagePath);
-        // Solo URI file:///…: toFilePath() non accetta host, query o frammento.
-        if (uri == null || !uri.isScheme('file') || uri.host.isNotEmpty || uri.hasQuery || uri.hasFragment) {
-          return;
-        }
-        localPath = uri.toFilePath();
-      }
-      if (!p.isAbsolute(localPath)) return;
-      if (!p.isWithin(p.normalize(root), p.normalize(localPath))) return;
-      final file = File(p.normalize(localPath));
-      if (await file.exists()) await file.delete();
+      final file = await _localPhotoFile(stored);
+      if (file != null && await file.exists()) await file.delete();
     } catch (error) {
-      debugPrint('DressIt: foto del capo non cancellata ($imagePath): $error');
+      debugPrint('DressIt: foto del capo non cancellata ($stored): $error');
     }
+  }
+
+  /// Il file della foto [stored] se è un file locale dentro la cartella delle foto, altrimenti null
+  /// (URL, percorsi fuori cartella anche con `..`, URI non file:///). Lancia solo per errori imprevisti.
+  Future<File?> _localPhotoFile(String stored) async {
+    final root = await _photosDirectory();
+    final imagePath = _resolvedPhoto(stored, root);
+    final String localPath;
+    if (p.isAbsolute(imagePath)) {
+      localPath = imagePath;
+    } else {
+      final uri = Uri.tryParse(imagePath);
+      // Solo URI file:///…: toFilePath() non accetta host, query o frammento.
+      if (uri == null || !uri.isScheme('file') || uri.host.isNotEmpty || uri.hasQuery || uri.hasFragment) {
+        return null;
+      }
+      localPath = uri.toFilePath();
+    }
+    if (!p.isAbsolute(localPath)) return null;
+    if (!p.isWithin(p.normalize(root), p.normalize(localPath))) return null;
+    return File(p.normalize(localPath));
   }
 
   /// La riga SQLite di un capo, senza database: per i test della conversione.

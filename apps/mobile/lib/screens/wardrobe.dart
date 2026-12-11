@@ -1,13 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app.dart';
 import '../models.dart';
+import '../storage/local_wardrobe_repository.dart';
 import '../wardrobe_filter.dart';
 import '../widgets/item_card.dart';
 import '../widgets/loading_skeleton.dart';
 import 'about.dart';
 import 'item.dart';
+import 'undo_snackbar.dart';
 import 'worn_today.dart';
 
 class WardrobeScreen extends StatefulWidget {
@@ -166,8 +170,16 @@ class WardrobeScreenState extends State<WardrobeScreen> {
   }
 
   Future<void> _open(Item item) async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ItemScreen(itemId: item.id)));
+    final repository = WardrobeScope.of(context);
+    final deleted = await Navigator.of(context)
+        .push<DeletedItem>(MaterialPageRoute<DeletedItem>(builder: (_) => ItemScreen(itemId: item.id)));
+    if (!mounted) {
+      // Senza schermata non c'è «Annulla»: l'eliminazione diventa definitiva.
+      if (deleted != null) unawaited(repository.purgeDeleted(deleted));
+      return;
+    }
     reload();
+    if (deleted != null) showItemDeletedSnackBar(context, deleted, onRestored: reload);
   }
 
   Future<void> _openWornToday() async {

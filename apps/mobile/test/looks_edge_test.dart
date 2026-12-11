@@ -96,7 +96,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('320 px e testo x2: finestre del titolo e della cancellazione, scelta dei capi', (tester) async {
+  testWidgets('320 px e testo x2: finestra del titolo, scelta dei capi', (tester) async {
     final wardrobe = closet();
     final looks = MemoryLooks(wardrobe);
     await looks.createLook(title: longTitle, itemIds: ['a']);
@@ -105,12 +105,6 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('Rinomina il look'));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Annulla'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byTooltip('Elimina il look'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('Annulla'));
@@ -245,15 +239,12 @@ void main() {
     looks.failing = true;
     await tester.tap(find.byTooltip('Elimina il look'));
     await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Elimina')));
-    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('Eliminazione non riuscita. Riprova.'), findsOneWidget);
     expect(looks.all, hasLength(1));
 
     looks.failing = false;
     await tester.tap(find.byTooltip('Elimina il look'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Elimina')));
     await tester.pumpAndSettle();
     expect(looks.all, isEmpty);
   });

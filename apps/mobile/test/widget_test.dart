@@ -153,13 +153,19 @@ void main() {
 
     await tester.tap(find.text('Elimina'));
     await tester.pumpAndSettle();
-    expect(find.text('Eliminare il capo?'), findsOneWidget);
-    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Elimina')));
-    await tester.pumpAndSettle();
+    // Nessun dialogo di conferma: il capo è già tolto e c'è la SnackBar «Annulla».
+    expect(find.byType(AlertDialog), findsNothing);
 
     expect(wardrobe.deleted, ['1']);
     expect(wardrobe.items, isEmpty);
     expect(find.text('Il tuo armadio è vuoto'), findsOneWidget);
+    expect(find.text('Capo eliminato'), findsOneWidget);
+    expect(find.text('Annulla'), findsOneWidget);
+    // Passati i 5 secondi l'eliminazione diventa definitiva.
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.text('Capo eliminato'), findsNothing);
+    expect(wardrobe.purged, ['1']);
   });
 
   testWidgets('la scheda del capo cambia lo stato e «Salva modifiche» lo scrive nel repository', (tester) async {

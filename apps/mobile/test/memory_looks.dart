@@ -100,6 +100,47 @@ class MemoryLooks implements LocalLooksRepository {
     return _looks.remove(id) != null;
   }
 
+  /// true: restoreLook lancia un errore (ripristino non riuscito).
+  bool failRestore = false;
+
+  @override
+  Future<DeletedLook?> removeLook(String id) async {
+    if (failing) throw StateError('eliminazione non riuscita');
+    final s = _looks.remove(id);
+    if (s == null) return null;
+    return DeletedLook(
+      row: {
+        'id': s.id,
+        'title': s.title,
+        'source': s.source,
+        'favourite': s.favourite ? 1 : 0,
+        'created_at': s.createdAt,
+        'updated_at': s.updatedAt,
+      },
+      items: [
+        for (var i = 0; i < s.items.length; i++)
+          {'look_id': s.id, 'position': i, 'item_id': s.items[i].$1, 'item_name': s.items[i].$2},
+      ],
+    );
+  }
+
+  @override
+  Future<bool> restoreLook(DeletedLook deleted) async {
+    if (failRestore) throw StateError('ripristino non riuscito');
+    final id = deleted.id;
+    if (_looks.containsKey(id)) return false;
+    _looks[id] = _Stored(
+      id,
+      deleted.title,
+      deleted.row['source']! as String,
+      deleted.row['favourite'] == 1,
+      deleted.row['created_at']! as String,
+      deleted.row['updated_at']! as String,
+      [for (final item in deleted.items) (item['item_id']! as String, item['item_name']! as String)],
+    );
+    return true;
+  }
+
   /// I look salvati, per i controlli dei test (nell'ordine di creazione).
   List<Look> get all => [for (final s in _looks.values) _look(s)];
 }

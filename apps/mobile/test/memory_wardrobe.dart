@@ -19,7 +19,7 @@ class MemoryWardrobe implements LocalWardrobeRepository {
   /// Le foto (imagePath) con cui è stato chiamato saveItem, nell'ordine.
   final List<String?> savedImagePaths = [];
 
-  /// Gli id passati a deleteItem.
+  /// Gli id passati a deleteItem o removeItem.
   final List<String> deleted = [];
 
   /// Quante volte è stato chiamato saveItem, anche se fallito.
@@ -91,6 +91,50 @@ class MemoryWardrobe implements LocalWardrobeRepository {
     deleted.add(id);
     return items.remove(id) != null;
   }
+
+  /// I capi tolti con removeItem e non ancora ripristinati né confermati: id -> capo e suoi giorni.
+  final Map<String, (Item, Set<String>)> _trash = {};
+
+  /// Gli id passati a restoreItem (anche se fallito) e a purgeDeleted.
+  final List<String> restored = [];
+  final List<String> purged = [];
+
+  /// true: removeItem lancia un errore (database che fallisce).
+  bool failRemove = false;
+
+  /// true: restoreItem lancia un errore (ripristino non riuscito).
+  bool failRestore = false;
+
+  @override
+  Future<DeletedItem?> removeItem(String id) async {
+    if (failRemove) throw StateError('eliminazione non riuscita');
+    final item = items.remove(id);
+    if (item == null) return null;
+    deleted.add(id);
+    _trash[id] = (item, wear.remove(id) ?? <String>{});
+    return DeletedItem(row: {'id': id, 'name': item.name}, wearDays: [...?_trash[id]?.$2]);
+  }
+
+  @override
+  Future<bool> restoreItem(DeletedItem deleted) async {
+    restored.add(deleted.id);
+    if (failRestore) throw StateError('ripristino non riuscito');
+    final entry = _trash[deleted.id];
+    if (entry == null || items.containsKey(deleted.id)) return false;
+    _trash.remove(deleted.id);
+    items[deleted.id] = entry.$1;
+    if (entry.$2.isNotEmpty) wear[deleted.id] = entry.$2;
+    return true;
+  }
+
+  @override
+  Future<void> purgeDeleted(DeletedItem deleted) async {
+    purged.add(deleted.id);
+    _trash.remove(deleted.id);
+  }
+
+  @override
+  Future<void> emptyPhotoTrash() async {}
 
   /// I giorni indossati: id del capo -> giorni YYYY-MM-DD.
   final Map<String, Set<String>> wear = {};

@@ -13,6 +13,17 @@ class LookException implements Exception {
   String toString() => 'LookException: $message';
 }
 
+/// Un look appena eliminato, per [LocalLooksRepository.restoreLook]: la riga di `looks` e le righe di
+/// `look_items` com'erano.
+class DeletedLook {
+  DeletedLook({required this.row, this.items = const []});
+  final Map<String, Object?> row;
+  final List<Map<String, Object?>> items;
+
+  String get id => row['id']! as String;
+  String get title => row['title']! as String;
+}
+
 /// I look salvati sul telefono (tabelle `looks` e `look_items`). Le query rispettano i limiti della
 /// SQLite di Android 8 descritti in [LocalDatabase.instance]: niente UPSERT né RETURNING.
 class LocalLooksRepository {
@@ -133,6 +144,44 @@ class LocalLooksRepository {
     final db = await database.instance;
     final removed = await db.delete('looks', where: 'id = ?', whereArgs: [id]);
     return removed > 0;
+  }
+
+  /// Toglie il look (e i suoi capi) dal database tenendone una copia per [restoreLook]. null se non esiste.
+  Future<DeletedLook?> removeLook(String id) async {
+    final db = await database.instance;
+    return db.transaction<DeletedLook?>((txn) async {
+      final rows = await txn.query('looks', where: 'id = ?', whereArgs: [id], limit: 1);
+      if (rows.isEmpty) return null;
+      final items = await txn.query('look_items', where: 'look_id = ?', whereArgs: [id], orderBy: 'position');
+      await txn.delete('looks', where: 'id = ?', whereArgs: [id]);
+      return DeletedLook(
+        row: Map<String, Object?>.of(rows.first),
+        items: [for (final item in items) Map<String, Object?>.of(item)],
+      );
+    });
+  }
+
+  /// Rimette il look com'era (anche created_at, updated_at, preferito e ordine dei capi). Un capo che nel
+  /// frattempo è stato eliminato dall'armadio torna con item_id NULL, ma con il nome salvato.
+  /// false se esiste già un look con quell'id (niente viene scritto).
+  Future<bool> restoreLook(DeletedLook deleted) async {
+    final db = await database.instance;
+    final id = deleted.row['id']! as String;
+    return db.transaction<bool>((txn) async {
+      final existing = await txn.query('looks', columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
+      if (existing.isNotEmpty) return false;
+      await txn.insert('looks', deleted.row);
+      for (final item in deleted.items) {
+        final itemId = item['item_id'] as String?;
+        var stillThere = false;
+        if (itemId != null) {
+          final rows = await txn.query('items', columns: ['id'], where: 'id = ?', whereArgs: [itemId], limit: 1);
+          stillThere = rows.isNotEmpty;
+        }
+        await txn.insert('look_items', {...item, 'item_id': stillThere ? itemId : null});
+      }
+      return true;
+    });
   }
 
   /// Scrive i capi del look (il nome serve se il capo verrà cancellato). Lancia se un capo non esiste:

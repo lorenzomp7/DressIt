@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../app.dart';
@@ -24,6 +26,7 @@ class _ItemScreenState extends State<ItemScreen> {
   String? _error;
   bool _saving = false;
   bool _saved = false;
+  bool _deleting = false;
   final _name = TextEditingController();
   final _subcategory = TextEditingController();
   final _colors = TextEditingController();
@@ -114,26 +117,33 @@ class _ItemScreenState extends State<ItemScreen> {
   }
 
   Future<void> _delete() async {
+    if (_deleting) return;
     final item = _item!;
     final repository = WardrobeScope.of(context);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Eliminare il capo?'),
-        content: Text('Eliminare "${item.name}" dal tuo armadio?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Elimina')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
+    setState(() => _deleting = true);
     try {
-      // Il repository cancella anche la foto del capo.
-      await repository.deleteItem(item.id);
-      if (mounted) Navigator.of(context).pop();
+      // Il capo esce dal database e la foto va nel cestino; «Annulla» (in chi apre questa scheda) li rimette.
+      final deleted = await repository.removeItem(item.id);
+      if (!mounted) {
+        // Nessuno può più mostrare «Annulla»: l'eliminazione diventa definitiva.
+        if (deleted != null) unawaited(repository.purgeDeleted(deleted));
+        return;
+      }
+      if (deleted == null) {
+        setState(() {
+          _deleting = false;
+          _error = 'Capo non trovato.';
+        });
+        return;
+      }
+      Navigator.of(context).pop(deleted);
     } catch (_) {
-      if (mounted) setState(() => _error = 'Eliminazione non riuscita. Riprova.');
+      if (mounted) {
+        setState(() {
+          _deleting = false;
+          _error = 'Eliminazione non riuscita. Riprova.';
+        });
+      }
     }
   }
 
@@ -156,7 +166,7 @@ class _ItemScreenState extends State<ItemScreen> {
         actions: [
           if (item != null)
             TextButton.icon(
-              onPressed: _delete,
+              onPressed: _deleting ? null : _delete,
               icon: Icon(Icons.delete_outline, color: theme.colorScheme.error),
               label: Text('Elimina', style: TextStyle(color: theme.colorScheme.error)),
             ),
@@ -272,7 +282,7 @@ class _ItemScreenState extends State<ItemScreen> {
                     child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
                   ),
                 FilledButton(
-                  onPressed: _saving ? null : _save,
+                  onPressed: _saving || _deleting ? null : _save,
                   child: _saving
                       ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                       : Text(_saved ? 'Salvato ✓' : 'Salva modifiche'),

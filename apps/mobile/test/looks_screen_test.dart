@@ -136,7 +136,7 @@ void main() {
     expect(looks.all.firstWhere((l) => l.title == 'Primo').favourite, isFalse);
   });
 
-  testWidgets('cancellazione: serve la conferma, i capi restano nell\'armadio', (tester) async {
+  testWidgets('cancellazione: nessun dialogo, SnackBar «Annulla», i capi restano nell\'armadio', (tester) async {
     final wardrobe = closet();
     final looks = MemoryLooks(wardrobe);
     await looks.createLook(title: 'Da togliere', itemIds: ['a', 'b']);
@@ -146,15 +146,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Elimina il look'));
     await tester.pumpAndSettle();
-    expect(find.text('Eliminare il look?'), findsOneWidget);
-    await tester.tap(find.text('Annulla'));
-    await tester.pumpAndSettle();
-    expect(looks.all, hasLength(1));
-
-    await tester.tap(find.byTooltip('Elimina il look'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Elimina')));
-    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Look eliminato'), findsOneWidget);
+    expect(find.text('Annulla'), findsOneWidget);
 
     expect(looks.all, isEmpty);
     expect(wardrobe.items.keys, containsAll(['a', 'b', 'c']));
