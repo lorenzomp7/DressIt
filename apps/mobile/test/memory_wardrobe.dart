@@ -70,6 +70,7 @@ class MemoryWardrobe implements LocalWardrobeRepository {
       priceCents: item.priceCents,
       currency: item.currency,
       purchasedOn: item.purchasedOn,
+      pausedForStylist: item.pausedForStylist,
     );
   }
 

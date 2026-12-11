@@ -78,6 +78,23 @@ void main() {
     }
   });
 
+  test('la riga locale conserva «Non propormelo per ora»; senza colonna o nulla: false', () {
+    final paused = Item.fromJson({
+      'id': 'z-1',
+      'name': 'Sciarpa',
+      'category': 'accessory',
+      'warmth': 3,
+      'createdAt': '2026-12-09T10:00:00Z',
+      'pausedForStylist': true,
+    });
+    final row = LocalWardrobeRepository.rowForTest(paused);
+    expect(row['stylist_paused'], 1);
+    expect(LocalWardrobeRepository.itemFromRowForTest(row).pausedForStylist, isTrue);
+    expect(LocalWardrobeRepository.rowForTest(paused.copyWith(pausedForStylist: false))['stylist_paused'], 0);
+    expect(LocalWardrobeRepository.itemFromRowForTest({...row}..remove('stylist_paused')).pausedForStylist, isFalse);
+    expect(LocalWardrobeRepository.itemFromRowForTest({...row, 'stylist_paused': null}).pausedForStylist, isFalse);
+  });
+
   test('la riga locale conserva il colore segnaposto, anche quando manca', () {
     final colored = Item.fromJson({
       'id': 'local-2',

@@ -88,4 +88,29 @@ void main() {
     expect(colored.copyWith(name: 'Altro').dominantColor, 0xFFCC8844);
     expect(colored.editableJson().containsKey('dominantColor'), isFalse);
   });
+
+  test('pausedForStylist: falso se manca; fromJson, copyWith e withPurchase lo conservano', () {
+    expect(Item.fromJson(itemJson('1')).pausedForStylist, isFalse);
+    expect(Item.fromJson({...itemJson('1'), 'pausedForStylist': 'si'}).pausedForStylist, isFalse);
+    final paused = Item.fromJson({...itemJson('1'), 'pausedForStylist': true});
+    expect(paused.pausedForStylist, isTrue);
+    expect(paused.copyWith(name: 'Altro', status: itemStatusPrestato).pausedForStylist, isTrue);
+    expect(paused.copyWith(dominantColor: 0xFFCC8844).pausedForStylist, isTrue);
+    expect(paused.copyWith(pausedForStylist: false).pausedForStylist, isFalse);
+    // Regressione: il salvataggio della scheda passa da withPurchase e non deve perdere l'interruttore.
+    expect(paused.withPurchase(priceCents: 100, currency: 'EUR').pausedForStylist, isTrue);
+    expect(paused.copyWith(pausedForStylist: false).withPurchase(priceCents: 100).pausedForStylist, isFalse);
+    expect(paused.editableJson().containsKey('pausedForStylist'), isFalse);
+  });
+
+  test('StyleReason: codici e testi italiani, fromCode', () {
+    expect([for (final r in StyleReason.values) r.code],
+        ['troppo_caldo', 'troppo_freddo', 'colori', 'troppo_formale', 'troppo_informale', 'non_mio_stile']);
+    expect(StyleReason.troppoCaldo.label, 'Troppo caldo');
+    expect(StyleReason.nonMioStile.label, 'Non è il mio stile');
+    expect(StyleReason.fromCode('colori'), StyleReason.colori);
+    expect(StyleReason.fromCode('brutto'), isNull);
+    expect(StyleReason.fromCode(null), isNull);
+    expect(StyleVote.maxReasons, 3);
+  });
 }

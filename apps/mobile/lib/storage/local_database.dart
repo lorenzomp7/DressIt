@@ -20,8 +20,10 @@ class LocalDatabase {
   /// 1 = capi e storico (6a); 2 = tabella `settings` (7e, scelte dell'utente come la fonte del meteo);
   /// 3 = tabelle `looks` e `look_items` (passo 8, look salvati);
   /// 4 = colonna `items.status` (stato del capo: disponibile, lavanderia, prestato, archiviato);
-  /// 5 = colonne `items.price_cents`, `items.currency`, `items.purchased_on` (prezzo e data d'acquisto).
-  static const version = 5;
+  /// 5 = colonne `items.price_cents`, `items.currency`, `items.purchased_on` (prezzo e data d'acquisto);
+  /// 6 = colonna `items.stylist_paused` («Non propormelo per ora») e tabelle `style_votes` e
+  /// `style_vote_reasons` (voto di stile delle proposte e dei look, con i motivi).
+  static const version = 6;
 
   /// Le query devono funzionare con la SQLite di sistema del telefono più vecchio supportato:
   /// il minSdk dell'APK è 26 (tool/min_sdk.py, controllato dal workflow «App Android»): Android 8.0
@@ -124,6 +126,36 @@ class LocalDatabase {
         await db.execute('ALTER TABLE items ADD COLUMN purchased_on TEXT '
             "CHECK (purchased_on IS NULL OR purchased_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')");
       }
+    }
+    if (from < 6) {
+      // Una colonna nuova (i capi già salvati restano proponibili) e due tabelle nuove: nessun DROP.
+      final cols = await db.rawQuery('PRAGMA table_info(items)');
+      if (!cols.any((c) => c['name'] == 'stylist_paused')) {
+        await db.execute('ALTER TABLE items ADD COLUMN stylist_paused INTEGER NOT NULL DEFAULT 0 '
+            'CHECK (stylist_paused IN (0,1))');
+      }
+      // Il voto tiene gli id dei capi come JSON: resta anche se un capo viene cancellato. Se il look viene
+      // cancellato look_id diventa NULL e il voto resta.
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS style_votes (
+          id TEXT PRIMARY KEY,
+          look_id TEXT REFERENCES looks(id) ON DELETE SET NULL,
+          item_ids TEXT NOT NULL,
+          liked INTEGER NOT NULL CHECK (liked IN (0,1)),
+          voted_on TEXT NOT NULL CHECK (voted_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+          created_at TEXT NOT NULL
+        )
+      ''');
+      await db.execute('CREATE INDEX IF NOT EXISTS style_votes_day_idx ON style_votes (voted_on)');
+      await db.execute('CREATE INDEX IF NOT EXISTS style_votes_look_idx ON style_votes (look_id)');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS style_vote_reasons (
+          vote_id TEXT NOT NULL REFERENCES style_votes(id) ON DELETE CASCADE,
+          reason TEXT NOT NULL CHECK (reason IN
+            ('troppo_caldo','troppo_freddo','colori','troppo_formale','troppo_informale','non_mio_stile')),
+          PRIMARY KEY (vote_id, reason)
+        )
+      ''');
     }
   }
 

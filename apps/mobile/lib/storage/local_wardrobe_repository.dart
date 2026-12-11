@@ -430,6 +430,7 @@ class LocalWardrobeRepository {
         'price_cents': item.priceCents,
         'currency': normalizeCurrency(item.currency),
         'purchased_on': item.purchasedOn,
+        'stylist_paused': item.pausedForStylist ? 1 : 0,
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       };
 
@@ -456,6 +457,7 @@ class LocalWardrobeRepository {
         priceCents: normalizePriceCents(row['price_cents']),
         currency: normalizeCurrency(row['currency']),
         purchasedOn: normalizePurchaseDate(row['purchased_on']),
+        pausedForStylist: row['stylist_paused'] == 1,
       );
 
   static List<String> _list(Object? value) {

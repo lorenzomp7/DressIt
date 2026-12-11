@@ -194,8 +194,15 @@ void main() {
     expect([item.priceCents, item.currency, item.purchasedOn], [5990, 'USD', '2026-03-01']);
   });
 
-  test('schema: versione 5', () {
-    expect(LocalDatabase.version, 5);
+  test('schema: versione 6', () {
+    expect(LocalDatabase.version, 6);
+  });
+
+  test('removeItem + restoreItem conservano «Non propormelo per ora»', () async {
+    await wardrobe.saveItem(testItem('z', {'pausedForStylist': true}));
+    final deleted = await wardrobe.removeItem('z');
+    expect(await wardrobe.restoreItem(deleted!), isTrue);
+    expect((await wardrobe.getItem('z'))!.pausedForStylist, isTrue);
   });
 
   test('removeLook + restoreLook: look identico, anche con un capo eliminato nel frattempo', () async {

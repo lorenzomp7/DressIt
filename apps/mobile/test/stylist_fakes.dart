@@ -8,6 +8,7 @@ import 'package:dressit/weather/open_meteo.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' show databaseFactoryFfi;
 
 import 'memory_looks.dart';
+import 'memory_style_votes.dart';
 import 'memory_wardrobe.dart';
 
 /// Le impostazioni in una mappa: il database non si apre mai (`LocalDatabase` si apre solo alla prima lettura).
@@ -95,10 +96,12 @@ AppServices fakeServices({
   LocationSource? location,
   WeatherClient? weather,
   MemoryLooks? looks,
+  MemoryStyleVotes? votes,
 }) =>
     AppServices(
       settings: settings ?? MemorySettings(),
       weather: weather ?? FakeWeather(null),
       location: location ?? FakeLocation(LocationResult.negato),
       looks: looks ?? MemoryLooks(MemoryWardrobe()),
+      votes: votes ?? MemoryStyleVotes(),
     );

@@ -14,11 +14,13 @@ class LookException implements Exception {
 }
 
 /// Un look appena eliminato, per [LocalLooksRepository.restoreLook]: la riga di `looks` e le righe di
-/// `look_items` com'erano.
+/// `look_items` com'erano, più gli id dei voti di stile che il look aveva (alla cancellazione il loro
+/// `look_id` diventa NULL; [LocalLooksRepository.restoreLook] li ricollega).
 class DeletedLook {
-  DeletedLook({required this.row, this.items = const []});
+  DeletedLook({required this.row, this.items = const [], this.voteIds = const []});
   final Map<String, Object?> row;
   final List<Map<String, Object?>> items;
+  final List<String> voteIds;
 
   String get id => row['id']! as String;
   String get title => row['title']! as String;
@@ -153,10 +155,12 @@ class LocalLooksRepository {
       final rows = await txn.query('looks', where: 'id = ?', whereArgs: [id], limit: 1);
       if (rows.isEmpty) return null;
       final items = await txn.query('look_items', where: 'look_id = ?', whereArgs: [id], orderBy: 'position');
+      final votes = await txn.query('style_votes', columns: ['id'], where: 'look_id = ?', whereArgs: [id]);
       await txn.delete('looks', where: 'id = ?', whereArgs: [id]);
       return DeletedLook(
         row: Map<String, Object?>.of(rows.first),
         items: [for (final item in items) Map<String, Object?>.of(item)],
+        voteIds: [for (final vote in votes) vote['id']! as String],
       );
     });
   }
@@ -179,6 +183,10 @@ class LocalLooksRepository {
           stillThere = rows.isNotEmpty;
         }
         await txn.insert('look_items', {...item, 'item_id': stillThere ? itemId : null});
+      }
+      // I voti del look tornano al look (solo se sono ancora senza look).
+      for (final voteId in deleted.voteIds) {
+        await txn.rawUpdate('UPDATE style_votes SET look_id = ? WHERE id = ? AND look_id IS NULL', [id, voteId]);
       }
       return true;
     });

@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../app.dart';
 import '../models.dart';
 import '../storage/local_looks_repository.dart';
+import '../storage/local_style_votes_repository.dart';
 import '../widgets/item_card.dart';
+import '../widgets/style_vote.dart';
 
 /// Chiede il titolo di un look (nuovo o da rinominare). null se l'utente annulla.
 Future<String?> askLookTitle(
@@ -76,11 +78,26 @@ class LookScreen extends StatefulWidget {
   State<LookScreen> createState() => _LookScreenState();
 }
 
+/// Gli id dei capi del look che stanno ancora nell'armadio.
+List<String> _votableIds(Look look) => [for (final item in look.items) if (item.itemId != null) item.itemId!];
+
+bool _sameItems(List<String> a, List<String> b) => a.length == b.length && a.toSet().containsAll(b);
+
+/// Oggi come YYYY-MM-DD, nell'ora del telefono (come lo scrive il repository dei voti).
+String _today() {
+  final now = DateTime.now();
+  return '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+}
+
 class _LookScreenState extends State<LookScreen> {
   late LocalLooksRepository _looks;
+  late LocalStyleVotesRepository _votes;
   bool _started = false;
 
   Look? _look;
+
+  /// L'ultimo voto di stile dato a questo look, null se non ce n'è (o non si è potuto leggere).
+  StyleVote? _vote;
   Map<String, Item> _wardrobe = const {};
   bool _loading = true;
   String? _error;
@@ -90,6 +107,7 @@ class _LookScreenState extends State<LookScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _looks = ServicesScope.of(context).looks;
+    _votes = ServicesScope.of(context).votes;
     if (!_started) {
       _started = true;
       _load();
@@ -101,8 +119,17 @@ class _LookScreenState extends State<LookScreen> {
     try {
       final look = await _looks.getLook(widget.lookId);
       final items = await wardrobe.listItems();
+      StyleVote? vote;
+      try {
+        vote = look == null ? null : await _votes.latestVoteForLook(look.id);
+        // Un voto dato ai capi di prima non vale per il look cambiato: non si mostra.
+        if (look != null && vote != null && !_sameItems(vote.itemIds, _votableIds(look))) vote = null;
+      } catch (_) {
+        // Voto non leggibile: il look si vede lo stesso, senza voto.
+      }
       if (!mounted) return;
       setState(() {
+        _vote = vote;
         _look = look;
         _wardrobe = {for (final item in items) item.id: item};
         _loading = false;
@@ -139,6 +166,28 @@ class _LookScreenState extends State<LookScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Salva il voto del look: il primo lo crea, quelli dopo lo cambiano. Gli errori li mostra il widget del voto.
+  /// Scelta prudente: il voto esistente si cambia solo se è dello stesso giorno e dato agli stessi capi del
+  /// look com'è ora; altrimenti se ne crea uno nuovo e il vecchio resta com'era.
+  Future<void> _voteLook(Look look, bool liked, List<StyleReason> reasons) async {
+    final current = _vote;
+    final reusable = current != null &&
+        current.votedOn == _today() &&
+        _sameItems(current.itemIds, _votableIds(look));
+    StyleVote? saved;
+    if (reusable && await _votes.updateVote(current.id, liked: liked, reasons: reasons)) {
+      saved = await _votes.getVote(current.id);
+    }
+    saved ??= await _votes.recordVote(
+      lookId: look.id,
+      itemIds: _votableIds(look),
+      liked: liked,
+      reasons: reasons,
+    );
+    if (!mounted) return;
+    setState(() => _vote = saved);
   }
 
   Future<void> _rename() async {
@@ -211,6 +260,11 @@ class _LookScreenState extends State<LookScreen> {
             icon: const Icon(Icons.checkroom_outlined),
             label: const Text('Scegli i capi'),
           ),
+          // Senza capi nell'armadio non c'è niente da votare.
+          if (look.items.any((i) => !i.deleted)) ...[
+            const SizedBox(height: 8),
+            StyleVoteBar(vote: _vote, onChanged: (liked, reasons) => _voteLook(look, liked, reasons)),
+          ],
           if (look.items.any((i) => i.deleted)) ...[
             const SizedBox(height: 8),
             Text('Se cambi i capi, quelli eliminati escono dal look.', style: TextStyle(fontSize: 12, color: muted)),

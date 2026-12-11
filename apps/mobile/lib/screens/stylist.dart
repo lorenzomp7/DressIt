@@ -11,6 +11,7 @@ import '../stylist/weather.dart';
 import '../weather/cities.dart';
 import '../weather/location.dart';
 import '../widgets/item_card.dart';
+import '../widgets/style_vote.dart';
 
 /// Quanto vale un meteo già letto prima di chiederlo di nuovo quando si torna sulla scheda.
 const _weatherFreshness = Duration(minutes: 30);
@@ -59,6 +60,10 @@ class StylistScreenState extends State<StylistScreen> {
 
   /// L'id del look creato dal salvataggio: serve a sapere se esiste ancora (può essere cancellato dalla scheda Look).
   String? _savedLookId;
+
+  /// Il voto dato alla proposta con i capi di [_voteKey]: se la proposta cambia non vale più.
+  StyleVote? _vote;
+  String? _voteKey;
 
   @override
   void didChangeDependencies() {
@@ -443,17 +448,41 @@ class StylistScreenState extends State<StylistScreen> {
     }
   }
 
+  /// Salva il voto della proposta [outfit]: il primo voto lo crea, quelli dopo lo cambiano. Solo i capi
+  /// della proposta e il voto; non tocca lo storico dei capi indossati. Gli errori li mostra il widget del voto.
+  Future<void> _voteOutfit(List<Item> outfit, bool liked, List<StyleReason> reasons) async {
+    final key = _outfitKey(outfit);
+    final current = _voteKey == key ? _vote : null;
+    StyleVote? saved;
+    if (current != null && await _services.votes.updateVote(current.id, liked: liked, reasons: reasons)) {
+      saved = await _services.votes.getVote(current.id);
+    }
+    saved ??= await _services.votes.recordVote(
+      itemIds: [for (final item in outfit) item.id],
+      liked: liked,
+      reasons: reasons,
+    );
+    if (!mounted) return;
+    setState(() {
+      _vote = saved;
+      _voteKey = key;
+    });
+  }
+
   List<Widget> _proposal(ThemeData theme, List<Item> items) {
     final muted = theme.colorScheme.onSurfaceVariant;
     final available = availableForStylist(items);
     if (available.isEmpty) {
       // Ci sono capi, ma nessuno disponibile: messaggio dedicato, non il «non ne hai» della copertura.
+      final anyPaused = items.any((item) => item.pausedForStylist);
       return [
         Text('La proposta di oggi', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         Semantics(
           liveRegion: true,
-          child: const Text('Oggi nessun capo è disponibile: cambia lo stato di qualche capo dalla sua scheda.'),
+          child: Text(anyPaused
+              ? 'Oggi nessun capo è disponibile: cambia lo stato di qualche capo o togli «Non propormelo per ora» dalla sua scheda.'
+              : 'Oggi nessun capo è disponibile: cambia lo stato di qualche capo dalla sua scheda.'),
         ),
       ];
     }
@@ -469,6 +498,10 @@ class StylistScreenState extends State<StylistScreen> {
         const SizedBox(height: 8),
         for (final item in outfit) _OutfitRow(item: item),
         _saveLookButton(outfit),
+        StyleVoteBar(
+          vote: _voteKey == _outfitKey(outfit) ? _vote : null,
+          onChanged: (liked, reasons) => _voteOutfit(outfit, liked, reasons),
+        ),
       ],
       if (cov.message != null) ...[
         const SizedBox(height: 8),

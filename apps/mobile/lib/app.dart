@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'screens/home.dart';
 import 'storage/local_looks_repository.dart';
+import 'storage/local_style_votes_repository.dart';
 import 'storage/local_wardrobe_repository.dart';
 import 'storage/settings_repository.dart';
 import 'weather/location.dart';
@@ -94,12 +95,21 @@ class WardrobeScope extends InheritedWidget {
 /// I servizi dello stylist e dei look: scelte salvate, meteo, posizione e look salvati. L'app usa quelli
 /// veri ([AppServices.onThisPhone]); i test ne passano di finti.
 class AppServices {
-  const AppServices({required this.settings, required this.weather, required this.location, required this.looks});
+  const AppServices({
+    required this.settings,
+    required this.weather,
+    required this.location,
+    required this.looks,
+    required this.votes,
+  });
 
   final SettingsRepository settings;
   final WeatherClient weather;
   final LocationSource location;
   final LocalLooksRepository looks;
+
+  /// I voti di stile (pollice su e giù) delle proposte e dei look.
+  final LocalStyleVotesRepository votes;
 
   /// Impostazioni e look nel database del telefono, meteo di Open-Meteo, posizione approssimativa di Android.
   factory AppServices.onThisPhone(LocalWardrobeRepository wardrobe) => AppServices(
@@ -107,6 +117,7 @@ class AppServices {
         weather: WeatherClient(),
         location: AndroidLocationSource(),
         looks: LocalLooksRepository(wardrobe.database),
+        votes: LocalStyleVotesRepository(wardrobe.database),
       );
 }
 

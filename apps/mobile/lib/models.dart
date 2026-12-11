@@ -129,6 +129,7 @@ class Item {
     this.priceCents,
     this.currency = defaultCurrency,
     this.purchasedOn,
+    this.pausedForStylist = false,
   });
 
   final String id;
@@ -168,6 +169,10 @@ class Item {
   /// Data d'acquisto (YYYY-MM-DD); null se non indicata.
   final String? purchasedOn;
 
+  /// «Non propormelo per ora»: lo stylist non propone il capo finché non lo si toglie. Il capo resta
+  /// nell'armadio e nei look; non cambia lo stato (disponibile, lavanderia…).
+  final bool pausedForStylist;
+
   /// Costo per utilizzo in centesimi, arrotondato all'intero più vicino; null senza prezzo o se il capo
   /// non è mai stato indossato.
   int? get costPerWearCents {
@@ -198,6 +203,7 @@ class Item {
         priceCents: _priceCents(j['priceCents']),
         currency: normalizeCurrency(j['currency']),
         purchasedOn: _purchaseDate(j['purchasedOn']),
+        pausedForStylist: j['pausedForStylist'] == true,
       );
 
   Item copyWith({
@@ -214,6 +220,7 @@ class Item {
     List<String>? tags,
     int? dominantColor,
     String? status,
+    bool? pausedForStylist,
   }) =>
       Item(
         id: id,
@@ -237,6 +244,7 @@ class Item {
         priceCents: priceCents,
         currency: currency,
         purchasedOn: purchasedOn,
+        pausedForStylist: pausedForStylist ?? this.pausedForStylist,
       );
 
   /// Sostituisce prezzo, valuta e data d'acquisto (anche con null: [copyWith] non può azzerare).
@@ -262,6 +270,7 @@ class Item {
         priceCents: _priceCents(priceCents),
         currency: normalizeCurrency(currency),
         purchasedOn: _purchaseDate(purchasedOn),
+        pausedForStylist: pausedForStylist,
       );
 
   /// Campi modificabili, come li manda «Salva modifiche» della scheda del capo.
@@ -315,6 +324,58 @@ class Look {
   final String createdAt;
   final String updatedAt;
   final List<LookItem> items;
+}
+
+/// Perché una proposta o un look non piace. Il codice è quello salvato nel database.
+enum StyleReason {
+  troppoCaldo('troppo_caldo', 'Troppo caldo'),
+  troppoFreddo('troppo_freddo', 'Troppo freddo'),
+  colori('colori', 'Colori'),
+  troppoFormale('troppo_formale', 'Troppo formale'),
+  troppoInformale('troppo_informale', 'Troppo informale'),
+  nonMioStile('non_mio_stile', 'Non è il mio stile');
+
+  const StyleReason(this.code, this.label);
+  final String code;
+
+  /// Il testo mostrato all'utente.
+  final String label;
+
+  /// Il motivo con questo codice, null se non lo conosco.
+  static StyleReason? fromCode(Object? code) {
+    for (final reason in values) {
+      if (reason.code == code) return reason;
+    }
+    return null;
+  }
+}
+
+/// Un voto di stile: pollice su o giù per un insieme di capi (una proposta dello stylist o un look),
+/// con al più [maxReasons] motivi, solo se non piace.
+class StyleVote {
+  const StyleVote({
+    required this.id,
+    required this.lookId,
+    required this.itemIds,
+    required this.liked,
+    required this.reasons,
+    required this.votedOn,
+    required this.createdAt,
+  });
+
+  static const maxReasons = 3;
+
+  final String id;
+
+  /// Il look votato; null per una proposta non salvata, o se il look è stato cancellato.
+  final String? lookId;
+  final List<String> itemIds;
+  final bool liked;
+  final Set<StyleReason> reasons;
+
+  /// Giorno del voto (YYYY-MM-DD).
+  final String votedOn;
+  final String createdAt;
 }
 
 /// Tipo di capo come lo confrontano le regole: minuscolo, spazi singoli, al più 40 caratteri.

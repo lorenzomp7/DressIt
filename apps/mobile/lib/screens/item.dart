@@ -328,6 +328,15 @@ class _ItemScreenState extends State<ItemScreen> {
                     onChanged: (v) => _set((d) => d.copyWith(status: v)),
                   ),
                 ),
+                // Fuori dal _Field: l'interruttore ha già la sua etichetta, letta insieme al sottotitolo.
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Non propormelo per ora'),
+                  subtitle: const Text('Lo stylist non lo propone finché non lo togli'),
+                  value: draft.pausedForStylist,
+                  onChanged: (on) => _set((d) => d.copyWith(pausedForStylist: on)),
+                ),
+                const SizedBox(height: 8),
                 _Field(
                   'Stile',
                   DropdownButtonFormField<String>(
