@@ -41,6 +41,35 @@ const itemStatusLabels = <String, String>{
 /// Lo stato noto per [v]; mancante o sconosciuto = disponibile.
 String normalizeItemStatus(Object? v) => v is String && itemStatusLabels.containsKey(v) ? v : itemStatusDisponibile;
 
+/// Valuta di un capo senza altra indicazione.
+const defaultCurrency = 'EUR';
+
+/// Prezzo massimo accettato, in centesimi (1 milione).
+const maxPriceCents = 100000000;
+
+/// Una valuta di 3 lettere maiuscole A-Z, altrimenti [defaultCurrency].
+String normalizeCurrency(Object? v) => v is String && RegExp(r'^[A-Z]{3}$').hasMatch(v) ? v : defaultCurrency;
+
+/// Un prezzo in centesimi: intero tra 0 e [maxPriceCents], altrimenti null.
+int? _priceCents(Object? v) =>
+    v is num && v.isFinite && v == v.roundToDouble() && v >= 0 && v <= maxPriceCents ? v.toInt() : null;
+
+/// Una data YYYY-MM-DD che esiste nel calendario, altrimenti null.
+String? _purchaseDate(Object? v) {
+  if (v is! String) return null;
+  final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(v);
+  if (m == null) return null;
+  final y = int.parse(m.group(1)!), mo = int.parse(m.group(2)!), d = int.parse(m.group(3)!);
+  final date = DateTime.utc(y, mo, d);
+  return date.year == y && date.month == mo && date.day == d ? v : null;
+}
+
+/// Come [normalizeCurrency], per chi legge dal database.
+int? normalizePriceCents(Object? v) => _priceCents(v);
+
+/// Come sopra, per la data d'acquisto.
+String? normalizePurchaseDate(Object? v) => _purchaseDate(v);
+
 String categoryLabel(String c) => categoryLabels[c] ?? c;
 
 List<String> _strings(Object? v) => v is List ? v.map((e) => '$e').toList() : const [];
@@ -97,6 +126,9 @@ class Item {
     this.dominantColor,
     this.status = itemStatusDisponibile,
     this.wearCount = 0,
+    this.priceCents,
+    this.currency = defaultCurrency,
+    this.purchasedOn,
   });
 
   final String id;
@@ -127,6 +159,23 @@ class Item {
   /// Uno dei valori `itemStatus…` (disponibile, lavanderia, prestato, archiviato).
   final String status;
 
+  /// Prezzo d'acquisto in centesimi di [currency]; null se non indicato.
+  final int? priceCents;
+
+  /// Valuta del prezzo: 3 lettere maiuscole (default EUR).
+  final String currency;
+
+  /// Data d'acquisto (YYYY-MM-DD); null se non indicata.
+  final String? purchasedOn;
+
+  /// Costo per utilizzo in centesimi, arrotondato all'intero più vicino; null senza prezzo o se il capo
+  /// non è mai stato indossato.
+  int? get costPerWearCents {
+    final price = priceCents;
+    if (price == null || wearCount <= 0) return null;
+    return (price * 2 + wearCount) ~/ (2 * wearCount);
+  }
+
   factory Item.fromJson(Map<String, dynamic> j) => Item(
         id: '${j['id']}',
         imageUrl: '${j['imageUrl'] ?? ''}',
@@ -146,6 +195,9 @@ class Item {
         dominantColor: _argb(j['dominantColor']),
         status: normalizeItemStatus(j['status']),
         wearCount: _count(j['wearCount']),
+        priceCents: _priceCents(j['priceCents']),
+        currency: normalizeCurrency(j['currency']),
+        purchasedOn: _purchaseDate(j['purchasedOn']),
       );
 
   Item copyWith({
@@ -182,6 +234,34 @@ class Item {
         dominantColor: dominantColor ?? this.dominantColor,
         status: status == null ? this.status : normalizeItemStatus(status),
         wearCount: wearCount,
+        priceCents: priceCents,
+        currency: currency,
+        purchasedOn: purchasedOn,
+      );
+
+  /// Sostituisce prezzo, valuta e data d'acquisto (anche con null: [copyWith] non può azzerare).
+  Item withPurchase({int? priceCents, String currency = defaultCurrency, String? purchasedOn}) => Item(
+        id: id,
+        imageUrl: imageUrl,
+        name: name,
+        category: category,
+        subcategory: subcategory,
+        colors: colors,
+        pattern: pattern,
+        material: material,
+        seasons: seasons,
+        formality: formality,
+        warmth: warmth,
+        tags: tags,
+        description: description,
+        lastWornAt: lastWornAt,
+        createdAt: createdAt,
+        dominantColor: dominantColor,
+        status: status,
+        wearCount: wearCount,
+        priceCents: _priceCents(priceCents),
+        currency: normalizeCurrency(currency),
+        purchasedOn: _purchaseDate(purchasedOn),
       );
 
   /// Campi modificabili, come li manda «Salva modifiche» della scheda del capo.

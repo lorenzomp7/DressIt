@@ -51,6 +51,34 @@ class WardrobeFilter {
       (_warmthActive ? 1 : 0);
 }
 
+/// Ordine della griglia dell'armadio.
+enum WardrobeSort { recenti, costoPerUtilizzo }
+
+/// I capi di [items] nell'ordine [sort], senza modificare la lista. Recenti = ordine ricevuto.
+/// Costo per utilizzo: prima i capi con un valore, raggruppati per valuta (EUR per prima, poi le altre in
+/// ordine alfabetico), dal costo più alto al più basso; in fondo quelli senza valore. A parità resta
+/// l'ordine originale (il sort di Dart non è stabile: si confronta l'indice).
+List<Item> sortWardrobe(List<Item> items, WardrobeSort sort) {
+  if (sort == WardrobeSort.recenti) return List.of(items);
+  final indexed = [for (var i = 0; i < items.length; i++) (index: i, item: items[i])];
+  int rank(String currency) => currency == defaultCurrency ? 0 : 1;
+  indexed.sort((a, b) {
+    final ca = a.item.costPerWearCents, cb = b.item.costPerWearCents;
+    if (ca == null || cb == null) {
+      if (ca != null) return -1;
+      if (cb != null) return 1;
+      return a.index.compareTo(b.index);
+    }
+    final ra = rank(a.item.currency), rb = rank(b.item.currency);
+    if (ra != rb) return ra.compareTo(rb);
+    final byCurrency = a.item.currency.compareTo(b.item.currency);
+    if (byCurrency != 0) return byCurrency;
+    final byCost = cb.compareTo(ca);
+    return byCost != 0 ? byCost : a.index.compareTo(b.index);
+  });
+  return [for (final e in indexed) e.item];
+}
+
 const _accents = <String, String>{
   'à': 'a', 'á': 'a', 'â': 'a', 'ä': 'a', 'ã': 'a',
   'è': 'e', 'é': 'e', 'ê': 'e', 'ë': 'e',

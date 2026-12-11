@@ -7,6 +7,9 @@ Map<String, dynamic> itemJson(
   List<String> seasons = const ['winter'],
   int warmth = 4,
   String? status,
+  int? priceCents,
+  String? currency,
+  String? purchasedOn,
 }) =>
     {
       'id': id,
@@ -25,4 +28,7 @@ Map<String, dynamic> itemJson(
       'lastWornAt': null,
       'createdAt': '2026-12-01T10:00:00Z',
       if (status != null) 'status': status,
+      if (priceCents != null) 'priceCents': priceCents,
+      if (currency != null) 'currency': currency,
+      if (purchasedOn != null) 'purchasedOn': purchasedOn,
     };

@@ -44,6 +44,35 @@ void main() {
     expect(Item.fromJson({...itemJson('1'), 'wearCount': -2}).wearCount, 0);
   });
 
+  test('Item.fromJson legge prezzo, valuta e data; assenti o non validi = null, EUR, null', () {
+    final bare = Item.fromJson(itemJson('1'));
+    expect([bare.priceCents, bare.currency, bare.purchasedOn], [null, 'EUR', null]);
+    final full = Item.fromJson(itemJson('1', priceCents: 5990, currency: 'USD', purchasedOn: '2026-03-01'));
+    expect([full.priceCents, full.currency, full.purchasedOn], [5990, 'USD', '2026-03-01']);
+    for (final bad in [-1, 100000001, 1.5, '60', true]) {
+      expect(Item.fromJson({...itemJson('1'), 'priceCents': bad}).priceCents, isNull, reason: '$bad');
+    }
+    expect(Item.fromJson({...itemJson('1'), 'priceCents': 0}).priceCents, 0);
+    for (final bad in ['eu', 'EURO', 'usd', 'E1R', 5, null]) {
+      expect(Item.fromJson({...itemJson('1'), 'currency': bad}).currency, 'EUR', reason: '$bad');
+    }
+    for (final bad in ['2026-02-30', '2026/03/01', '1/3/2026', 5]) {
+      expect(Item.fromJson({...itemJson('1'), 'purchasedOn': bad}).purchasedOn, isNull, reason: '$bad');
+    }
+  });
+
+  test('withPurchase sostituisce i tre campi (anche con null); copyWith li conserva', () {
+    final item = Item.fromJson(itemJson('1', priceCents: 5990, currency: 'USD', purchasedOn: '2026-03-01'));
+    final kept = item.copyWith(name: 'Altro');
+    expect([kept.priceCents, kept.currency, kept.purchasedOn], [5990, 'USD', '2026-03-01']);
+    final cleared = item.withPurchase();
+    expect([cleared.priceCents, cleared.currency, cleared.purchasedOn], [null, 'EUR', null]);
+    final changed = item.withPurchase(priceCents: 100, currency: 'CHF', purchasedOn: '2026-04-02');
+    expect([changed.priceCents, changed.currency, changed.purchasedOn], [100, 'CHF', '2026-04-02']);
+    expect(changed.name, item.name);
+    expect(item.editableJson().containsKey('priceCents'), isFalse);
+  });
+
   test('copyWith conserva wearCount e lastWornAt; editableJson non li manda', () {
     final item = Item.fromJson({...itemJson('1'), 'wearCount': 3, 'lastWornAt': '2026-12-01'});
     final copy = item.copyWith(name: 'Altro', status: itemStatusPrestato);

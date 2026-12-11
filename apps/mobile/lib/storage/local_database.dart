@@ -19,8 +19,9 @@ class LocalDatabase {
   /// un passo a [_migrate] che migra i dati senza DROP. Versioni:
   /// 1 = capi e storico (6a); 2 = tabella `settings` (7e, scelte dell'utente come la fonte del meteo);
   /// 3 = tabelle `looks` e `look_items` (passo 8, look salvati);
-  /// 4 = colonna `items.status` (stato del capo: disponibile, lavanderia, prestato, archiviato).
-  static const version = 4;
+  /// 4 = colonna `items.status` (stato del capo: disponibile, lavanderia, prestato, archiviato);
+  /// 5 = colonne `items.price_cents`, `items.currency`, `items.purchased_on` (prezzo e data d'acquisto).
+  static const version = 5;
 
   /// Le query devono funzionare con la SQLite di sistema del telefono più vecchio supportato:
   /// il minSdk dell'APK è 26 (tool/min_sdk.py, controllato dal workflow «App Android»): Android 8.0
@@ -104,6 +105,24 @@ class LocalDatabase {
       if (!cols.any((c) => c['name'] == 'status')) {
         await db.execute("ALTER TABLE items ADD COLUMN status TEXT NOT NULL DEFAULT 'disponibile' "
             "CHECK (status IN ('disponibile','lavanderia','prestato','archiviato'))");
+      }
+    }
+    if (from < 5) {
+      // Tre colonne nuove, tutte facoltative: i capi già salvati restano senza prezzo (NULL), valuta EUR.
+      // Come per `status` si controlla prima quali ci sono già (PRAGMA letto una volta sola).
+      final cols = await db.rawQuery('PRAGMA table_info(items)');
+      final names = {for (final c in cols) c['name']};
+      if (!names.contains('price_cents')) {
+        await db.execute('ALTER TABLE items ADD COLUMN price_cents INTEGER '
+            'CHECK (price_cents IS NULL OR (price_cents BETWEEN 0 AND 100000000))');
+      }
+      if (!names.contains('currency')) {
+        await db.execute("ALTER TABLE items ADD COLUMN currency TEXT NOT NULL DEFAULT 'EUR' "
+            'CHECK (length(currency) = 3 AND currency = upper(currency))');
+      }
+      if (!names.contains('purchased_on')) {
+        await db.execute('ALTER TABLE items ADD COLUMN purchased_on TEXT '
+            "CHECK (purchased_on IS NULL OR purchased_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')");
       }
     }
   }

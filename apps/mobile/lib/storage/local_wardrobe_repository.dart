@@ -427,6 +427,9 @@ class LocalWardrobeRepository {
         'created_at': item.createdAt,
         'dominant_color': item.dominantColor,
         'status': normalizeItemStatus(item.status),
+        'price_cents': item.priceCents,
+        'currency': normalizeCurrency(item.currency),
+        'purchased_on': item.purchasedOn,
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       };
 
@@ -450,6 +453,9 @@ class LocalWardrobeRepository {
         createdAt: row['created_at']! as String,
         dominantColor: (row['dominant_color'] as num?)?.toInt(),
         status: normalizeItemStatus(row['status']),
+        priceCents: normalizePriceCents(row['price_cents']),
+        currency: normalizeCurrency(row['currency']),
+        purchasedOn: normalizePurchaseDate(row['purchased_on']),
       );
 
   static List<String> _list(Object? value) {

@@ -67,6 +67,9 @@ class MemoryWardrobe implements LocalWardrobeRepository {
       dominantColor: item.dominantColor,
       status: item.status,
       wearCount: days.length,
+      priceCents: item.priceCents,
+      currency: item.currency,
+      purchasedOn: item.purchasedOn,
     );
   }
 

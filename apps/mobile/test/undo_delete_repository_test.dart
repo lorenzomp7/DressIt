@@ -186,8 +186,16 @@ void main() {
         .emptyPhotoTrash();
   });
 
-  test('schema invariato: nessuna migrazione, versione 4', () {
-    expect(LocalDatabase.version, 4);
+  test('removeItem + restoreItem conservano prezzo, valuta e data d\'acquisto', () async {
+    await wardrobe.saveItem(testItem('p', {'priceCents': 5990, 'currency': 'USD', 'purchasedOn': '2026-03-01'}));
+    final deleted = await wardrobe.removeItem('p');
+    expect(await wardrobe.restoreItem(deleted!), isTrue);
+    final item = (await wardrobe.getItem('p'))!;
+    expect([item.priceCents, item.currency, item.purchasedOn], [5990, 'USD', '2026-03-01']);
+  });
+
+  test('schema: versione 5', () {
+    expect(LocalDatabase.version, 5);
   });
 
   test('removeLook + restoreLook: look identico, anche con un capo eliminato nel frattempo', () async {

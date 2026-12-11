@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import '../cost_per_wear.dart';
 import '../models.dart';
 import '../wear_day.dart';
 import '../widgets/item_card.dart';
+
+const _currencies = ['EUR', 'CHF', 'GBP', 'USD'];
 
 List<String> _splitList(String v) => v.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
 
@@ -33,6 +36,10 @@ class _ItemScreenState extends State<ItemScreen> {
   final _material = TextEditingController();
   final _pattern = TextEditingController();
   final _tags = TextEditingController();
+  final _price = TextEditingController();
+  final _purchasedOn = TextEditingController();
+  String? _priceError;
+  String? _dateError;
 
   @override
   void didChangeDependencies() {
@@ -42,7 +49,7 @@ class _ItemScreenState extends State<ItemScreen> {
 
   @override
   void dispose() {
-    for (final c in [_name, _subcategory, _colors, _material, _pattern, _tags]) {
+    for (final c in [_name, _subcategory, _colors, _material, _pattern, _tags, _price, _purchasedOn]) {
       c.dispose();
     }
     super.dispose();
@@ -57,6 +64,15 @@ class _ItemScreenState extends State<ItemScreen> {
     _material.text = i.material;
     _pattern.text = i.pattern;
     _tags.text = i.tags.join(', ');
+    final cents = i.priceCents;
+    _price.text = cents == null
+        ? ''
+        : cents % 100 == 0
+            ? '${cents ~/ 100}'
+            : '${cents ~/ 100},${(cents % 100).toString().padLeft(2, '0')}';
+    _purchasedOn.text = formatPurchaseDate(i.purchasedOn);
+    _priceError = null;
+    _dateError = null;
   }
 
   Future<void> _load() async {
@@ -83,15 +99,41 @@ class _ItemScreenState extends State<ItemScreen> {
 
   Future<void> _save() async {
     final repository = WardrobeScope.of(context);
-    final draft = _draft!.copyWith(
-      name: _name.text.trim(),
-      subcategory: _subcategory.text.trim(),
-      colors: _splitList(_colors.text),
-      material: _material.text.trim(),
-      pattern: _pattern.text.trim(),
-      tags: _splitList(_tags.text),
-    );
+    int? priceCents;
+    String? purchasedOn;
+    String? priceError;
+    String? dateError;
+    try {
+      priceCents = parsePriceCents(_price.text);
+    } on FormatException {
+      priceError = 'Prezzo non valido';
+    }
+    try {
+      purchasedOn = parsePurchaseDate(_purchasedOn.text, now: (widget.now ?? DateTime.now)());
+    } on FormatException {
+      dateError = 'Data non valida';
+    }
+    if (priceError != null || dateError != null) {
+      setState(() {
+        _priceError = priceError;
+        _dateError = dateError;
+        _saved = false;
+      });
+      return;
+    }
+    final draft = _draft!
+        .copyWith(
+          name: _name.text.trim(),
+          subcategory: _subcategory.text.trim(),
+          colors: _splitList(_colors.text),
+          material: _material.text.trim(),
+          pattern: _pattern.text.trim(),
+          tags: _splitList(_tags.text),
+        )
+        .withPurchase(priceCents: priceCents, currency: _draft!.currency, purchasedOn: purchasedOn);
     setState(() {
+      _priceError = null;
+      _dateError = null;
       _saving = true;
       _error = null;
     });
@@ -199,6 +241,14 @@ class _ItemScreenState extends State<ItemScreen> {
                   key: const ValueKey('utilizzi-capo'),
                   style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                 ),
+                if (costPerWearLabel(item) != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    costPerWearLabel(item)!,
+                    key: const ValueKey('costo-per-utilizzo'),
+                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 _Field('Nome', TextField(controller: _name, onChanged: (_) => _set((d) => d))),
                 Row(children: [
@@ -228,6 +278,45 @@ class _ItemScreenState extends State<ItemScreen> {
                   Expanded(
                       child: _Field('Fantasia', TextField(controller: _pattern, onChanged: (_) => _set((d) => d)))),
                 ]),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    flex: 3,
+                    child: _Field(
+                      'Prezzo',
+                      TextField(
+                        controller: _price,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: InputDecoration(hintText: 'es. 59,90', errorText: _priceError),
+                        onChanged: (_) => _set((d) => d),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: _Field(
+                      'Valuta',
+                      DropdownButtonFormField<String>(
+                        initialValue: draft.currency,
+                        isExpanded: true,
+                        items: [
+                          for (final c in {..._currencies, draft.currency}) DropdownMenuItem(value: c, child: Text(c)),
+                        ],
+                        onChanged: (v) => _set((d) => d.withPurchase(
+                            priceCents: d.priceCents, currency: v ?? d.currency, purchasedOn: d.purchasedOn)),
+                      ),
+                    ),
+                  ),
+                ]),
+                _Field(
+                  'Data d\'acquisto (gg/mm/aaaa)',
+                  TextField(
+                    controller: _purchasedOn,
+                    keyboardType: TextInputType.datetime,
+                    decoration: InputDecoration(hintText: 'gg/mm/aaaa', errorText: _dateError),
+                    onChanged: (_) => _set((d) => d),
+                  ),
+                ),
                 _Field(
                   'Stato',
                   DropdownButtonFormField<String>(

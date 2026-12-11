@@ -47,6 +47,42 @@ void main() {
     expect(find.byTooltip('Cancella ricerca'), findsNothing);
   });
 
+  testWidgets('«Costo per utilizzo» riordina la griglia e non conta nel badge né in Azzera', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // MemoryWardrobe elenca per primo l'ultimo aggiunto: ordine iniziale Economico, Senza prezzo, Costoso.
+    final w = MemoryWardrobe([
+      Item.fromJson(itemJson('3', name: 'Costoso', priceCents: 9000)),
+      Item.fromJson(itemJson('1', name: 'Senza prezzo')),
+      Item.fromJson(itemJson('2', name: 'Economico', priceCents: 1000)),
+    ])
+      ..wear['2'] = {'2026-12-01'}
+      ..wear['3'] = {'2026-12-01'};
+    await open(tester, w);
+    List<String> order() {
+      final names = ['Senza prezzo', 'Economico', 'Costoso'];
+      double x(String n) => tester.getTopLeft(find.text(n)).dx;
+      names.sort((a, b) => x(a).compareTo(x(b)));
+      return names;
+    }
+
+    expect(order(), ['Economico', 'Senza prezzo', 'Costoso']);
+
+    await openFilters(tester);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Costo per utilizzo'));
+    await tester.pumpAndSettle();
+    await closeSheet(tester);
+    expect(find.descendant(of: find.byType(Badge), matching: find.text('1')), findsNothing);
+    expect(order(), ['Costoso', 'Economico', 'Senza prezzo']);
+
+    // «Azzera» non tocca l'ordinamento.
+    await openFilters(tester);
+    await tester.tap(find.text('Azzera'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Costo per utilizzo')).selected, isTrue);
+  });
+
   testWidgets('armadio vuoto: niente ricerca né filtri', (tester) async {
     await open(tester, MemoryWardrobe());
     expect(find.byType(TextField), findsNothing);

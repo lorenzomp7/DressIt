@@ -153,6 +153,34 @@ void main() {
     expect(await repository.wearDays('a'), ['2026-12-09']);
   });
 
+  test('prezzo 6000 e 4 giorni diversi: costo per utilizzo 1500; risalvare con null scrive NULL; il nome conserva prezzo e storico',
+      () async {
+    await repository.saveItem(testItem('a', {'priceCents': 6000, 'purchasedOn': '2026-03-01'}));
+    for (final day in ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04']) {
+      await repository.markWorn('a', day);
+    }
+    var item = (await repository.getItem('a'))!;
+    expect(item.costPerWearCents, 1500);
+    expect(item.currency, 'EUR');
+    expect(item.purchasedOn, '2026-03-01');
+
+    await repository.saveItem(item.copyWith(name: 'Maglione rosso'));
+    item = (await repository.getItem('a'))!;
+    expect(item.name, 'Maglione rosso');
+    expect(item.priceCents, 6000);
+    expect(item.wearCount, 4);
+
+    await repository.saveItem(item.withPurchase(priceCents: null, purchasedOn: null));
+    final row = (await (await database.instance).query('items')).single;
+    expect(row['price_cents'], isNull);
+    expect(row['purchased_on'], isNull);
+    expect(row['currency'], 'EUR');
+    item = (await repository.getItem('a'))!;
+    expect(item.priceCents, isNull);
+    expect(item.costPerWearCents, isNull);
+    expect(item.wearCount, 4);
+  });
+
   test('un capo inesistente non si segna, non si toglie e non si cancella', () async {
     expect(await repository.markWorn('manca', '2026-12-09'), isFalse);
     expect(await repository.unmarkWorn('manca', '2026-12-09'), isFalse);

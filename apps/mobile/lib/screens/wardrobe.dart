@@ -28,6 +28,9 @@ class WardrobeScreenState extends State<WardrobeScreen> {
   List<Item>? _items;
   String? _error;
   WardrobeFilter _filter = const WardrobeFilter();
+
+  /// Ordine della griglia: non è un filtro (non conta nel badge e «Azzera» non lo tocca).
+  WardrobeSort _sort = WardrobeSort.recenti;
   final _searchController = TextEditingController();
 
   @override
@@ -111,6 +114,25 @@ class WardrobeScreenState extends State<WardrobeScreen> {
                             _filter = _filter.copyWith(seasons: next);
                           }),
                         ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Text('Ordina per', style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Più recenti'),
+                        selected: _sort == WardrobeSort.recenti,
+                        onSelected: (_) => change(() => _sort = WardrobeSort.recenti),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Costo per utilizzo'),
+                        selected: _sort == WardrobeSort.costoPerUtilizzo,
+                        onSelected: (_) => change(() => _sort = WardrobeSort.costoPerUtilizzo),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -199,7 +221,7 @@ class WardrobeScreenState extends State<WardrobeScreen> {
     final archived = all.where((i) => i.status == itemStatusArchiviato).toList();
     final active = all.where((i) => i.status != itemStatusArchiviato).toList();
     final categories = <String>{for (final i in active) i.category}.toList();
-    final visible = filterWardrobe(all, _filter);
+    final visible = sortWardrobe(filterWardrobe(all, _filter), _sort);
 
     return SafeArea(
       child: RefreshIndicator(

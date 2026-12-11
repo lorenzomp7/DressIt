@@ -53,6 +53,31 @@ void main() {
     expect(LocalWardrobeRepository.itemFromRowForTest({...row, 'status': 'perso'}).status, itemStatusDisponibile);
   });
 
+  test('la riga locale conserva prezzo, valuta e data; senza colonne o con valori nulli: null, EUR, null', () {
+    final item = Item.fromJson({
+      'id': 'p-1',
+      'name': 'Cappotto',
+      'category': 'outerwear',
+      'warmth': 5,
+      'createdAt': '2026-12-09T10:00:00Z',
+      'priceCents': 12990,
+      'currency': 'GBP',
+      'purchasedOn': '2026-02-28',
+    });
+    final row = LocalWardrobeRepository.rowForTest(item);
+    expect([row['price_cents'], row['currency'], row['purchased_on']], [12990, 'GBP', '2026-02-28']);
+    final restored = LocalWardrobeRepository.itemFromRowForTest(row);
+    expect([restored.priceCents, restored.currency, restored.purchasedOn], [12990, 'GBP', '2026-02-28']);
+
+    for (final bare in [
+      {...row}..remove('price_cents')..remove('currency')..remove('purchased_on'),
+      {...row, 'price_cents': null, 'currency': null, 'purchased_on': null},
+    ]) {
+      final plain = LocalWardrobeRepository.itemFromRowForTest(bare);
+      expect([plain.priceCents, plain.currency, plain.purchasedOn], [null, 'EUR', null]);
+    }
+  });
+
   test('la riga locale conserva il colore segnaposto, anche quando manca', () {
     final colored = Item.fromJson({
       'id': 'local-2',

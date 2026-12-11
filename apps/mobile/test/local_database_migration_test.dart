@@ -135,14 +135,113 @@ void main() {
   Future<Map<String, Object?>> snapshotWithSettings(Database db) async =>
       {...await snapshot(db), 'settings': await db.query('settings', orderBy: 'key')};
 
-  /// Lo snapshot di un file vecchio come deve risultare dopo la migrazione alla 4: stessi dati,
-  /// più la colonna `status` = 'disponibile' su ogni capo.
+  /// Lo snapshot di un file vecchio come deve risultare dopo la migrazione alla 5: stessi dati, più
+  /// `status` = 'disponibile' (v4) e prezzo NULL, valuta EUR, data d'acquisto NULL (v5) su ogni capo.
   Map<String, Object?> withStatus(Map<String, Object?> before) => {
         ...before,
         'items': [
-          for (final row in before['items']! as List<Map<String, Object?>>) {...row, 'status': 'disponibile'},
+          for (final row in before['items']! as List<Map<String, Object?>>)
+            {...row, 'status': 'disponibile', 'price_cents': null, 'currency': 'EUR', 'purchased_on': null},
         ],
       };
+
+  /// Un file della versione 4 scritto a mano (schema v3 + `status`), con un capo e due giorni indossati.
+  Future<void> writeV4File() async {
+    final db = await databaseFactoryFfi.openDatabase(path,
+        options: OpenDatabaseOptions(
+          version: 4,
+          onCreate: (db, v) async {
+            await createV1(db, v);
+            await db.execute("ALTER TABLE items ADD COLUMN status TEXT NOT NULL DEFAULT 'disponibile' "
+                "CHECK (status IN ('disponibile','lavanderia','prestato','archiviato'))");
+          },
+        ));
+    await db.insert('items', {
+      'id': 'capo-4',
+      'image_path': 'capo-4.jpg',
+      'name': 'Camicia di prova',
+      'category': 'top',
+      'subcategory': 'camicia',
+      'colors': '["bianco"]',
+      'pattern': '',
+      'material': 'cotone',
+      'seasons': '[]',
+      'formality': 'casual',
+      'warmth': 2,
+      'tags': '[]',
+      'description': '',
+      'created_at': '2026-11-07T10:00:00Z',
+      'updated_at': '2026-11-07T10:00:00Z',
+      'dominant_color': null,
+      'status': 'prestato',
+    });
+    await db.insert('wear_history', {'item_id': 'capo-4', 'worn_on': '2026-12-04'});
+    await db.insert('wear_history', {'item_id': 'capo-4', 'worn_on': '2026-12-05'});
+    await db.close();
+  }
+
+  test('un file della versione 4 arriva alla 5: dati uguali, prezzo NULL, valuta EUR, data NULL', () async {
+    await writeV4File();
+    final before = await databaseFactoryFfi.openDatabase(path, options: OpenDatabaseOptions(readOnly: true));
+    final raw = await snapshot(before);
+    await before.close();
+    final expected = {
+      ...raw,
+      'items': [
+        for (final row in raw['items']! as List<Map<String, Object?>>)
+          {...row, 'price_cents': null, 'currency': 'EUR', 'purchased_on': null},
+      ],
+    };
+
+    final database = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
+    addTearDown(database.close);
+    final db = await database.instance;
+    expect(await snapshot(db), expected);
+    expect((await db.query('items')).single['status'], 'prestato');
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 5);
+  });
+
+  test('i vincoli di prezzo, valuta e data d\'acquisto', () async {
+    await writeV4File();
+    final database = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
+    addTearDown(database.close);
+    final db = await database.instance;
+    Future<int> update(Map<String, Object?> values) => db.update('items', values);
+    await expectLater(update({'price_cents': -1}), throwsA(isA<DatabaseException>()));
+    await expectLater(update({'price_cents': 100000001}), throwsA(isA<DatabaseException>()));
+    await expectLater(update({'currency': 'eu'}), throwsA(isA<DatabaseException>()));
+    await expectLater(update({'currency': 'EURO'}), throwsA(isA<DatabaseException>()));
+    await expectLater(update({'purchased_on': '2026/01/01'}), throwsA(isA<DatabaseException>()));
+    await update({'price_cents': 0, 'currency': 'USD', 'purchased_on': '2026-01-01'});
+    final row = (await db.query('items')).single;
+    expect([row['price_cents'], row['currency'], row['purchased_on']], [0, 'USD', '2026-01-01']);
+  });
+
+  test('la migrazione alla 5 non fallisce se c\'è già solo price_cents o se ci sono tutte e tre', () async {
+    await writeV4File();
+    var raw = await databaseFactoryFfi.openDatabase(path);
+    await raw.execute('ALTER TABLE items ADD COLUMN price_cents INTEGER '
+        'CHECK (price_cents IS NULL OR (price_cents BETWEEN 0 AND 100000000))');
+    await raw.update('items', {'price_cents': 4200});
+    await raw.close();
+    var database = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
+    var db = await database.instance;
+    var row = (await db.query('items')).single;
+    expect([row['price_cents'], row['currency'], row['purchased_on']], [4200, 'EUR', null]);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 5);
+    await database.close();
+
+    // Tutte e tre già presenti ma user_version ancora 4.
+    raw = await databaseFactoryFfi.openDatabase(path);
+    await raw.execute('PRAGMA user_version = 4');
+    await raw.close();
+    database = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
+    addTearDown(database.close);
+    db = await database.instance;
+    row = (await db.query('items')).single;
+    expect(row['price_cents'], 4200);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 5);
+  });
 
   /// Un file della versione 3 (look compresi) con un capo, lo storico, una scelta e un look.
   Future<void> writeV3File() async {
@@ -205,8 +304,8 @@ void main() {
         'look_items': await db.query('look_items', orderBy: 'look_id, position'),
       };
 
-  test('la versione dello schema è 4', () {
-    expect(LocalDatabase.version, 4);
+  test('la versione dello schema è 5', () {
+    expect(LocalDatabase.version, 5);
   });
 
   test('un file della versione 3 arriva alla 4: dati uguali, status disponibile, vincolo attivo, riapertura invariata',
@@ -219,7 +318,7 @@ void main() {
     var database = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
     var db = await database.instance;
     expect(await snapshotAll(db), expected);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 4);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 5);
     expect((await db.query('items')).single['status'], 'disponibile');
 
     // Il vincolo CHECK rifiuta uno stato sconosciuto; quelli validi passano.
@@ -250,7 +349,7 @@ void main() {
     addTearDown(database.close);
     final db = await database.instance;
     expect((await db.query('items')).single['status'], 'disponibile');
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 4);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 5);
   });
 
   test('un file della versione 1 arriva alla 4: dati uguali, settings, look e status', () async {
@@ -264,7 +363,7 @@ void main() {
     final db = await database.instance;
 
     expect(await snapshot(db), expected);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 4);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 5);
     expect(await db.query('settings'), isEmpty);
     expect(await db.query('looks'), isEmpty);
     expect(await db.query('look_items'), isEmpty);
@@ -300,7 +399,7 @@ void main() {
 
     expect(await snapshotWithSettings(db), expected);
     expect((await db.query('settings')).single['value'], 'citta');
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 4);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 5);
     final schema = await schemaOf(db);
     for (final name in ['table|looks|looks|', 'table|look_items|look_items|', 'index|looks_list_idx|looks|',
         'index|look_items_unique_item_idx|look_items|', 'index|look_items_item_idx|look_items|']) {
@@ -371,7 +470,7 @@ void main() {
     expect((await db.query('items')).single['name'], 'Maglione di prova');
     expect((await db.query('wear_history')).map((r) => r['worn_on']), ['2026-11-20', '2026-12-02']);
     expect(await db.query('settings'), isEmpty);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 4);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 5);
     // La tabella funziona.
     await db.insert('settings', {'key': 'weather.source', 'value': 'citta'});
     expect((await db.query('settings')).single['value'], 'citta');
@@ -394,7 +493,7 @@ void main() {
     expect(await db.query('settings'), [
       {'key': 'weather.source', 'value': 'nessuna'},
     ]);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 4);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 5);
   });
 
   test('un\'installazione nuova ha lo stesso schema di una aggiornata', () async {
@@ -411,7 +510,7 @@ void main() {
     expect(freshSchema, contains(startsWith('table|settings|settings|')));
     expect(freshSchema, contains(startsWith('table|looks|looks|')));
     expect(freshSchema.firstWhere((s) => s.startsWith('table|items|')), contains('status TEXT NOT NULL'));
-    expect(Sqflite.firstIntValue(await (await fresh.instance).rawQuery('PRAGMA user_version')), 4);
+    expect(Sqflite.firstIntValue(await (await fresh.instance).rawQuery('PRAGMA user_version')), 5);
   });
 
   test('settings ha chiave primaria e valore obbligatorio', () async {
