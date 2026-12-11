@@ -7,6 +7,27 @@ String localDay(DateTime now) {
   return '$year-$month-$day';
 }
 
+/// Il giorno che viene [n] giorni dopo quello di [now] (YYYY-MM-DD). Si conta sul calendario, non con
+/// `Duration`: il cambio d'ora darebbe giorni di 23 o 25 ore.
+String dayAfter(DateTime now, int n) => localDay(DateTime(now.year, now.month, now.day + n));
+
+/// Quanti giorni si possono pianificare: oggi e i 6 successivi.
+const planWindowDays = 7;
+
+/// I giorni pianificabili da [now]: oggi più i 6 successivi, nell'ordine.
+List<String> planWindow(DateTime now) => [for (var n = 0; n < planWindowDays; n++) dayAfter(now, n)];
+
+const _weekdays = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
+
+/// «gio 17/12» per il giorno [day] (YYYY-MM-DD); se non è nel formato giusto lo restituisce com'è.
+/// I nomi dei giorni sono scritti qui: niente `intl`.
+String shortDayLabel(String day) {
+  final match = _dayPattern.firstMatch(day);
+  if (match == null) return day;
+  final date = DateTime(int.parse(match.group(1)!), int.parse(match.group(2)!), int.parse(match.group(3)!));
+  return '${_weekdays[date.weekday - 1]} ${match.group(3)}/${match.group(2)}';
+}
+
 /// «Mai indossato», «Indossato 1 volta» o «Indossato N volte».
 String wearCountLabel(int count) {
   if (count <= 0) return 'Mai indossato';

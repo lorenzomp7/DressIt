@@ -8,6 +8,7 @@ import 'package:dressit/weather/open_meteo.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' show databaseFactoryFfi;
 
 import 'memory_looks.dart';
+import 'memory_plans.dart';
 import 'memory_style_votes.dart';
 import 'memory_wardrobe.dart';
 
@@ -62,9 +63,18 @@ class FakeWeather extends WeatherClient {
   WeatherSummary? summary;
   final List<(double, double)> calls = [];
 
+  /// I giorni chiesti con forecastForDay, con le coordinate.
+  final List<(double, double, String)> dayCalls = [];
+
   @override
   Future<WeatherSummary?> forecast(double lat, double lon) async {
     calls.add((lat, lon));
+    return summary;
+  }
+
+  @override
+  Future<WeatherSummary?> forecastForDay(double lat, double lon, String day) async {
+    dayCalls.add((lat, lon, day));
     return summary;
   }
 }
@@ -97,11 +107,15 @@ AppServices fakeServices({
   WeatherClient? weather,
   MemoryLooks? looks,
   MemoryStyleVotes? votes,
-}) =>
-    AppServices(
-      settings: settings ?? MemorySettings(),
-      weather: weather ?? FakeWeather(null),
-      location: location ?? FakeLocation(LocationResult.negato),
-      looks: looks ?? MemoryLooks(MemoryWardrobe()),
-      votes: votes ?? MemoryStyleVotes(),
-    );
+  MemoryPlans? plans,
+}) {
+  final usedLooks = looks ?? MemoryLooks(MemoryWardrobe());
+  return AppServices(
+    settings: settings ?? MemorySettings(),
+    weather: weather ?? FakeWeather(null),
+    location: location ?? FakeLocation(LocationResult.negato),
+    looks: usedLooks,
+    votes: votes ?? MemoryStyleVotes(),
+    plans: plans ?? MemoryPlans(usedLooks),
+  );
+}

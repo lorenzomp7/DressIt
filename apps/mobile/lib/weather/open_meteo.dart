@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../stylist/weather.dart';
+import '../wear_day.dart';
 
 const _host = 'api.open-meteo.com';
 
@@ -20,12 +21,15 @@ String _coordinate(double value) {
 }
 
 /// L'indirizzo della richiesta: gli stessi parametri di fetchForecast dell'API (valori attuali, giorno e
-/// ore dei prossimi 3 giorni, istanti in secondi UTC), con le coordinate arrotondate a 2 decimali.
-/// Lancia [ArgumentError] se le coordinate non sono finite o sono fuori range (|lat| > 90, |lon| > 180).
-Uri forecastUri(double lat, double lon) {
+/// ore dei prossimi [days] giorni, 3 se non indicato; istanti in secondi UTC), con le coordinate
+/// arrotondate a 2 decimali.
+/// Lancia [ArgumentError] se le coordinate non sono finite o sono fuori range (|lat| > 90, |lon| > 180)
+/// o se [days] non è tra 1 e 16.
+Uri forecastUri(double lat, double lon, {int days = 3}) {
   if (!lat.isFinite || !lon.isFinite || lat.abs() > 90 || lon.abs() > 180) {
     throw ArgumentError('Coordinate non valide: $lat, $lon');
   }
+  if (days < 1 || days > 16) throw ArgumentError('Giorni di previsione non validi: $days');
   return Uri.https(_host, '/v1/forecast', {
     'latitude': _coordinate(lat),
     'longitude': _coordinate(lon),
@@ -34,7 +38,7 @@ Uri forecastUri(double lat, double lon) {
     'hourly': 'temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m',
     'timezone': 'auto',
     'timeformat': 'unixtime',
-    'forecast_days': '3',
+    'forecast_days': '$days',
   });
 }
 
@@ -210,6 +214,123 @@ WeatherSummary? summarizeForecast(Map<String, dynamic> data) {
   return build(event: event, swing: swing);
 }
 
+/// Risposta di Open-Meteo → riepilogo per il giorno [day] (YYYY-MM-DD, ora locale del luogo), per
+/// pianificare un look: è il caso `at` (sorgente «selettore») della versione 1.x, con l'ora scelta fissa
+/// alle 08:00 del giorno. La finestra è di 3 ore dalle 08:00 (o dalla prima ora disponibile dopo), il
+/// rientro fino a 12 ore dopo l'uscita; minima, massima e pioggia sono quelle dell'elemento `daily` di quel
+/// giorno. Non si ripiega mai sul meteo attuale: se il giorno, le ore o l'istante «adesso» (che serve
+/// all'etichetta «domani», «dopodomani») mancano o sono rotti, il risultato è null.
+/// Per «oggi» si usa [summarizeForecast].
+WeatherSummary? summarizeForecastForDay(Map<String, dynamic> data, String day) {
+  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(day)) return null;
+  final offsetSec = (_num(data['utc_offset_seconds']) ?? 0).toInt();
+  final nowSec = _num(_map(data['current'])['time']);
+  if (nowSec == null) return null;
+  final nowLocal = _localKey((nowSec * 1000).round(), offsetSec);
+
+  // L'elemento `daily` di quel giorno.
+  final daily = _map(data['daily']);
+  final dailyTimes = daily['time'];
+  if (dailyTimes is! List) return null;
+  var dayIndex = -1;
+  for (var i = 0; i < dailyTimes.length; i++) {
+    final sec = _num(dailyTimes[i]);
+    if (sec != null && _localKey((sec * 1000).round(), offsetSec).substring(0, 10) == day) {
+      dayIndex = i;
+      break;
+    }
+  }
+  if (dayIndex < 0) return null;
+  num? dailyAt(String key) {
+    final v = daily[key];
+    return v is List && dayIndex < v.length ? _num(v[dayIndex]) : null;
+  }
+
+  final minDay = dailyAt('temperature_2m_min');
+  final maxDay = dailyAt('temperature_2m_max');
+  if (minDay == null || maxDay == null) return null;
+  final precipDay = dailyAt('precipitation_probability_max') ?? 0;
+
+  final hourly = _map(data['hourly']);
+  final times = hourly['time'];
+  if (times is! List || times.isEmpty) return null;
+  final epochs = <int>[];
+  for (final t in times) {
+    final sec = _num(t);
+    if (sec == null) return null;
+    epochs.add((sec * 1000).round());
+  }
+  final n = epochs.length;
+  List<num?>? series(Object? v) => v is List ? [for (final e in v) _num(e)] : null;
+  final temps = series(hourly['temperature_2m']);
+  final apparents = series(hourly['apparent_temperature']);
+  final precips = series(hourly['precipitation_probability']);
+  final codes = series(hourly['weather_code']);
+  final winds = series(hourly['wind_speed_10m']);
+  if ([temps, apparents, precips, codes, winds].any((s) => s != null && s.length < n)) return null;
+
+  // Dalle 08:00 locali del giorno: la prima ora che comincia a quell'ora o dopo (come l'ora scelta della 1.x).
+  final targetKey = '${day}T08:00';
+  var first = -1;
+  for (var i = 0; i < n; i++) {
+    if (_localHour(epochs[i], offsetSec).compareTo(targetKey) >= 0) {
+      first = i;
+      break;
+    }
+  }
+  if (first < 0) return null;
+  // L'ora trovata deve essere ancora di quel giorno.
+  if (_localKey(epochs[first], offsetSec).substring(0, 10) != day) return null;
+
+  final last = (first + _windowHours < n ? first + _windowHours : n) - 1;
+  List<num> pick(List<num?>? s, int to) =>
+      [for (final v in (s ?? const <num?>[]).skip(first).take(to + 1 - first)) ?v];
+  final windowTemps = pick(temps, last);
+  final windowApparent = pick(apparents, last);
+  if (windowTemps.isEmpty || windowApparent.isEmpty) return null;
+
+  final code = _maxOf(pick(codes, last), 0);
+  final startKey = _localHour(epochs[first], offsetSec);
+  final endKey = _localHour(epochs[last] + _hourMs, offsetSec);
+  final event = WeatherEvent(
+    source: 'selettore',
+    label: '${_dayLabel(startKey, nowLocal)} ${_hourOf(startKey)}–${_hourOf(endKey)}',
+    minApparentC: _round(_minOf(windowApparent)),
+    maxApparentC: _round(_maxOf(windowApparent, 0)),
+    precipitationProbability: _round(_maxOf(pick(precips, last), 0)),
+    weatherCode: code.toInt(),
+  );
+
+  // Da quando si esce al rientro: fino a 12 ore, non oltre le 02:00 del giorno dopo, almeno la finestra.
+  final latest = _formatLocalHour(_parseLocalDay(startKey) + 2 * _hourMs + 24 * _hourMs);
+  var swingLast = last;
+  while (swingLast + 1 < n &&
+      epochs[swingLast + 1] <= epochs[first] + _swingHours * _hourMs &&
+      _localHour(epochs[swingLast + 1], offsetSec).compareTo(latest) <= 0) {
+    swingLast++;
+  }
+  final swingApparent = pick(apparents, swingLast);
+  final swing = WeatherSwing(
+    minApparentC: _round(_minOf(swingApparent)),
+    maxApparentC: _round(_maxOf(swingApparent, 0)),
+    precipitationProbability: _round(_maxOf(pick(precips, swingLast), 0)),
+    weatherCode: _maxOf(pick(codes, swingLast), code).toInt(),
+  );
+  return WeatherSummary(
+    // Per un giorno futuro non c'è una temperatura «di adesso»: si mostrano min e max del giorno.
+    temperatureC: null,
+    description: _wmoCodes[code.toInt()] ?? 'variabile',
+    feelsLikeC: _round(windowApparent.first),
+    minC: _round(minDay),
+    maxC: _round(maxDay),
+    precipitationProbability: _round(precipDay),
+    windKmh: _round(_maxOf(pick(winds, last), 0)),
+    weatherCode: code.toInt(),
+    event: event,
+    swing: swing,
+  );
+}
+
 /// La risposta HTTP grezza: stato e corpo.
 class HttpReply {
   const HttpReply(this.status, this.body);
@@ -241,10 +362,29 @@ Future<HttpReply> defaultHttpGet(Uri uri, Duration timeout) async {
 /// Chiede il meteo a Open-Meteo. Il meteo è un di più: ogni errore (rete, stato HTTP, tempo scaduto,
 /// risposta non valida) dà null e non blocca mai le proposte. Non salva né registra nulla.
 class WeatherClient {
-  WeatherClient({HttpFetch? fetch, this.timeout = const Duration(seconds: 5)}) : _fetch = fetch ?? defaultHttpGet;
+  WeatherClient({HttpFetch? fetch, this.timeout = const Duration(seconds: 5), DateTime Function()? now})
+      : _fetch = fetch ?? defaultHttpGet,
+        _now = now ?? DateTime.now;
 
   final HttpFetch _fetch;
   final Duration timeout;
+  final DateTime Function() _now;
+
+  /// Il meteo previsto per il giorno [day] (YYYY-MM-DD, da oggi a 6 giorni dopo). Per oggi è
+  /// [forecast]; per gli altri giorni si chiedono 7 giorni e si legge quello. null se non disponibile
+  /// (anche per un giorno fuori dalla risposta): mai il meteo di adesso al posto di quello del giorno.
+  Future<WeatherSummary?> forecastForDay(double lat, double lon, String day) async {
+    if (day == localDay(_now())) return forecast(lat, lon);
+    try {
+      final reply = await _fetch(forecastUri(lat, lon, days: 7), timeout).timeout(timeout);
+      if (reply.status != 200) return null;
+      final json = jsonDecode(reply.body);
+      if (json is! Map) return null;
+      return summarizeForecastForDay(Map<String, dynamic>.from(json), day);
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<WeatherSummary?> forecast(double lat, double lon) async {
     try {

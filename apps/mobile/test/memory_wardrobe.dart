@@ -31,6 +31,9 @@ class MemoryWardrobe implements LocalWardrobeRepository {
   /// true: listItems lancia un errore.
   bool failList = false;
 
+  /// Quante volte è stato chiamato listItems.
+  int listCalls = 0;
+
   /// Se impostato, saveItem aspetta che si completi (salvataggio lento).
   Completer<void>? saveGate;
 
@@ -39,6 +42,7 @@ class MemoryWardrobe implements LocalWardrobeRepository {
 
   @override
   Future<List<Item>> listItems() async {
+    listCalls++;
     if (failList) throw StateError('lettura non riuscita');
     return items.values.toList().reversed.map(_withWear).toList();
   }

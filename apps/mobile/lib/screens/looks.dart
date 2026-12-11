@@ -5,6 +5,7 @@ import '../models.dart';
 import '../storage/local_looks_repository.dart';
 import 'look.dart';
 import 'undo_snackbar.dart';
+import 'week_plan.dart';
 
 /// I look salvati sul telefono: i preferiti in cima, poi i più recenti. Se ne crea uno dal titolo e poi si
 /// scelgono i capi; dallo stylist se ne salva uno già composto.
@@ -59,6 +60,11 @@ class LooksScreenState extends State<LooksScreen> {
     } catch (_) {
       messenger.showSnackBar(const SnackBar(content: Text('Salvataggio non riuscito. Riprova.')));
     }
+  }
+
+  Future<void> _openWeek() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WeekPlanScreen()));
+    if (mounted) await reload();
   }
 
   Future<void> _open(String id) async {
@@ -130,6 +136,7 @@ class LooksScreenState extends State<LooksScreen> {
             Expanded(
               child: Text('Look', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
             ),
+            IconButton(tooltip: 'Pianifica la settimana', icon: const Icon(Icons.calendar_month_outlined), onPressed: _openWeek),
             if (list != null && list.isNotEmpty)
               IconButton(tooltip: 'Nuovo look', icon: const Icon(Icons.add), onPressed: _create),
           ]),

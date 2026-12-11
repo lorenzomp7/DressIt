@@ -22,8 +22,9 @@ class LocalDatabase {
   /// 4 = colonna `items.status` (stato del capo: disponibile, lavanderia, prestato, archiviato);
   /// 5 = colonne `items.price_cents`, `items.currency`, `items.purchased_on` (prezzo e data d'acquisto);
   /// 6 = colonna `items.stylist_paused` («Non propormelo per ora») e tabelle `style_votes` e
-  /// `style_vote_reasons` (voto di stile delle proposte e dei look, con i motivi).
-  static const version = 6;
+  /// `style_vote_reasons` (voto di stile delle proposte e dei look, con i motivi);
+  /// 7 = tabella `look_plans` (il look pianificato per un giorno della settimana).
+  static const version = 7;
 
   /// Le query devono funzionare con la SQLite di sistema del telefono più vecchio supportato:
   /// il minSdk dell'APK è 26 (tool/min_sdk.py, controllato dal workflow «App Android»): Android 8.0
@@ -156,6 +157,21 @@ class LocalDatabase {
           PRIMARY KEY (vote_id, reason)
         )
       ''');
+    }
+    if (from < 7) {
+      // Solo una tabella e un indice nuovi. Un look per giorno (la chiave è il giorno); se il look viene
+      // cancellato il piano sparisce con lui. Gli utilizzi restano solo in `wear_history`: un piano non
+      // confermato non è un utilizzo.
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS look_plans (
+          planned_on TEXT PRIMARY KEY CHECK (planned_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+          look_id TEXT NOT NULL REFERENCES looks(id) ON DELETE CASCADE,
+          confirmed_at TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+      ''');
+      await db.execute('CREATE INDEX IF NOT EXISTS look_plans_look_idx ON look_plans (look_id)');
     }
   }
 

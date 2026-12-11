@@ -1,4 +1,4 @@
-import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
+import 'package:sqflite/sqflite.dart' show ConflictAlgorithm, DatabaseExecutor;
 
 import '../ids.dart';
 import '../models.dart';
@@ -15,12 +15,14 @@ class LookException implements Exception {
 
 /// Un look appena eliminato, per [LocalLooksRepository.restoreLook]: la riga di `looks` e le righe di
 /// `look_items` com'erano, più gli id dei voti di stile che il look aveva (alla cancellazione il loro
-/// `look_id` diventa NULL; [LocalLooksRepository.restoreLook] li ricollega).
+/// `look_id` diventa NULL; [LocalLooksRepository.restoreLook] li ricollega), più le righe di `look_plans`
+/// (i giorni in cui il look era pianificato: con il look spariscono, [LocalLooksRepository.restoreLook] le rimette).
 class DeletedLook {
-  DeletedLook({required this.row, this.items = const [], this.voteIds = const []});
+  DeletedLook({required this.row, this.items = const [], this.voteIds = const [], this.plans = const []});
   final Map<String, Object?> row;
   final List<Map<String, Object?>> items;
   final List<String> voteIds;
+  final List<Map<String, Object?>> plans;
 
   String get id => row['id']! as String;
   String get title => row['title']! as String;
@@ -156,11 +158,13 @@ class LocalLooksRepository {
       if (rows.isEmpty) return null;
       final items = await txn.query('look_items', where: 'look_id = ?', whereArgs: [id], orderBy: 'position');
       final votes = await txn.query('style_votes', columns: ['id'], where: 'look_id = ?', whereArgs: [id]);
+      final plans = await txn.query('look_plans', where: 'look_id = ?', whereArgs: [id], orderBy: 'planned_on');
       await txn.delete('looks', where: 'id = ?', whereArgs: [id]);
       return DeletedLook(
         row: Map<String, Object?>.of(rows.first),
         items: [for (final item in items) Map<String, Object?>.of(item)],
         voteIds: [for (final vote in votes) vote['id']! as String],
+        plans: [for (final plan in plans) Map<String, Object?>.of(plan)],
       );
     });
   }
@@ -187,6 +191,11 @@ class LocalLooksRepository {
       // I voti del look tornano al look (solo se sono ancora senza look).
       for (final voteId in deleted.voteIds) {
         await txn.rawUpdate('UPDATE style_votes SET look_id = ? WHERE id = ? AND look_id IS NULL', [id, voteId]);
+      }
+      // I giorni pianificati tornano, ma senza sostituire un piano fatto nel frattempo per quel giorno
+      // (la chiave è il giorno: INSERT OR IGNORE lascia il piano nuovo).
+      for (final plan in deleted.plans) {
+        await txn.insert('look_plans', plan, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
       return true;
     });

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app.dart';
 import '../models.dart';
 import '../storage/local_looks_repository.dart';
+import '../storage/local_plans_repository.dart';
 import '../storage/local_wardrobe_repository.dart';
 import '../storage/settings_repository.dart';
 import '../stylist/availability.dart';
@@ -10,6 +11,7 @@ import '../stylist/coverage.dart';
 import '../stylist/weather.dart';
 import '../weather/cities.dart';
 import '../weather/location.dart';
+import '../wear_day.dart';
 import '../widgets/item_card.dart';
 import '../widgets/style_vote.dart';
 
@@ -22,10 +24,15 @@ const _credits = 'Dati meteo: Open-Meteo.com (CC BY 4.0)';
 /// outfit con i capi dell'armadio, composta dalle regole sul telefono: per ogni ruolo il capo messo da
 /// meno tempo. Il permesso di posizione si chiede solo al tocco di «Usa la mia posizione».
 class StylistScreen extends StatefulWidget {
-  const StylistScreen({super.key, required this.onAddItems});
+  const StylistScreen({super.key, required this.onAddItems, this.planDay});
 
   /// «Aggiungi un capo»: apre la sezione Aggiungi.
   final VoidCallback onAddItems;
+
+  /// Se c'è (YYYY-MM-DD) la schermata è una pagina a sé, aperta dalla pianificazione della settimana: il
+  /// meteo è quello previsto per quel giorno e al posto di «Salva come look» c'è «Pianifica per …».
+  /// Senza, è la scheda Stylist di sempre.
+  final String? planDay;
 
   @override
   State<StylistScreen> createState() => StylistScreenState();
@@ -89,6 +96,8 @@ class StylistScreenState extends State<StylistScreen> {
     }
     if (!mounted) return;
     await _loadItems();
+    // Come pagina a sé non c'è nessuna scheda che la mostri chiamando reload(): parte da sola.
+    if (widget.planDay != null) await _reloadNow();
   }
 
   /// Rilegge l'armadio e, se il meteo è vecchio, lo richiede. Non chiede mai il permesso di posizione.
@@ -96,6 +105,10 @@ class StylistScreenState extends State<StylistScreen> {
   Future<void> reload() async {
     await _ready;
     if (!mounted) return;
+    await _reloadNow();
+  }
+
+  Future<void> _reloadNow() async {
     final at = _weatherAt;
     final stale = at == null || DateTime.now().difference(at) > _weatherFreshness;
     final wasFetching = _fetching;
@@ -188,15 +201,20 @@ class StylistScreenState extends State<StylistScreen> {
   }
 
   Future<void> _loadWeather(double lat, double lon, int generation) async {
-    final weather = await _services.weather.forecast(lat, lon);
+    final planDay = widget.planDay;
+    final weather = planDay == null
+        ? await _services.weather.forecast(lat, lon)
+        : await _services.weather.forecastForDay(lat, lon, planDay);
     if (!mounted || generation != _generation) return;
     setState(() {
       _fetching = false;
       _weather = weather;
       _weatherAt = weather == null ? null : DateTime.now();
-      _problem = weather == null
-          ? 'Meteo non disponibile (serve Internet). La proposta non tiene conto del tempo.'
-          : null;
+      _problem = weather != null
+          ? null
+          : (planDay == null
+              ? 'Meteo non disponibile (serve Internet). La proposta non tiene conto del tempo.'
+              : 'Previsione per ${shortDayLabel(planDay)} non disponibile. La proposta non tiene conto del tempo.');
     });
   }
 
@@ -319,6 +337,13 @@ class StylistScreenState extends State<StylistScreen> {
         Text(_credits, style: TextStyle(fontSize: 12, color: muted)),
       ];
     }
+    final planDay = widget.planDay;
+    if (planDay != null) {
+      return Scaffold(
+        appBar: AppBar(title: Text('Proposta per ${shortDayLabel(planDay)}')),
+        body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: body)),
+      );
+    }
     return SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(16),
@@ -349,9 +374,13 @@ class StylistScreenState extends State<StylistScreen> {
       ));
     } else if (weather != null) {
       final now = weather.temperatureC ?? weather.feelsLikeC;
+      final planDay = widget.planDay;
+      // Per un giorno futuro non c'è una temperatura di adesso: si dice per quale giorno è la previsione.
+      final headline = planDay == null
+          ? '$now °C${weather.description == null ? '' : ', ${weather.description}'}'
+          : '${weather.event?.label ?? shortDayLabel(planDay)}${weather.description == null ? '' : ', ${weather.description}'}';
       children
-        ..add(Text('$now °C${weather.description == null ? '' : ', ${weather.description}'}',
-            style: theme.textTheme.titleMedium))
+        ..add(Text(headline, style: theme.textTheme.titleMedium))
         ..add(Text(
           'Percepiti ${weather.feelsLikeC} °C · min ${weather.minC} / max ${weather.maxC} °C · '
           'pioggia ${weather.precipitationProbability}%',
@@ -416,6 +445,55 @@ class StylistScreenState extends State<StylistScreen> {
       icon: Icon(saved ? Icons.check : Icons.bookmark_add_outlined),
       label: Text(saved ? 'Look salvato' : 'Salva come look'),
     );
+  }
+
+  Widget _planButton(List<Item> outfit, String day) => FilledButton.icon(
+        onPressed: _savingLook ? null : () => _planOutfit(outfit, day),
+        icon: const Icon(Icons.event_available),
+        label: Text('Pianifica per ${shortDayLabel(day)}'),
+      );
+
+  /// Crea il look della proposta (origine «stylist»), lo pianifica per [day] e chiude la pagina. Se la
+  /// pianificazione non riesce prova a togliere il look appena creato, per non lasciarne uno che nessuno ha chiesto.
+  Future<void> _planOutfit(List<Item> outfit, String day) async {
+    if (_savingLook) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final plans = _services.plans;
+    final looks = _services.looks;
+    setState(() => _savingLook = true);
+    Look? created;
+    try {
+      created = await looks.createLook(
+        title: 'Look dello stylist per ${shortDayLabel(day)}',
+        itemIds: [for (final item in outfit) item.id],
+        source: lookSourceStylist,
+      );
+      await plans.planLook(day, created.id);
+      if (!mounted) return;
+      navigator.pop(true);
+    } on PlanException catch (e) {
+      await _discardCreated(looks, created);
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted) setState(() => _savingLook = false);
+    } on LookException catch (e) {
+      await _discardCreated(looks, created);
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted) setState(() => _savingLook = false);
+    } catch (_) {
+      await _discardCreated(looks, created);
+      messenger.showSnackBar(const SnackBar(content: Text('Pianificazione non riuscita. Riprova.')));
+      if (mounted) setState(() => _savingLook = false);
+    }
+  }
+
+  Future<void> _discardCreated(LocalLooksRepository looks, Look? created) async {
+    if (created == null) return;
+    try {
+      await looks.deleteLook(created.id);
+    } catch (_) {
+      // Il look resta tra quelli salvati: si può cancellare dalla scheda Look.
+    }
   }
 
   /// Salva la proposta nei look (origine «stylist», gli stessi capi). Una proposta già salvata non si
@@ -490,18 +568,24 @@ class StylistScreenState extends State<StylistScreen> {
     final outfit = cov.possible
         ? composeOutfit(cov.eligible, cov.rules, rescuedIds: cov.rescuedIds)
         : const <Item>[];
+    final planDay = widget.planDay;
     return [
-      Text('La proposta di oggi', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+      Text(planDay == null ? 'La proposta di oggi' : 'La proposta per ${shortDayLabel(planDay)}',
+          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
       const SizedBox(height: 8),
       if (outfit.isNotEmpty) ...[
         Text('Ti propongo questi capi, tra quelli che metti da più tempo.', style: TextStyle(color: muted)),
         const SizedBox(height: 8),
         for (final item in outfit) _OutfitRow(item: item),
-        _saveLookButton(outfit),
-        StyleVoteBar(
-          vote: _voteKey == _outfitKey(outfit) ? _vote : null,
-          onChanged: (liked, reasons) => _voteOutfit(outfit, liked, reasons),
-        ),
+        if (planDay != null)
+          _planButton(outfit, planDay)
+        else ...[
+          _saveLookButton(outfit),
+          StyleVoteBar(
+            vote: _voteKey == _outfitKey(outfit) ? _vote : null,
+            onChanged: (liked, reasons) => _voteOutfit(outfit, liked, reasons),
+          ),
+        ],
       ],
       if (cov.message != null) ...[
         const SizedBox(height: 8),

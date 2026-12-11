@@ -31,6 +31,48 @@ void main() {
     expect(wearCountLabel(37), 'Indossato 37 volte');
   });
 
+  group('dayAfter, planWindow, shortDayLabel', () {
+    test('dayAfter conta sul calendario: fine mese, fine anno, anno bisestile', () {
+      expect(dayAfter(DateTime(2026, 12, 11, 23, 59), 0), '2026-12-11');
+      expect(dayAfter(DateTime(2026, 12, 11), 1), '2026-12-12');
+      expect(dayAfter(DateTime(2026, 12, 28), 6), '2027-01-03');
+      expect(dayAfter(DateTime(2026, 11, 29), 2), '2026-12-01');
+      expect(dayAfter(DateTime(2028, 2, 28), 1), '2028-02-29');
+      expect(dayAfter(DateTime(2026, 2, 28), 1), '2026-03-01');
+    });
+
+    test('dayAfter a cavallo del cambio d\'ora: sempre il giorno dopo', () {
+      expect(dayAfter(DateTime(2026, 10, 24, 23, 30), 1), '2026-10-25');
+      expect(dayAfter(DateTime(2026, 10, 25, 0, 30), 1), '2026-10-26');
+      expect(dayAfter(DateTime(2026, 3, 28, 23, 30), 1), '2026-03-29');
+      expect(dayAfter(DateTime(2026, 3, 29, 12), 1), '2026-03-30');
+      expect(dayAfter(DateTime(2026, 10, 20), 7), '2026-10-27');
+    });
+
+    test('planWindow: 7 giorni da oggi in ordine, senza ieri', () {
+      final days = planWindow(DateTime(2026, 12, 11, 9));
+      expect(days, ['2026-12-11', '2026-12-12', '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17']);
+      expect(days, isNot(contains('2026-12-10')));
+      expect(planWindow(DateTime(2026, 12, 29)).last, '2027-01-04');
+    });
+
+    test('shortDayLabel: giorno della settimana e gg/mm', () {
+      expect(shortDayLabel('2026-12-17'), 'gio 17/12');
+      expect(shortDayLabel('2026-12-11'), 'ven 11/12');
+      expect(shortDayLabel('2026-12-12'), 'sab 12/12');
+      expect(shortDayLabel('2026-12-13'), 'dom 13/12');
+      expect(shortDayLabel('2026-12-14'), 'lun 14/12');
+      expect(shortDayLabel('2026-12-15'), 'mar 15/12');
+      expect(shortDayLabel('2026-12-16'), 'mer 16/12');
+      expect(shortDayLabel('2027-01-03'), 'dom 03/01');
+    });
+
+    test('shortDayLabel con un formato diverso restituisce il testo com\'è', () {
+      expect(shortDayLabel('domani'), 'domani');
+      expect(shortDayLabel(''), '');
+    });
+  });
+
   group('lastWornLabel', () {
     final now = DateTime(2026, 12, 11, 9, 30);
 

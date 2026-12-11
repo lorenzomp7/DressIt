@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'screens/home.dart';
 import 'storage/local_looks_repository.dart';
+import 'storage/local_plans_repository.dart';
 import 'storage/local_style_votes_repository.dart';
 import 'storage/local_wardrobe_repository.dart';
 import 'storage/settings_repository.dart';
@@ -101,6 +102,7 @@ class AppServices {
     required this.location,
     required this.looks,
     required this.votes,
+    required this.plans,
   });
 
   final SettingsRepository settings;
@@ -111,6 +113,9 @@ class AppServices {
   /// I voti di stile (pollice su e giù) delle proposte e dei look.
   final LocalStyleVotesRepository votes;
 
+  /// I look pianificati per i giorni della settimana.
+  final LocalPlansRepository plans;
+
   /// Impostazioni e look nel database del telefono, meteo di Open-Meteo, posizione approssimativa di Android.
   factory AppServices.onThisPhone(LocalWardrobeRepository wardrobe) => AppServices(
         settings: SettingsRepository(wardrobe.database),
@@ -118,6 +123,7 @@ class AppServices {
         location: AndroidLocationSource(),
         looks: LocalLooksRepository(wardrobe.database),
         votes: LocalStyleVotesRepository(wardrobe.database),
+        plans: LocalPlansRepository(wardrobe.database),
       );
 }
 

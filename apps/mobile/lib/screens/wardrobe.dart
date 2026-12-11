@@ -5,8 +5,10 @@ import 'package:flutter/services.dart';
 
 import '../app.dart';
 import '../models.dart';
+import '../storage/local_plans_repository.dart';
 import '../storage/local_wardrobe_repository.dart';
 import '../wardrobe_filter.dart';
+import '../wear_day.dart';
 import '../widgets/item_card.dart';
 import '../widgets/loading_skeleton.dart';
 import 'about.dart';
@@ -16,10 +18,13 @@ import 'undo_snackbar.dart';
 import 'worn_today.dart';
 
 class WardrobeScreen extends StatefulWidget {
-  const WardrobeScreen({super.key, required this.onAddFirst});
+  /// [now] serve ai test per fissare l'orologio.
+  const WardrobeScreen({super.key, required this.onAddFirst, this.now});
 
   /// «Aggiungi il primo capo» con l'armadio vuoto: apre la sezione Aggiungi.
   final VoidCallback onAddFirst;
+
+  final DateTime Function()? now;
 
   @override
   State<WardrobeScreen> createState() => WardrobeScreenState();
@@ -34,8 +39,20 @@ class WardrobeScreenState extends State<WardrobeScreen> {
   WardrobeSort _sort = WardrobeSort.recenti;
   final _searchController = TextEditingController();
 
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // Tornando all'app il giorno dopo si rilegge solo il piano di oggi; lo stesso giorno non si rilegge nulla.
+    _lifecycle = AppLifecycleListener(onResume: () {
+      if (mounted && _items != null && _today() != _planDay) _loadPlan();
+    });
+  }
+
   @override
   void dispose() {
+    _lifecycle.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -170,8 +187,126 @@ class WardrobeScreenState extends State<WardrobeScreen> {
     if (_items == null && _error == null) reload();
   }
 
+  /// Il look in programma per oggi, se c'è. Il giorno si calcola a ogni lettura e la conferma usa quello
+  /// stesso giorno; se nel frattempo è cambiato (mezzanotte) la conferma non scrive e rilegge.
+  /// Se la lettura fallisce il riquadro non compare.
+  LookPlan? _plan;
+  String? _planDay;
+  bool _confirming = false;
+
+  String _today() => localDay((widget.now ?? DateTime.now)());
+
+  Future<void> _loadPlan() async {
+    final day = _today();
+    LookPlan? plan;
+    try {
+      final plans = ServicesScope.of(context).plans;
+      plan = await plans.planFor(day);
+    } catch (_) {
+      plan = null;
+    }
+    if (!mounted) return;
+    setState(() {
+      _plan = plan;
+      _planDay = day;
+    });
+  }
+
+  /// Gli id dei capi del look che si possono segnare: ancora nell'armadio e non archiviati, come in
+  /// «Oggi ho indossato».
+  Set<String> _wearable(LookPlan plan, Iterable<Item> items) {
+    final active = {
+      for (final i in items)
+        if (i.status != itemStatusArchiviato) i.id,
+    };
+    return {
+      for (final item in plan.look.items)
+        if (item.itemId != null && active.contains(item.itemId)) item.itemId!,
+    };
+  }
+
+  /// «Confermo»: segna come indossati i capi del look rimasti nell'armadio e non archiviati (mai ne toglie)
+  /// e poi segna il piano come confermato. Se la seconda parte fallisce, riprovare non crea doppioni: lo
+  /// storico ha una riga sola per capo e giorno. Il messaggio conta i capi davvero scritti.
+  Future<void> _confirmPlan() async {
+    final plan = _plan;
+    final day = _planDay;
+    if (plan == null || day == null || _confirming) return;
+    if (_today() != day) {
+      await reload();
+      return;
+    }
+    final wardrobe = WardrobeScope.of(context);
+    final plans = ServicesScope.of(context).plans;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _confirming = true);
+    try {
+      final ids = _wearable(plan, await wardrobe.listItems());
+      if (ids.isEmpty) {
+        if (!mounted) return;
+        setState(() => _confirming = false);
+        await reload();
+        return;
+      }
+      final r = await wardrobe.setWornOn(day, add: ids, remove: const {});
+      final confirmed = await plans.confirmPlan(day);
+      final message = r.added > 0
+          ? (r.added == 1 ? 'Segnato 1 capo per oggi' : 'Segnati ${r.added} capi per oggi')
+          : (confirmed ? null : 'Look già confermato');
+      if (message != null) messenger.showSnackBar(SnackBar(content: Text(message)));
+      if (!mounted) return;
+      setState(() => _confirming = false);
+      await reload();
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text('Conferma non riuscita. Riprova.')));
+      if (mounted) setState(() => _confirming = false);
+    }
+  }
+
+  Widget _planCard(ThemeData theme, LookPlan plan) {
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final names = [for (final i in plan.look.items) i.deleted ? 'Capo eliminato: ${i.name}' : i.name];
+    final canConfirm = _wearable(plan, _items ?? const <Item>[]).isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('In programma oggi: «${plan.look.title}»', style: const TextStyle(fontWeight: FontWeight.w600)),
+              if (names.isNotEmpty) Text(names.join(', '), style: TextStyle(color: muted)),
+              const SizedBox(height: 8),
+              if (plan.confirmed)
+                Row(children: [
+                  Icon(Icons.check_circle_outline, size: 20, color: theme.colorScheme.primary),
+                  const SizedBox(width: 8),
+                  const Expanded(child: Text('Look di oggi confermato')),
+                ])
+              else ...[
+                if (!canConfirm)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text('Il look non ha più capi da segnare (eliminati o archiviati): scegline un altro dalla pianificazione.',
+                        style: TextStyle(color: muted)),
+                  ),
+                FilledButton(
+                  onPressed: canConfirm && !_confirming ? _confirmPlan : null,
+                  child: const Text('Confermo'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> reload() async {
     final repository = WardrobeScope.of(context);
+    unawaited(_loadPlan());
     try {
       final items = await repository.listItems();
       if (mounted) {
@@ -265,6 +400,7 @@ class WardrobeScreenState extends State<WardrobeScreen> {
                 ),
               ),
             ),
+            if (_plan != null) SliverToBoxAdapter(child: _planCard(theme, _plan!)),
             if (_error != null)
               SliverPadding(
                 padding: const EdgeInsets.all(16),

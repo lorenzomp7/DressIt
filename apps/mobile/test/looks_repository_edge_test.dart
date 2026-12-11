@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dressit/models.dart';
 import 'package:dressit/storage/local_database.dart';
 import 'package:dressit/storage/local_looks_repository.dart';
+import 'package:dressit/storage/local_plans_repository.dart';
 import 'package:dressit/storage/local_wardrobe_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' show databaseFactoryFfi, sqfliteFfiInit;
@@ -213,5 +214,48 @@ void main() {
     await looks.deleteLook(look.id);
     expect(await count('look_items'), 0);
     expect(await count('items'), 3);
+  });
+
+  group('piani della settimana', () {
+    late LocalPlansRepository plans;
+
+    setUp(() {
+      plans = LocalPlansRepository(database, now: () => DateTime(2026, 12, 11, 9));
+    });
+
+    test('removeLook e restoreLook rimettono i giorni pianificati', () async {
+      final look = await looks.createLook(title: 'Uno', itemIds: ['a', 'b']);
+      await plans.planLook('2026-12-12', look.id);
+      await plans.planLook('2026-12-14', look.id);
+      final deleted = (await looks.removeLook(look.id))!;
+      expect(deleted.plans.map((p) => p['planned_on']), ['2026-12-12', '2026-12-14']);
+      expect(await count('look_plans'), 0);
+
+      expect(await looks.restoreLook(deleted), isTrue);
+      expect([for (final p in await plans.plansBetween('2026-12-11', '2026-12-17')) p.day], ['2026-12-12', '2026-12-14']);
+      expect((await plans.planFor('2026-12-12'))!.look.id, look.id);
+    });
+
+    test('restoreLook non sostituisce un piano fatto nel frattempo per quel giorno', () async {
+      final look = await looks.createLook(title: 'Uno', itemIds: ['a']);
+      final other = await looks.createLook(title: 'Altro', itemIds: ['b']);
+      await plans.planLook('2026-12-12', look.id);
+      await plans.planLook('2026-12-13', look.id);
+      final deleted = (await looks.removeLook(look.id))!;
+      await plans.planLook('2026-12-12', other.id);
+
+      expect(await looks.restoreLook(deleted), isTrue);
+      expect((await plans.planFor('2026-12-12'))!.look.id, other.id);
+      expect((await plans.planFor('2026-12-13'))!.look.id, look.id);
+    });
+
+    test('un piano già confermato torna confermato', () async {
+      final look = await looks.createLook(title: 'Uno', itemIds: ['a']);
+      await plans.planLook('2026-12-11', look.id);
+      await plans.confirmPlan('2026-12-11');
+      final deleted = (await looks.removeLook(look.id))!;
+      await looks.restoreLook(deleted);
+      expect((await plans.planFor('2026-12-11'))!.confirmed, isTrue);
+    });
   });
 }
