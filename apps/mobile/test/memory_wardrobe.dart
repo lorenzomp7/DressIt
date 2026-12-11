@@ -62,12 +62,53 @@ class MemoryWardrobe implements LocalWardrobeRepository {
     return items.remove(id) != null;
   }
 
-  @override
-  Future<bool> markWorn(String itemId, String day) => throw UnimplementedError();
+  /// I giorni indossati: id del capo -> giorni YYYY-MM-DD.
+  final Map<String, Set<String>> wear = {};
+
+  /// true: markWorn, unmarkWorn, wornOn e setWornOn lanciano un errore.
+  bool failWear = false;
+
+  /// Gli argomenti di ogni chiamata a setWornOn: (giorno, add, remove).
+  final List<(String, Set<String>, Set<String>)> setWornOnCalls = [];
 
   @override
-  Future<bool> unmarkWorn(String itemId, String day) => throw UnimplementedError();
+  Future<bool> markWorn(String itemId, String day) async {
+    if (failWear) throw StateError('storico non scrivibile');
+    if (!items.containsKey(itemId)) return false;
+    return wear.putIfAbsent(itemId, () => {}).add(day);
+  }
 
   @override
-  Future<List<String>> wearDays(String itemId) => throw UnimplementedError();
+  Future<bool> unmarkWorn(String itemId, String day) async {
+    if (failWear) throw StateError('storico non scrivibile');
+    return wear[itemId]?.remove(day) ?? false;
+  }
+
+  @override
+  Future<List<String>> wearDays(String itemId) async => (wear[itemId]?.toList() ?? <String>[])..sort((a, b) => b.compareTo(a));
+
+  @override
+  Future<Set<String>> wornOn(String day) async {
+    if (failWear) throw StateError('storico non leggibile');
+    return {
+      for (final entry in wear.entries)
+        if (entry.value.contains(day)) entry.key,
+    };
+  }
+
+  @override
+  Future<({int added, int removed})> setWornOn(String day,
+      {required Set<String> add, required Set<String> remove}) async {
+    setWornOnCalls.add((day, {...add}, {...remove}));
+    if (failWear) throw StateError('storico non scrivibile');
+    var added = 0;
+    var removed = 0;
+    for (final id in add) {
+      if (items.containsKey(id) && wear.putIfAbsent(id, () => {}).add(day)) added++;
+    }
+    for (final id in remove) {
+      if (wear[id]?.remove(day) ?? false) removed++;
+    }
+    return (added: added, removed: removed);
+  }
 }

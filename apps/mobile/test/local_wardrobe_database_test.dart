@@ -158,6 +158,61 @@ void main() {
     expect(await historyRows(), 0);
   });
 
+  test('setWornOn aggiunge e toglie in una volta; wornOn e lastWornAt restano coerenti', () async {
+    await repository.saveItem(testItem('a'));
+    await repository.saveItem(testItem('b'));
+    await repository.saveItem(testItem('c'));
+    await repository.markWorn('b', '2026-12-11');
+    await repository.markWorn('b', '2026-12-01');
+
+    final result = await repository.setWornOn('2026-12-11', add: {'a', 'c'}, remove: {'b'});
+    expect(result, (added: 2, removed: 1));
+    expect(await repository.wornOn('2026-12-11'), {'a', 'c'});
+    expect((await repository.getItem('a'))!.lastWornAt, '2026-12-11');
+    expect((await repository.getItem('b'))!.lastWornAt, '2026-12-01');
+    expect(await repository.wearDays('b'), ['2026-12-01']);
+  });
+
+  test('setWornOn è idempotente e ignora gli id inesistenti', () async {
+    await repository.saveItem(testItem('a'));
+    expect(await repository.setWornOn('2026-12-11', add: {'a', 'manca'}, remove: {'altro'}), (added: 1, removed: 0));
+    expect(await repository.setWornOn('2026-12-11', add: {'a', 'manca'}, remove: {'altro'}), (added: 0, removed: 0));
+    expect(await repository.wornOn('2026-12-11'), {'a'});
+    expect(await historyRows(), 1);
+    expect(await repository.wornOn('2026-12-12'), isEmpty);
+  });
+
+  test('setWornOn e wornOn con un giorno non valido lanciano ArgumentError senza scrivere', () async {
+    await repository.saveItem(testItem('a'));
+    for (final day in ['2026-02-30', '2026-1-01', '', '2026-12-09T00:00:00']) {
+      await expectLater(repository.setWornOn(day, add: {'a'}, remove: {}), throwsArgumentError, reason: day);
+      await expectLater(repository.wornOn(day), throwsArgumentError, reason: day);
+    }
+    expect(await historyRows(), 0);
+  });
+
+  test('setWornOn non tocca updated_at né lo stato del capo', () async {
+    await repository.saveItem(testItem('a', {'status': 'lavanderia'}));
+    final db = await database.instance;
+    await db.update('items', {'updated_at': '2020-01-01T00:00:00.000Z'}, where: 'id = ?', whereArgs: ['a']);
+
+    await repository.setWornOn('2026-12-11', add: {'a'}, remove: {});
+    await repository.setWornOn('2026-12-11', add: {}, remove: {'a'});
+    await repository.setWornOn('2026-12-11', add: {'a'}, remove: {});
+
+    final row = (await db.query('items', where: 'id = ?', whereArgs: ['a'])).single;
+    expect(row['updated_at'], '2020-01-01T00:00:00.000Z');
+    expect(row['status'], itemStatusLavanderia);
+  });
+
+  test('i giorni segnati con setWornOn si cancellano con il capo', () async {
+    await repository.saveItem(testItem('a'));
+    await repository.setWornOn('2026-12-11', add: {'a'}, remove: {});
+    expect(await repository.deleteItem('a'), isTrue);
+    expect(await historyRows(), 0);
+    expect(await repository.wornOn('2026-12-11'), isEmpty);
+  });
+
   test('cancellare un capo cancella storico e foto nella cartella delle foto', () async {
     final photo = File(p.join(photos.path, 'a.jpg'))..writeAsStringSync('foto');
     await repository.saveItem(testItem('a'), imagePath: photo.path);

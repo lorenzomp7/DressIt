@@ -6,6 +6,7 @@ import '../widgets/item_card.dart';
 import '../widgets/loading_skeleton.dart';
 import 'about.dart';
 import 'item.dart';
+import 'worn_today.dart';
 
 /// Valore del filtro per il chip «Archiviati»: non è una categoria.
 const _archivedFilter = 'archiviati';
@@ -57,6 +58,11 @@ class WardrobeScreenState extends State<WardrobeScreen> {
     reload();
   }
 
+  Future<void> _openWornToday() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WornTodayScreen()));
+    reload();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -92,6 +98,12 @@ class WardrobeScreenState extends State<WardrobeScreen> {
                       child: Text('Il tuo armadio',
                           style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
                     ),
+                    if (active.isNotEmpty)
+                      IconButton(
+                        icon: const Icon(Icons.event_available),
+                        tooltip: 'Oggi ho indossato',
+                        onPressed: _openWornToday,
+                      ),
                     IconButton(
                       icon: const Icon(Icons.info_outline),
                       tooltip: 'Informazioni',

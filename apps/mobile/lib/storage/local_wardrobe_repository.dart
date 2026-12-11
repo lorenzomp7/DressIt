@@ -125,6 +125,37 @@ class LocalWardrobeRepository {
     return removed > 0;
   }
 
+  /// Gli id dei capi segnati come indossati nel giorno [day] (YYYY-MM-DD).
+  /// Può includere id di capi archiviati: chi mostra l'elenco (la schermata «Oggi ho indossato») li filtra.
+  Future<Set<String>> wornOn(String day) async {
+    _checkDay(day);
+    final db = await database.instance;
+    final rows = await db.query('wear_history', columns: ['item_id'], where: 'worn_on = ?', whereArgs: [day]);
+    return rows.map((row) => row['item_id']! as String).toSet();
+  }
+
+  /// Segna ([add]) e toglie ([remove]) il giorno [day] (YYYY-MM-DD) a più capi in una sola transazione:
+  /// o si scrive tutto o niente. Gli id inesistenti si ignorano, i giorni già segnati non si duplicano.
+  /// Restituisce quante righe sono state davvero aggiunte e tolte. Non cambia updated_at né lo stato dei capi.
+  /// Niente UPSERT (la SQLite di Android 7 è la 3.18): INSERT OR IGNORE da una SELECT sugli id esistenti.
+  Future<({int added, int removed})> setWornOn(String day,
+      {required Set<String> add, required Set<String> remove}) async {
+    _checkDay(day);
+    final db = await database.instance;
+    return db.transaction<({int added, int removed})>((txn) async {
+      var added = 0;
+      var removed = 0;
+      for (final id in add) {
+        added += await txn.rawUpdate(
+            'INSERT OR IGNORE INTO wear_history (item_id, worn_on) SELECT id, ? FROM items WHERE id = ?', [day, id]);
+      }
+      for (final id in remove) {
+        removed += await txn.delete('wear_history', where: 'item_id = ? AND worn_on = ?', whereArgs: [id, day]);
+      }
+      return (added: added, removed: removed);
+    });
+  }
+
   Future<List<String>> wearDays(String itemId) async {
     final db = await database.instance;
     final rows = await db.query('wear_history', columns: ['worn_on'], where: 'item_id = ?', whereArgs: [itemId], orderBy: 'worn_on DESC');

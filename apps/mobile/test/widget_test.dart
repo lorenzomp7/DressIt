@@ -81,6 +81,24 @@ void main() {
     expect(find.text('Il tuo armadio'), findsOneWidget);
   });
 
+  testWidgets('«Oggi ho indossato» dall\'armadio: spunta, Salva, si torna all\'armadio', (tester) async {
+    final wardrobe = twoItems();
+    await tester.pumpWidget(DressItApp(wardrobe: wardrobe, services: fakeServices()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Oggi ho indossato'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(CheckboxListTile), matching: find.text('Sneaker')));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Salva'));
+    await tester.pumpAndSettle();
+
+    expect(wardrobe.setWornOnCalls, hasLength(1));
+    expect(wardrobe.setWornOnCalls.single.$2, {'2'});
+    expect(find.text('Segnato 1 capo per oggi'), findsOneWidget);
+    expect(find.text('Il tuo armadio'), findsOneWidget);
+  });
+
   testWidgets('armadio vuoto: invito ad aggiungere il primo capo', (tester) async {
     await tester.pumpWidget(DressItApp(wardrobe: MemoryWardrobe(), services: fakeServices()));
     await tester.pumpAndSettle();

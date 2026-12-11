@@ -77,6 +77,11 @@ void main() {
     expect(privacy, isNot(contains('posizione precisa')));
   });
 
+  test('la pagina privacy elenca, in italiano e in inglese, i giorni indossati tra i dati sul telefono', () {
+    expect(privacy, contains('i giorni in cui segni di aver indossato un capo'));
+    expect(privacy, contains('the days on which you mark a garment as worn'));
+  });
+
   test('finché pubspec.yaml e tool/prepara_android.sh non hanno ML Kit, Google Sign-In e Drive, backup e AI sono «in arrivo» nell\'informativa', () {
     final sources = [
       File('pubspec.yaml').readAsStringSync(),
