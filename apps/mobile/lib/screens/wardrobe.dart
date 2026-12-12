@@ -9,6 +9,7 @@ import '../ready_looks.dart';
 import '../storage/local_looks_repository.dart';
 import '../storage/local_plans_repository.dart';
 import '../storage/local_wardrobe_repository.dart';
+import '../stylist/versatility.dart';
 import '../stylist/weather.dart';
 import '../today_weather.dart';
 import '../wardrobe_filter.dart';
@@ -79,7 +80,21 @@ class WardrobeScreenState extends State<WardrobeScreen> {
   void _setQuery(String query) => setState(() => _filter = _filter.copyWith(query: query));
 
   void _clearPanelFilters() =>
-      _filter = _filter.copyWith(statuses: {}, seasons: {}, warmthMin: 1, warmthMax: 5);
+      _filter = _filter.copyWith(statuses: {}, seasons: {}, warmthMin: 1, warmthMax: 5, orphansOnly: false);
+
+  // Le combinazioni per capo si calcolano solo con «Più versatili» o «Capi orfani» attivi e restano in
+  // memoria finché non si rilegge l'armadio.
+  Map<String, int?> _versatility = const {};
+  List<Item>? _versatilityItems;
+
+  Map<String, int?> _combinationsFor(List<Item> items) {
+    if (_sort != WardrobeSort.versatili && !_filter.orphansOnly) return _versatility;
+    if (!identical(items, _versatilityItems)) {
+      _versatility = computeVersatility(items).counts;
+      _versatilityItems = items;
+    }
+    return _versatility;
+  }
 
   /// «Azzera filtri»: stato, stagione, calore e ricerca; la categoria resta.
   void _resetAll() {
@@ -168,8 +183,27 @@ class WardrobeScreenState extends State<WardrobeScreen> {
                         selected: _sort == WardrobeSort.costoPerUtilizzo,
                         onSelected: (_) => change(() => _sort = WardrobeSort.costoPerUtilizzo),
                       ),
+                      ChoiceChip(
+                        label: const Text('Più versatili'),
+                        selected: _sort == WardrobeSort.versatili,
+                        onSelected: (_) => change(() => _sort = WardrobeSort.versatili),
+                      ),
                     ],
                   ),
+                  if (!archivedView) ...[
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilterChip(
+                          label: const Text('Capi orfani'),
+                          selected: _filter.orphansOnly,
+                          onSelected: (on) => change(() => _filter = _filter.copyWith(orphansOnly: on)),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   Text('Calore: da ${_filter.warmthMin} a ${_filter.warmthMax}', style: theme.textTheme.titleSmall),
                   RangeSlider(
@@ -494,7 +528,9 @@ class WardrobeScreenState extends State<WardrobeScreen> {
     final archived = all.where((i) => i.status == itemStatusArchiviato).toList();
     final active = all.where((i) => i.status != itemStatusArchiviato).toList();
     final categories = <String>{for (final i in active) i.category}.toList();
-    final visible = sortWardrobe(filterWardrobe(all, _filter), _sort);
+    final combinations = _combinationsFor(all);
+    final visible = sortWardrobe(filterWardrobe(all, _filter, combinations: combinations), _sort,
+        combinations: combinations);
 
     return SafeArea(
       child: RefreshIndicator(

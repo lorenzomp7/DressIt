@@ -72,6 +72,28 @@ void main() {
     expect(ids(items, const WardrobeFilter(query: 'zzz')), isEmpty);
   });
 
+  test('capi orfani: da 0 a 2 combinazioni, 3 no, senza conteggio no', () {
+    final items = [item('a'), item('b'), item('c'), item('d'), item('e'), item('f', status: 'archiviato')];
+    final combinations = <String, int?>{'a': 0, 'b': 2, 'c': 3, 'd': null, 'f': 1};
+    const f = WardrobeFilter(orphansOnly: true);
+    expect(filterWardrobe(items, f, combinations: combinations).map((i) => i.id), ['a', 'b']);
+    // Senza il filtro passano tutti i non archiviati.
+    expect(filterWardrobe(items, const WardrobeFilter(), combinations: combinations).length, 5);
+    // In vista Archiviati il filtro è ignorato.
+    expect(
+        filterWardrobe(items, f.copyWith(category: wardrobeFilterArchived), combinations: combinations)
+            .map((i) => i.id),
+        ['f']);
+  });
+
+  test('capi orfani: conta in activeCount (non in Archiviati), copyWith lo conserva', () {
+    expect(const WardrobeFilter(orphansOnly: true).activeCount, 1);
+    expect(const WardrobeFilter(orphansOnly: true, seasons: {'summer'}).activeCount, 2);
+    expect(const WardrobeFilter(orphansOnly: true, category: wardrobeFilterArchived).activeCount, 0);
+    expect(const WardrobeFilter(orphansOnly: true).copyWith(query: 'a').orphansOnly, isTrue);
+    expect(const WardrobeFilter(orphansOnly: true).copyWith(orphansOnly: false).orphansOnly, isFalse);
+  });
+
   test('normalizeSearch', () {
     expect(normalizeSearch('  Città  É\tÙ  '), 'citta e u');
     expect(normalizeSearch('Perché'), 'perche');

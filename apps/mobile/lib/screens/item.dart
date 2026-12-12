@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../app.dart';
 import '../cost_per_wear.dart';
 import '../models.dart';
+import '../storage/local_wardrobe_repository.dart';
+import '../stylist/versatility.dart';
 import '../wear_day.dart';
 import '../wear_weather.dart';
 import '../widgets/item_card.dart';
@@ -33,6 +35,8 @@ class _ItemScreenState extends State<ItemScreen> {
 
   /// I giorni indossati con il meteo di quel giorno (se salvato), dal più recente; null se non letti.
   List<({String day, WearWeather? weather})>? _wearWeather;
+  /// Le combinazioni di tutto l'armadio (dati salvati); null se non lette.
+  Versatility? _versatility;
   String? _error;
   bool _saving = false;
   bool _saved = false;
@@ -113,17 +117,30 @@ class _ItemScreenState extends State<ItemScreen> {
           weather = null;
         }
       }
+      // Anche le combinazioni sono un di più: se la lista non si legge la sezione non compare.
+      Versatility? versatility;
+      if (i != null) versatility = await _readVersatility(repository);
       if (!mounted) return;
       setState(() {
         if (i == null) {
           _error = 'Capo non trovato.';
         } else {
           _wearWeather = weather;
+          _versatility = versatility;
           _fill(i);
         }
       });
     } catch (_) {
       if (mounted) setState(() => _error = 'Impossibile leggere il capo.');
+    }
+  }
+
+  /// Le combinazioni di tutto l'armadio, null se la lista non si legge.
+  Future<Versatility?> _readVersatility(LocalWardrobeRepository repository) async {
+    try {
+      return computeVersatility(await repository.listItems());
+    } catch (_) {
+      return null;
     }
   }
 
@@ -198,11 +215,14 @@ class _ItemScreenState extends State<ItemScreen> {
       await repository.saveItem(draft);
       // Si rilegge dal database: la scheda mostra quello che c'è davvero salvato.
       final saved = await repository.getItem(draft.id);
+      // Il conteggio si rifà sui dati salvati.
+      final versatility = saved == null ? null : await _readVersatility(repository);
       if (mounted) {
         setState(() {
           if (saved == null) {
             _error = 'Capo non trovato.';
           } else {
+            _versatility = versatility;
             _fill(saved);
             _saved = true;
           }
@@ -283,6 +303,47 @@ class _ItemScreenState extends State<ItemScreen> {
     );
   }
 
+  /// «Si abbina in N look» e i 3 abbinamenti migliori. Solo per sopra, sotto, scarpe e abiti; un capo che lo
+  /// stylist non propone (lavanderia, prestato, archiviato, in pausa) ha un messaggio dedicato.
+  /// null se le combinazioni non si leggono o per capospalla, accessori e borse.
+  Widget? _combinationsSection(ThemeData theme, Item item) {
+    final v = _versatility;
+    if (v == null || !const {'top', 'bottom', 'shoes', 'dress'}.contains(item.category)) return null;
+    final muted = TextStyle(color: theme.colorScheme.onSurfaceVariant);
+    final count = v.counts[item.id];
+    if (count == null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text('Non disponibile: non conta negli abbinamenti',
+            key: const ValueKey('abbinamenti-capo'), style: muted),
+      );
+    }
+    final best = [
+      for (final others in v.bestFor(item.id))
+        if (others.isNotEmpty) 'con ${_joinNames([for (final o in others) o.name])}',
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Un solo testo, quindi un solo nodo per lo screen reader.
+          Text('Si abbina in $count look', key: const ValueKey('abbinamenti-capo'), style: muted),
+          if (best.isNotEmpty)
+            Column(
+              key: const ValueKey('abbinamenti-migliori'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [for (final line in best) Text(line, style: muted)],
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// «A», «A e B», «A, B e C».
+  static String _joinNames(List<String> names) =>
+      names.length <= 1 ? names.join() : '${names.sublist(0, names.length - 1).join(', ')} e ${names.last}';
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -336,6 +397,7 @@ class _ItemScreenState extends State<ItemScreen> {
                     style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                   ),
                 ],
+                if (_combinationsSection(theme, item) case final section?) section,
                 const SizedBox(height: 16),
                 _Field('Nome', TextField(controller: _name, onChanged: (_) => _set((d) => d))),
                 Row(children: [

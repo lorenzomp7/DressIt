@@ -50,6 +50,19 @@ void main() {
         ['eur-alto', 'eur-basso', 'chf', 'usd-alto', 'usd-basso']);
   });
 
+  test('più versatili: conteggio decrescente, null in fondo, parità = ordine di partenza', () {
+    final input = [item('senza'), item('a'), item('b'), item('c'), item('nuovo')];
+    final combinations = <String, int?>{'a': 3, 'b': 8, 'c': 3, 'senza': null};
+    final out = sortWardrobe(input, WardrobeSort.versatili, combinations: combinations);
+    expect(ids(out), ['b', 'a', 'c', 'senza', 'nuovo']);
+    expect(ids(input), ['senza', 'a', 'b', 'c', 'nuovo']);
+  });
+
+  test('più versatili senza mappa: ordine invariato', () {
+    final input = [item('a'), item('b')];
+    expect(ids(sortWardrobe(input, WardrobeSort.versatili)), ['a', 'b']);
+  });
+
   test('non modifica l\'input e si combina con il filtro', () {
     final input = [
       item('a', price: 100, category: 'top'),

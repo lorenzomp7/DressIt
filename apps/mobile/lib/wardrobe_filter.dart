@@ -1,4 +1,5 @@
 import 'models.dart';
+import 'stylist/versatility.dart';
 
 /// Valore del filtro categoria per «Tutti».
 const wardrobeFilterAll = 'all';
@@ -15,6 +16,7 @@ class WardrobeFilter {
     this.warmthMin = 1,
     this.warmthMax = 5,
     this.query = '',
+    this.orphansOnly = false,
   });
 
   final String category;
@@ -24,6 +26,9 @@ class WardrobeFilter {
   final int warmthMax;
   final String query;
 
+  /// Solo i capi orfani: al massimo [orphanMaxCombinations] combinazioni (serve la mappa dei conteggi).
+  final bool orphansOnly;
+
   WardrobeFilter copyWith({
     String? category,
     Set<String>? statuses,
@@ -31,6 +36,7 @@ class WardrobeFilter {
     int? warmthMin,
     int? warmthMax,
     String? query,
+    bool? orphansOnly,
   }) =>
       WardrobeFilter(
         category: category ?? this.category,
@@ -39,28 +45,45 @@ class WardrobeFilter {
         warmthMin: warmthMin ?? this.warmthMin,
         warmthMax: warmthMax ?? this.warmthMax,
         query: query ?? this.query,
+        orphansOnly: orphansOnly ?? this.orphansOnly,
       );
 
   bool get _warmthActive => warmthMin > 1 || warmthMax < 5;
 
-  /// Quanti filtri del pannello sono attivi (stato, stagione, calore): categoria e ricerca non contano.
-  /// In vista Archiviati lo stato è ignorato, quindi non conta.
+  /// Quanti filtri del pannello sono attivi (stato, stagione, calore, capi orfani): categoria e ricerca non
+  /// contano. In vista Archiviati stato e capi orfani sono ignorati, quindi non contano.
   int get activeCount =>
       (statuses.isNotEmpty && category != wardrobeFilterArchived ? 1 : 0) +
       (seasons.isNotEmpty ? 1 : 0) +
-      (_warmthActive ? 1 : 0);
+      (_warmthActive ? 1 : 0) +
+      (orphansOnly && category != wardrobeFilterArchived ? 1 : 0);
 }
 
 /// Ordine della griglia dell'armadio.
-enum WardrobeSort { recenti, costoPerUtilizzo }
+enum WardrobeSort { recenti, costoPerUtilizzo, versatili }
 
 /// I capi di [items] nell'ordine [sort], senza modificare la lista. Recenti = ordine ricevuto.
 /// Costo per utilizzo: prima i capi con un valore, raggruppati per valuta (EUR per prima, poi le altre in
 /// ordine alfabetico), dal costo più alto al più basso; in fondo quelli senza valore. A parità resta
 /// l'ordine originale (il sort di Dart non è stabile: si confronta l'indice).
-List<Item> sortWardrobe(List<Item> items, WardrobeSort sort) {
+/// Più versatili: dal capo con più combinazioni ([combinations], id -> conteggio) al meno; i capi senza
+/// conteggio (null o assenti) in fondo; a parità l'ordine originale.
+List<Item> sortWardrobe(List<Item> items, WardrobeSort sort, {Map<String, int?> combinations = const {}}) {
   if (sort == WardrobeSort.recenti) return List.of(items);
   final indexed = [for (var i = 0; i < items.length; i++) (index: i, item: items[i])];
+  if (sort == WardrobeSort.versatili) {
+    indexed.sort((a, b) {
+      final ca = combinations[a.item.id], cb = combinations[b.item.id];
+      if (ca == null || cb == null) {
+        if (ca != null) return -1;
+        if (cb != null) return 1;
+        return a.index.compareTo(b.index);
+      }
+      final byCount = cb.compareTo(ca);
+      return byCount != 0 ? byCount : a.index.compareTo(b.index);
+    });
+    return [for (final e in indexed) e.item];
+  }
   int rank(String currency) => currency == defaultCurrency ? 0 : 1;
   indexed.sort((a, b) {
     final ca = a.item.costPerWearCents, cb = b.item.costPerWearCents;
@@ -100,21 +123,26 @@ String normalizeSearch(String s) {
 }
 
 /// I capi che passano [filter], nello stesso ordine di [items]. Tutte le condizioni valgono insieme.
-List<Item> filterWardrobe(List<Item> items, WardrobeFilter filter) {
+/// Il filtro «Capi orfani» usa [combinations] (id -> conteggio, da computeVersatility).
+List<Item> filterWardrobe(List<Item> items, WardrobeFilter filter, {Map<String, int?> combinations = const {}}) {
   final archivedOnly = filter.category == wardrobeFilterArchived;
   final query = normalizeSearch(filter.query);
   return [
     for (final item in items)
-      if (_matches(item, filter, archivedOnly, query)) item,
+      if (_matches(item, filter, archivedOnly, query, combinations)) item,
   ];
 }
 
-bool _matches(Item item, WardrobeFilter f, bool archivedOnly, String query) {
+bool _matches(Item item, WardrobeFilter f, bool archivedOnly, String query, Map<String, int?> combinations) {
   final archived = item.status == itemStatusArchiviato;
   if (archivedOnly) {
     if (!archived) return false;
   } else {
     if (archived) return false;
+    if (f.orphansOnly) {
+      final n = combinations[item.id];
+      if (n == null || n > orphanMaxCombinations) return false;
+    }
     if (f.category != wardrobeFilterAll && item.category != f.category) return false;
     if (f.statuses.isNotEmpty && !f.statuses.contains(item.status)) return false;
   }
