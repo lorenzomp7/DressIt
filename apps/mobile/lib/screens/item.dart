@@ -6,7 +6,11 @@ import '../app.dart';
 import '../cost_per_wear.dart';
 import '../models.dart';
 import '../wear_day.dart';
+import '../wear_weather.dart';
 import '../widgets/item_card.dart';
+
+/// Quanti giorni con il meteo si mostrano nella scheda.
+const _maxWeatherRows = 5;
 
 const _currencies = ['EUR', 'CHF', 'GBP', 'USD'];
 
@@ -26,6 +30,9 @@ class ItemScreen extends StatefulWidget {
 class _ItemScreenState extends State<ItemScreen> {
   Item? _item;
   Item? _draft;
+
+  /// I giorni indossati con il meteo di quel giorno (se salvato), dal più recente; null se non letti.
+  List<({String day, WearWeather? weather})>? _wearWeather;
   String? _error;
   bool _saving = false;
   bool _saved = false;
@@ -97,11 +104,21 @@ class _ItemScreenState extends State<ItemScreen> {
     final repository = WardrobeScope.of(context);
     try {
       final i = await repository.getItem(widget.itemId);
+      // Il meteo degli utilizzi è un di più: se non si legge la sezione non compare e la scheda si apre.
+      List<({String day, WearWeather? weather})>? weather;
+      if (i != null) {
+        try {
+          weather = await repository.wearWeatherFor(widget.itemId);
+        } catch (_) {
+          weather = null;
+        }
+      }
       if (!mounted) return;
       setState(() {
         if (i == null) {
           _error = 'Capo non trovato.';
         } else {
+          _wearWeather = weather;
           _fill(i);
         }
       });
@@ -237,6 +254,35 @@ class _ItemScreenState extends State<ItemScreen> {
     return last == null ? count : '$count · ultima volta $last';
   }
 
+  /// «Con che tempo»: gli ultimi giorni indossati che hanno il meteo salvato. null se nessun utilizzo ce l'ha
+  /// (anche se la lettura non è riuscita).
+  Widget? _weatherSection(ThemeData theme) {
+    final days = _wearWeather;
+    if (days == null) return null;
+    final withWeather = [
+      for (final d in days)
+        if (d.weather != null) (day: d.day, weather: d.weather!),
+    ];
+    if (withWeather.isEmpty) return null;
+    final muted = TextStyle(color: theme.colorScheme.onSurfaceVariant);
+    final shown = withWeather.take(_maxWeatherRows);
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Column(
+        key: const ValueKey('meteo-utilizzi'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: Text('Con che tempo l\'hai indossato', style: muted.copyWith(fontWeight: FontWeight.w600)),
+          ),
+          for (final d in shown) Text(wornWeatherLine(d.day, d.weather), style: muted),
+          if (withWeather.length < days.length) Text('Gli altri utilizzi non hanno il meteo', style: muted),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -281,6 +327,7 @@ class _ItemScreenState extends State<ItemScreen> {
                   key: const ValueKey('utilizzi-capo'),
                   style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                 ),
+                if (_weatherSection(theme) case final section?) section,
                 if (costPerWearLabel(item) != null) ...[
                   const SizedBox(height: 4),
                   Text(

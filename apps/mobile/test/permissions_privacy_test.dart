@@ -82,6 +82,20 @@ void main() {
     expect(privacy, contains('your sensitivity to cold or heat and the manual weather settings you save'));
   });
 
+  test('la pagina privacy dice che nei giorni indossati si salva il meteo, ma mai la posizione', () {
+    expect(privacy, isNot(contains('né i dati meteo')));
+    expect(privacy, contains('i giorni in cui segni di aver indossato un capo, con il meteo di quel giorno se l\'app lo aveva già letto'));
+    expect(privacy, contains('(temperature percepita, minima e massima e se pioveva)'));
+    expect(privacy, contains('L\'app non salva la tua posizione.</li>'));
+    expect(privacy, isNot(contains('L\'app non salva la tua posizione; nei giorni')));
+    // Sezione Meteo: le vecchie frasi contraddicevano la lista dei dati sul telefono.
+    expect(privacy, isNot(contains('né le previsioni: sul telefono resta soltanto la tua scelta')));
+    expect(privacy, isNot(contains('or the forecasts: only your choice stays on the phone')));
+    expect(privacy, contains('Non salva la tua posizione né le previsioni; nei giorni in cui segni cosa hai indossato conserva solo percepita, minima, massima e pioggia di quel giorno (vedi Dati sul telefono)'));
+    expect(privacy, contains('does not store your location or the forecasts; on the days you mark what you wore it keeps only that day\'s felt, minimum and maximum temperature and rain (see Data stored on your phone)'));
+    expect(privacy, contains('with that day\'s weather (felt, minimum and maximum temperature and whether it rained)'));
+  });
+
   test('la pagina privacy elenca, in italiano e in inglese, i giorni indossati tra i dati sul telefono', () {
     expect(privacy, contains('i giorni in cui segni di aver indossato un capo'));
     expect(privacy, contains('the days on which you mark a garment as worn'));

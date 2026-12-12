@@ -14,6 +14,7 @@ import '../stylist/weather.dart';
 import '../weather/cities.dart';
 import '../weather/location.dart';
 import '../wear_day.dart';
+import '../wear_weather.dart';
 import '../widgets/item_card.dart';
 import '../widgets/style_vote.dart';
 
@@ -48,6 +49,9 @@ class StylistScreenState extends State<StylistScreen> {
 
   List<Item>? _items;
   String? _itemsError;
+
+  /// I giorni passati con il meteo salvato e i capi indossati.
+  List<WornWeatherDay> _weatherDays = const [];
 
   WeatherSource? _source;
   WeatherCity? _city;
@@ -149,6 +153,8 @@ class StylistScreenState extends State<StylistScreen> {
     if (!mounted) return;
     await _loadItems();
     if (!mounted) return;
+    await _loadWeatherDays();
+    if (!mounted) return;
     await _checkSavedLook();
     if (!mounted) return;
     // Si rimette com'era: se il meteo serve davvero, _refreshWeather lo riaccende subito, senza un fotogramma in mezzo.
@@ -174,6 +180,56 @@ class StylistScreenState extends State<StylistScreen> {
     if (!mounted) return;
     _sensitivity = sensitivity;
     _presets = presets;
+  }
+
+  /// I giorni passati con il meteo salvato, per «Cosa hai messo con questo tempo». Se la lettura fallisce
+  /// la sezione non compare.
+  Future<void> _loadWeatherDays() async {
+    List<WornWeatherDay> days;
+    try {
+      days = await _wardrobe.weatherDays();
+    } catch (_) {
+      days = const [];
+    }
+    if (!mounted) return;
+    setState(() => _weatherDays = days);
+  }
+
+  /// La sezione con i giorni passati più simili al meteo della proposta e i capi indossati quel giorno.
+  /// Vuota senza meteo, senza giorni simili o se i capi di quei giorni non ci sono più.
+  List<Widget> _similarDays(ThemeData theme, List<Item> items, WeatherSummary? effective) {
+    if (effective == null) return const [];
+    final reference = WearWeather.fromSummary(effective);
+    final byId = {for (final item in items) item.id: item};
+    final known = [
+      for (final d in _weatherDays)
+        WornWeatherDay(day: d.day, weather: d.weather, itemIds: [
+          for (final id in d.itemIds)
+            if (byId.containsKey(id)) id,
+        ]),
+    ];
+    final similar = similarWeatherDays(reference: reference, days: known, today: localDay(DateTime.now()));
+    if (similar.isEmpty) return const [];
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return [
+      const SizedBox(height: 16),
+      Column(
+        key: const ValueKey('stessi-giorni'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: Text('Cosa hai messo con questo tempo',
+                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+          ),
+          for (final d in similar) ...[
+            const SizedBox(height: 8),
+            Text(wornWeatherLine(d.day, d.weather), style: TextStyle(color: muted)),
+            Text([for (final id in d.itemIds) byId[id]!.name].join(', ')),
+          ],
+        ],
+      ),
+    ];
   }
 
   /// Se il look salvato non esiste più (cancellato dalla scheda Look) si può salvare di nuovo la proposta.
@@ -864,6 +920,7 @@ class StylistScreenState extends State<StylistScreen> {
           Expanded(child: Text(warning, style: TextStyle(color: muted))),
         ]),
       ],
+      ..._similarDays(theme, items, effective),
     ];
   }
 }

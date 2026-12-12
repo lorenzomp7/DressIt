@@ -4,9 +4,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
 
 import '../ids.dart';
 import '../models.dart';
+import '../wear_weather.dart';
 import 'local_database.dart';
 
 /// Un capo appena eliminato, con tutto quello che serve a [LocalWardrobeRepository.restoreItem]:
@@ -308,9 +310,18 @@ class LocalWardrobeRepository {
   Future<bool> unmarkWorn(String itemId, String day) async {
     _checkDay(day);
     final db = await database.instance;
-    final removed = await db.delete('wear_history', where: 'item_id = ? AND worn_on = ?', whereArgs: [itemId, day]);
-    return removed > 0;
+    return db.transaction<bool>((txn) async {
+      final removed =
+          await txn.delete('wear_history', where: 'item_id = ? AND worn_on = ?', whereArgs: [itemId, day]);
+      if (removed > 0) await _dropWeatherIfDayEmpty(txn, day);
+      return removed > 0;
+    });
   }
+
+  /// Toglie il meteo del giorno [day] se nessun capo risulta più indossato quel giorno.
+  static Future<void> _dropWeatherIfDayEmpty(DatabaseExecutor txn, String day) => txn.rawDelete(
+      'DELETE FROM wear_weather WHERE worn_on = ? AND NOT EXISTS (SELECT 1 FROM wear_history WHERE worn_on = ?)',
+      [day, day]);
 
   /// Gli id dei capi segnati come indossati nel giorno [day] (YYYY-MM-DD).
   /// Può includere id di capi archiviati: chi mostra l'elenco (la schermata «Oggi ho indossato») li filtra.
@@ -325,8 +336,12 @@ class LocalWardrobeRepository {
   /// o si scrive tutto o niente. Gli id inesistenti si ignorano, i giorni già segnati non si duplicano.
   /// Restituisce quante righe sono state davvero aggiunte e tolte. Non cambia updated_at né lo stato dei capi.
   /// Niente UPSERT (la SQLite di Android 7 è la 3.18): INSERT OR IGNORE da una SELECT sugli id esistenti.
+  ///
+  /// [weather] è il meteo di quel giorno: si scrive solo se almeno un capo è stato davvero aggiunto e solo se
+  /// il giorno non ha già un meteo (il primo vince; niente UPSERT). Se dopo le rimozioni il giorno non ha più
+  /// capi, anche il suo meteo viene tolto.
   Future<({int added, int removed})> setWornOn(String day,
-      {required Set<String> add, required Set<String> remove}) async {
+      {required Set<String> add, required Set<String> remove, WearWeather? weather}) async {
     _checkDay(day);
     final db = await database.instance;
     return db.transaction<({int added, int removed})>((txn) async {
@@ -339,8 +354,70 @@ class LocalWardrobeRepository {
       for (final id in remove) {
         removed += await txn.delete('wear_history', where: 'item_id = ? AND worn_on = ?', whereArgs: [id, day]);
       }
+      if (weather != null && added > 0) {
+        await txn.rawInsert(
+            'INSERT OR IGNORE INTO wear_weather (worn_on, feels_like_c, min_c, max_c, rain) VALUES (?, ?, ?, ?, ?)',
+            [day, weather.feelsLikeC, weather.minC, weather.maxC, weather.rain ? 1 : 0]);
+      }
+      if (removed > 0) await _dropWeatherIfDayEmpty(txn, day);
       return (added: added, removed: removed);
     });
+  }
+
+  /// I giorni indossati dal capo, dal più recente, ciascuno con il meteo di quel giorno se è stato salvato
+  /// (gli utilizzi registrati prima non lo hanno).
+  Future<List<({String day, WearWeather? weather})>> wearWeatherFor(String itemId) async {
+    final db = await database.instance;
+    final rows = await db.rawQuery(
+        'SELECT h.worn_on AS worn_on, w.feels_like_c AS feels_like_c, w.min_c AS min_c, w.max_c AS max_c, '
+        'w.rain AS rain FROM wear_history h LEFT JOIN wear_weather w ON w.worn_on = h.worn_on '
+        'WHERE h.item_id = ? ORDER BY h.worn_on DESC',
+        [itemId]);
+    return [
+      for (final row in rows) (day: row['worn_on']! as String, weather: _weatherFromRow(row)),
+    ];
+  }
+
+  /// I giorni con un meteo salvato e i capi indossati quel giorno, dal più recente.
+  Future<List<WornWeatherDay>> weatherDays() async {
+    final db = await database.instance;
+    final rows = await db.rawQuery(
+        'SELECT w.worn_on AS worn_on, w.feels_like_c AS feels_like_c, w.min_c AS min_c, w.max_c AS max_c, '
+        'w.rain AS rain, h.item_id AS item_id FROM wear_weather w JOIN wear_history h ON h.worn_on = w.worn_on '
+        'ORDER BY w.worn_on DESC, h.item_id');
+    final weathers = <String, WearWeather>{};
+    final ids = <String, List<String>>{};
+    for (final row in rows) {
+      final day = row['worn_on']! as String;
+      final weather = _weatherFromRow(row);
+      if (weather == null) continue;
+      weathers[day] = weather;
+      (ids[day] ??= []).add(row['item_id']! as String);
+    }
+    return [
+      for (final entry in weathers.entries) WornWeatherDay(day: entry.key, weather: entry.value, itemIds: ids[entry.key]!),
+    ];
+  }
+
+  static WearWeather? _weatherFromRow(Map<String, Object?> row) {
+    final feels = row['feels_like_c'];
+    final min = row['min_c'];
+    final max = row['max_c'];
+    final rain = row['rain'];
+    if (feels is! num || min is! num || max is! num || rain is! num) return null;
+    return WearWeather(feelsLikeC: feels.toInt(), minC: min.toInt(), maxC: max.toInt(), rain: rain != 0);
+  }
+
+  /// Toglie i meteo dei giorni senza più nessun capo indossato (per esempio dopo un capo eliminato per
+  /// sempre). All'avvio dell'app. Non lancia mai.
+  Future<void> purgeOrphanWearWeather() async {
+    try {
+      final db = await database.instance;
+      await db.rawDelete('DELETE FROM wear_weather WHERE NOT EXISTS '
+          '(SELECT 1 FROM wear_history h WHERE h.worn_on = wear_weather.worn_on)');
+    } catch (error) {
+      debugPrint('DressIt: meteo dei giorni senza capi non ripulito: $error');
+    }
   }
 
   Future<List<String>> wearDays(String itemId) async {

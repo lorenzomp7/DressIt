@@ -13,6 +13,7 @@ import '../stylist/weather.dart';
 import '../today_weather.dart';
 import '../wardrobe_filter.dart';
 import '../wear_day.dart';
+import '../wear_weather.dart';
 import '../widgets/item_card.dart';
 import '../widgets/loading_skeleton.dart';
 import 'about.dart';
@@ -269,7 +270,9 @@ class WardrobeScreenState extends State<WardrobeScreen> {
         await reload();
         return;
       }
-      final r = await wardrobe.setWornOn(day, add: ids, remove: const {});
+      final summary = _todayWeather?.forDay(day);
+      final r = await wardrobe.setWornOn(day,
+          add: ids, remove: const {}, weather: summary == null ? null : WearWeather.fromSummary(summary));
       final confirmed = await plans.confirmPlan(day);
       final message = r.added > 0
           ? (r.added == 1 ? 'Segnato 1 capo per oggi' : 'Segnati ${r.added} capi per oggi')
@@ -474,7 +477,8 @@ class WardrobeScreenState extends State<WardrobeScreen> {
   }
 
   Future<void> _openWornToday() async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WornTodayScreen()));
+    final todayWeather = ServicesScope.of(context).todayWeather;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => WornTodayScreen(todayWeather: todayWeather)));
     reload();
   }
 

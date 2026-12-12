@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../models.dart';
+import '../today_weather.dart';
 import '../wear_day.dart';
+import '../wear_weather.dart';
 import '../widgets/item_card.dart';
 
 /// «Oggi ho indossato»: l'elenco dei capi non archiviati con una spunta per quelli indossati oggi.
@@ -10,10 +12,13 @@ import '../widgets/item_card.dart';
 /// Il giorno si calcola una volta sola all'apertura, così lettura e salvataggio usano lo stesso giorno
 /// anche se la schermata resta aperta oltre la mezzanotte.
 class WornTodayScreen extends StatefulWidget {
-  /// [now] serve ai test per fissare l'orologio.
-  const WornTodayScreen({super.key, this.now});
+  /// [now] serve ai test per fissare l'orologio. [todayWeather] è il meteo che lo Stylist ha già letto oggi:
+  /// se c'è (e vale per il giorno della schermata) si salva insieme ai capi segnati; la schermata non lo
+  /// chiede mai da sé.
+  const WornTodayScreen({super.key, this.now, this.todayWeather});
 
   final DateTime Function()? now;
+  final TodayWeather? todayWeather;
 
   @override
   State<WornTodayScreen> createState() => _WornTodayScreenState();
@@ -70,8 +75,11 @@ class _WornTodayScreenState extends State<WornTodayScreen> {
       _error = null;
     });
     try {
-      final result =
-          await repository.setWornOn(_day, add: _selected.difference(_initial), remove: _initial.difference(_selected));
+      final summary = widget.todayWeather?.forDay(_day);
+      final result = await repository.setWornOn(_day,
+          add: _selected.difference(_initial),
+          remove: _initial.difference(_selected),
+          weather: summary == null ? null : WearWeather.fromSummary(summary));
       if (!mounted) return;
       navigator.pop();
       final message = result.added > 0

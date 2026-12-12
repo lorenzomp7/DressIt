@@ -19,5 +19,7 @@ void main() {
   final wardrobe = LocalWardrobeRepository(LocalDatabase());
   // Svuota il cestino delle foto dei capi eliminati (quelle che non si potevano più annullare).
   unawaited(wardrobe.emptyPhotoTrash());
+  // Toglie il meteo dei giorni che non hanno più nessun capo indossato.
+  unawaited(wardrobe.purgeOrphanWearWeather());
   runApp(DressItApp(wardrobe: wardrobe, services: AppServices.onThisPhone(wardrobe)));
 }

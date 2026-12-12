@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dressit/models.dart';
 import 'package:dressit/storage/local_database.dart';
 import 'package:dressit/storage/local_wardrobe_repository.dart';
+import 'package:dressit/wear_weather.dart';
 
 /// Un armadio in memoria al posto di quello SQLite: i test delle schermate non toccano il database.
 /// Registra le chiamate e può fallire o rallentare il salvataggio.
@@ -178,10 +179,20 @@ class MemoryWardrobe implements LocalWardrobeRepository {
     };
   }
 
+  /// Il meteo salvato per giorno (come la tabella wear_weather): giorno -> meteo.
+  final Map<String, WearWeather> dayWeather = {};
+
+  /// Il meteo passato a ogni chiamata a setWornOn, nello stesso ordine di [setWornOnCalls] (null se non c'era).
+  final List<WearWeather?> setWornOnWeather = [];
+
+  /// true: wearWeatherFor e weatherDays lanciano un errore.
+  bool failWeatherRead = false;
+
   @override
   Future<({int added, int removed})> setWornOn(String day,
-      {required Set<String> add, required Set<String> remove}) async {
+      {required Set<String> add, required Set<String> remove, WearWeather? weather}) async {
     setWornOnCalls.add((day, {...add}, {...remove}));
+    setWornOnWeather.add(weather);
     if (failWear) throw StateError('storico non scrivibile');
     var added = 0;
     var removed = 0;
@@ -191,6 +202,35 @@ class MemoryWardrobe implements LocalWardrobeRepository {
     for (final id in remove) {
       if (wear[id]?.remove(day) ?? false) removed++;
     }
+    if (weather != null && added > 0) dayWeather.putIfAbsent(day, () => weather);
+    if (removed > 0 && !wear.values.any((days) => days.contains(day))) dayWeather.remove(day);
     return (added: added, removed: removed);
   }
+
+  @override
+  Future<List<({String day, WearWeather? weather})>> wearWeatherFor(String itemId) async {
+    if (failWeatherRead) throw StateError('meteo non leggibile');
+    final days = (wear[itemId]?.toList() ?? <String>[])..sort((a, b) => b.compareTo(a));
+    return [for (final day in days) (day: day, weather: dayWeather[day])];
+  }
+
+  @override
+  Future<List<WornWeatherDay>> weatherDays() async {
+    if (failWeatherRead) throw StateError('meteo non leggibile');
+    final days = dayWeather.keys.toList()..sort((a, b) => b.compareTo(a));
+    return [
+      for (final day in days)
+        WornWeatherDay(
+          day: day,
+          weather: dayWeather[day]!,
+          itemIds: [
+            for (final entry in wear.entries)
+              if (entry.value.contains(day)) entry.key,
+          ],
+        ),
+    ];
+  }
+
+  @override
+  Future<void> purgeOrphanWearWeather() async {}
 }

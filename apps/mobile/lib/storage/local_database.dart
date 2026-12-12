@@ -25,7 +25,8 @@ class LocalDatabase {
   /// `style_vote_reasons` (voto di stile delle proposte e dei look, con i motivi);
   /// 7 = tabella `look_plans` (il look pianificato per un giorno della settimana);
   /// 8 = colonne `items.min_temp_c` e `items.max_temp_c` (temperature percepite minima e massima del capo).
-  static const version = 8;
+  /// 9 = tabella `wear_weather` (il meteo del giorno in cui si è segnato cosa si è indossato).
+  static const version = 9;
 
   /// Le query devono funzionare con la SQLite di sistema del telefono più vecchio supportato:
   /// il minSdk dell'APK è 26 (tool/min_sdk.py, controllato dal workflow «App Android»): Android 8.0
@@ -187,6 +188,19 @@ class LocalDatabase {
         await db.execute('ALTER TABLE items ADD COLUMN max_temp_c INTEGER '
             'CHECK (max_temp_c IS NULL OR max_temp_c BETWEEN -30 AND 45)');
       }
+    }
+    if (from < 9) {
+      // Solo una tabella nuova, vuota: gli utilizzi già registrati restano senza meteo. Una riga per giorno
+      // (le temperature in gradi interi, la pioggia 0 o 1); niente luogo né coordinate.
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS wear_weather (
+          worn_on TEXT PRIMARY KEY CHECK (worn_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+          feels_like_c INTEGER NOT NULL CHECK (feels_like_c BETWEEN -60 AND 60),
+          min_c INTEGER NOT NULL CHECK (min_c BETWEEN -60 AND 60),
+          max_c INTEGER NOT NULL CHECK (max_c BETWEEN -60 AND 60),
+          rain INTEGER NOT NULL CHECK (rain IN (0,1))
+        )
+      ''');
     }
   }
 

@@ -3,8 +3,10 @@ import 'package:flutter/foundation.dart';
 import 'stylist/weather.dart';
 import 'wear_day.dart';
 
-/// Il meteo di oggi che lo Stylist ha già letto in questa sessione. Vive solo in memoria (mai nel database,
-/// mai su disco) e vale solo nel giorno in cui è stato letto: la home non chiede mai il meteo da sé.
+/// Il meteo di oggi che lo Stylist ha già letto in questa sessione. Vive solo in memoria e vale solo nel
+/// giorno in cui è stato letto: la home non chiede mai il meteo da sé. Solo quando l'utente segna cosa ha
+/// indossato («Oggi ho indossato», «Confermo») se ne copiano quattro numeri (percepita, minima, massima,
+/// pioggia) nel database, vedi `WearWeather`.
 class TodayWeather extends ChangeNotifier {
   WeatherSummary? _summary;
   String? _day;

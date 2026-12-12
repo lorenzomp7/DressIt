@@ -8,6 +8,7 @@ import 'package:dressit/models.dart';
 import 'package:dressit/screens/worn_today.dart';
 import 'package:dressit/storage/local_database.dart';
 import 'package:dressit/storage/local_wardrobe_repository.dart';
+import 'package:dressit/wear_weather.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -27,8 +28,8 @@ class _SlowWardrobe extends MemoryWardrobe {
 
   @override
   Future<({int added, int removed})> setWornOn(String day,
-      {required Set<String> add, required Set<String> remove}) async {
-    final result = await super.setWornOn(day, add: add, remove: remove);
+      {required Set<String> add, required Set<String> remove, WearWeather? weather}) async {
+    final result = await super.setWornOn(day, add: add, remove: remove, weather: weather);
     await gate.future;
     return result;
   }
