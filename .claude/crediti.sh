@@ -43,6 +43,9 @@ PERMESSI=(
   "Bash(bash tool/*)" "Bash(bash apps/mobile/tool/*)" "Bash(bash scripts/*)"
   "Bash(sed:*)" "Bash(awk:*)" "Bash(sort:*)" "Bash(uniq:*)" "Bash(cut:*)" "Bash(tr:*)"
   "Bash(diff:*)" "Bash(echo:*)" "Bash(printf:*)" "Bash(stat:*)" "Bash(file:*)" "Bash(jq:*)"
+  # Gli stessi script scritti con il percorso assoluto della repo (i subagenti a volte li scrivono così).
+  "Bash(bash $(pwd)/.claude/hooks/wait_setup.sh:*)"
+  "Bash(bash $(pwd)/tool/*)" "Bash(bash $(pwd)/apps/mobile/tool/*)" "Bash(bash $(pwd)/scripts/*)"
 )
 VIETATI=(
   "Bash(git push:*)" "Bash(git commit:*)" "Bash(git reset:*)" "Bash(git checkout:*)"
