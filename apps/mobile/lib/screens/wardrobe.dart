@@ -18,6 +18,7 @@ import '../widgets/loading_skeleton.dart';
 import 'about.dart';
 import 'item.dart';
 import 'look.dart';
+import 'settings.dart';
 import 'stats.dart';
 import 'undo_snackbar.dart';
 import 'worn_today.dart';
@@ -522,6 +523,12 @@ class WardrobeScreenState extends State<WardrobeScreen> {
                         onPressed: () => Navigator.of(context)
                             .push(MaterialPageRoute<void>(builder: (_) => const StatsScreen())),
                       ),
+                    IconButton(
+                      icon: const Icon(Icons.settings_outlined),
+                      tooltip: 'Impostazioni',
+                      onPressed: () => Navigator.of(context)
+                          .push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
+                    ),
                     IconButton(
                       icon: const Icon(Icons.info_outline),
                       tooltip: 'Informazioni',

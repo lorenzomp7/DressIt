@@ -45,6 +45,28 @@ void main() {
     }
   });
 
+  test('con sensibilità 0 e senza limiti i risultati sono quelli dell’oracolo', () {
+    final fixture = jsonDecode(File('test/fixtures/stylist_oracle.json').readAsStringSync()) as Map<String, dynamic>;
+    for (final rawCase in fixture['cases'] as List<dynamic>) {
+      final testCase = rawCase as Map<String, dynamic>;
+      final input = testCase['input'] as Map<String, dynamic>;
+      final weatherJson = input['weather'];
+      final weather = weatherJson == null ? null : WeatherSummary.fromJson(Map<String, dynamic>.from(weatherJson as Map));
+      final wardrobe = [
+        for (final rawItem in input['wardrobe'] as List<dynamic>)
+          Item.fromJson({
+            'id': (rawItem as Map)['id'],
+            'name': rawItem['name'],
+            'category': rawItem['category'],
+            'warmth': rawItem['warmth'],
+          }),
+      ];
+      expect(wardrobe.every((i) => i.minTempC == null && i.maxTempC == null), isTrue);
+      final actual = selectEligible(wardrobe, layeringRules(weather, sensitivityC: 0)).toJson();
+      expect(actual, testCase['expected'], reason: 'Scenario: ${testCase['name']}');
+    }
+  });
+
   test('assenza di meteo non filtra alcun capo e usa il capospalla facoltativo', () {
     expect(layeringRules(null).toJson(), {
       'band': null,

@@ -70,6 +70,24 @@ int? normalizePriceCents(Object? v) => _priceCents(v);
 /// Come sopra, per la data d'acquisto.
 String? normalizePurchaseDate(Object? v) => _purchaseDate(v);
 
+/// Temperature percepite accettate (°C), le stesse provate da «Pronti per oggi».
+const tempLimitLowC = -30;
+const tempLimitHighC = 45;
+
+int? _tempLimit(Object? v) =>
+    v is num && v.isFinite && v == v.roundToDouble() && v >= tempLimitLowC && v <= tempLimitHighC
+        ? v.toInt()
+        : null;
+
+/// I limiti di temperatura di un capo: ognuno è un intero tra [tempLimitLowC] e [tempLimitHighC], altrimenti
+/// null; se sono entrambi presenti e la minima supera la massima non valgono, e sono entrambi null.
+(int?, int?) normalizeTempLimits(Object? minC, Object? maxC) {
+  final min = _tempLimit(minC);
+  final max = _tempLimit(maxC);
+  if (min != null && max != null && min > max) return (null, null);
+  return (min, max);
+}
+
 String categoryLabel(String c) => categoryLabels[c] ?? c;
 
 List<String> _strings(Object? v) => v is List ? v.map((e) => '$e').toList() : const [];
@@ -130,6 +148,8 @@ class Item {
     this.currency = defaultCurrency,
     this.purchasedOn,
     this.pausedForStylist = false,
+    this.minTempC,
+    this.maxTempC,
   });
 
   final String id;
@@ -173,6 +193,11 @@ class Item {
   /// nell'armadio e nei look; non cambia lo stato (disponibile, lavanderia…).
   final bool pausedForStylist;
 
+  /// Temperatura percepita minima e massima (°C) in cui il capo va bene; facoltative. Se ce n'è almeno una
+  /// lo stylist usa questi gradi al posto della regola del calore. Non valgono per accessori e borse.
+  final int? minTempC;
+  final int? maxTempC;
+
   /// Costo per utilizzo in centesimi, arrotondato all'intero più vicino; null senza prezzo o se il capo
   /// non è mai stato indossato.
   int? get costPerWearCents {
@@ -181,7 +206,12 @@ class Item {
     return (price * 2 + wearCount) ~/ (2 * wearCount);
   }
 
-  factory Item.fromJson(Map<String, dynamic> j) => Item(
+  factory Item.fromJson(Map<String, dynamic> j) {
+    final (minTempC, maxTempC) = normalizeTempLimits(j['minTempC'], j['maxTempC']);
+    return Item._fromJson(j, minTempC, maxTempC);
+  }
+
+  factory Item._fromJson(Map<String, dynamic> j, int? minTempC, int? maxTempC) => Item(
         id: '${j['id']}',
         imageUrl: '${j['imageUrl'] ?? ''}',
         name: '${j['name'] ?? ''}',
@@ -204,6 +234,8 @@ class Item {
         currency: normalizeCurrency(j['currency']),
         purchasedOn: _purchaseDate(j['purchasedOn']),
         pausedForStylist: j['pausedForStylist'] == true,
+        minTempC: minTempC,
+        maxTempC: maxTempC,
       );
 
   Item copyWith({
@@ -245,7 +277,41 @@ class Item {
         currency: currency,
         purchasedOn: purchasedOn,
         pausedForStylist: pausedForStylist ?? this.pausedForStylist,
+        minTempC: minTempC,
+        maxTempC: maxTempC,
       );
+
+  /// Sostituisce i limiti di temperatura (anche con null: [copyWith] non può azzerare). Valori fuori
+  /// intervallo diventano null; se la minima supera la massima sono entrambi null.
+  Item withTemperatureLimits({int? minC, int? maxC}) {
+    final (min, max) = normalizeTempLimits(minC, maxC);
+    return Item(
+      id: id,
+      imageUrl: imageUrl,
+      name: name,
+      category: category,
+      subcategory: subcategory,
+      colors: colors,
+      pattern: pattern,
+      material: material,
+      seasons: seasons,
+      formality: formality,
+      warmth: warmth,
+      tags: tags,
+      description: description,
+      lastWornAt: lastWornAt,
+      createdAt: createdAt,
+      dominantColor: dominantColor,
+      status: status,
+      wearCount: wearCount,
+      priceCents: priceCents,
+      currency: currency,
+      purchasedOn: purchasedOn,
+      pausedForStylist: pausedForStylist,
+      minTempC: min,
+      maxTempC: max,
+    );
+  }
 
   /// Sostituisce prezzo, valuta e data d'acquisto (anche con null: [copyWith] non può azzerare).
   Item withPurchase({int? priceCents, String currency = defaultCurrency, String? purchasedOn}) => Item(
@@ -271,6 +337,8 @@ class Item {
         currency: normalizeCurrency(currency),
         purchasedOn: _purchaseDate(purchasedOn),
         pausedForStylist: pausedForStylist,
+        minTempC: minTempC,
+        maxTempC: maxTempC,
       );
 
   /// Campi modificabili, come li manda «Salva modifiche» della scheda del capo.

@@ -77,6 +77,36 @@ void main() {
     }
   });
 
+  test('con sensibilità 0 passata come baseRules l\'oracolo di composizione dà lo stesso risultato', () {
+    final fixture =
+        jsonDecode(File('test/fixtures/stylist_compose_oracle.json').readAsStringSync()) as Map<String, dynamic>;
+    for (final rawCase in fixture['cases'] as List<dynamic>) {
+      final testCase = rawCase as Map<String, dynamic>;
+      final reason = 'Scenario: ${testCase['name']}';
+      final input = testCase['input'] as Map<String, dynamic>;
+      final expected = testCase['expected'] as Map<String, dynamic>;
+      final weatherJson = input['weather'];
+      final weather =
+          weatherJson == null ? null : WeatherSummary.fromJson(Map<String, dynamic>.from(weatherJson as Map));
+      final wardrobe = [for (final e in input['wardrobe'] as List) _item(Map<String, dynamic>.from(e as Map))];
+      final forbidden = [
+        for (final pair in input['forbidden'] as List) ((pair as List)[0] as String, pair[1] as String),
+      ];
+      final cov = coverage(wardrobe, weather,
+          forbidden: forbidden, baseRules: layeringRules(weather, sensitivityC: 0));
+      final want = expected['coverage'] as Map<String, dynamic>;
+      expect(cov.ok, want['ok'], reason: reason);
+      expect(cov.possible, want['possible'], reason: reason);
+      expect(cov.missing, want['missing'], reason: reason);
+      expect(cov.message, want['message'], reason: reason);
+      expect(cov.warnings, want['warnings'], reason: reason);
+      expect(cov.rescuedIds, want['rescuedIds'], reason: reason);
+      expect(_ids(cov.eligible), want['eligibleIds'], reason: reason);
+      final composed = composeOutfit(cov.eligible, cov.rules, forbidden: forbidden, rescuedIds: cov.rescuedIds);
+      expect(_ids(composed), expected['compose'], reason: reason);
+    }
+  });
+
   group('ordinamento stabile', () {
     test('byLeastRecent: mai indossati prima, poi le date; a parità resta l\'ordine dato', () {
       final items = [

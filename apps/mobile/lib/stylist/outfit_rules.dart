@@ -59,8 +59,27 @@ const _snowCodes = <int>{71, 73, 75, 77, 85, 86};
 /// di Dart (le metà lontano da zero: -1,5 → -2), così i risultati restano uguali all'oracolo TypeScript.
 int _jsRound(double value) => (value + 0.5).floor();
 
-LayeringRules layeringRules(WeatherSummary? weather) {
-  final w = weatherForRules(weather);
+/// Sensibilità personale al freddo: da -4 (sento freddo) a +4 °C (sento caldo).
+const minSensitivityC = -4;
+const maxSensitivityC = 4;
+
+/// [sensitivityC] sposta di quei gradi le temperature percepite prima delle fasce (-3: considero 3 °C in
+/// meno, quindi le fasce più fredde); 0 = le regole di sempre. L'escursione non cambia.
+LayeringRules layeringRules(WeatherSummary? weather, {int sensitivityC = 0}) {
+  var w = weatherForRules(weather);
+  final shift = sensitivityC.clamp(minSensitivityC, maxSensitivityC);
+  if (w != null && shift != 0) {
+    w = WeatherForRules(
+      source: w.source,
+      eventApparentMinC: w.eventApparentMinC + shift,
+      eventApparentMaxC: w.eventApparentMaxC + shift,
+      swingMinC: w.swingMinC + shift,
+      swingMaxC: w.swingMaxC + shift,
+      rangeC: w.rangeC,
+      precipitationProbability: w.precipitationProbability,
+      weatherCode: w.weatherCode,
+    );
+  }
   if (w == null) {
     return const LayeringRules(
       band: null,
@@ -136,9 +155,35 @@ LayeringRules layeringRules(WeatherSummary? weather) {
   );
 }
 
+/// Di quanti gradi la temperatura [t] esce dai limiti del capo (0 se dentro, o se non ha limiti).
+int _limitGap(Item item, int t) {
+  final min = item.minTempC;
+  final max = item.maxTempC;
+  if (min != null && t < min) return min - t;
+  if (max != null && t > max) return t - max;
+  return 0;
+}
+
+bool _hasLimits(Item item) => item.minTempC != null || item.maxTempC != null;
+
+/// Se il capo ha limiti di temperatura e [rules] li supera: 'pesanti' (fa troppo caldo per il capo) o
+/// 'leggeri' (troppo freddo); null se non ha limiti, non c'è meteo o li rispetta.
+String? temperatureMismatch(Item item, LayeringRules rules) {
+  final t = rules.temperatureC;
+  if (t == null || !_hasLimits(item)) return null;
+  final max = item.maxTempC;
+  final min = item.minTempC;
+  if (max != null && t > max) return 'pesanti';
+  if (min != null && t < min) return 'leggeri';
+  return null;
+}
+
 bool fitsWeather(Item item, LayeringRules rules) {
   if (item.category == 'accessory' || item.category == 'bag') return true;
   if (item.category == 'outerwear' && rules.outerwear == 'escluso') return false;
+  // I limiti del capo, se ci sono, sostituiscono la regola del calore; senza meteo si ignorano.
+  final t = rules.temperatureC;
+  if (t != null && _hasLimits(item)) return _limitGap(item, t) == 0;
   const maxWarmthCategories = {'top', 'bottom', 'dress', 'outerwear', 'shoes'};
   const minWarmthCategories = {'bottom', 'dress', 'outerwear', 'shoes'};
   if (maxWarmthCategories.contains(item.category) && item.warmth > rules.warmthMax) return false;
@@ -167,6 +212,9 @@ class Eligibility {
 }
 
 int _warmthDistance(Item item, LayeringRules rules) {
+  final t = rules.temperatureC;
+  // Per i capi con limiti ogni 5 gradi fuori intervallo contano come un punto di calore (arrotondato per eccesso).
+  if (t != null && _hasLimits(item)) return (_limitGap(item, t) + 4) ~/ 5;
   if (item.warmth > rules.warmthMax) return item.warmth - rules.warmthMax;
   if (item.warmth < rules.warmthMin) return rules.warmthMin - item.warmth;
   return 0;

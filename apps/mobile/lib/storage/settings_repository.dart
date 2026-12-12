@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../stylist/manual_weather.dart';
+import '../stylist/outfit_rules.dart';
 import 'local_database.dart';
 
 /// Da dove viene il meteo: dalla posizione approssimativa del telefono, da una città scelta a mano
@@ -64,6 +66,8 @@ class SettingsRepository {
 
   static const weatherSourceKey = 'weather.source';
   static const weatherCityKey = 'weather.city';
+  static const sensitivityKey = 'stylist.sensitivity';
+  static const weatherPresetsKey = 'stylist.weatherPresets';
 
   Future<String?> get(String key) async {
     final db = await database.instance;
@@ -93,4 +97,25 @@ class SettingsRepository {
   Future<WeatherCity?> weatherCity() async => WeatherCity.tryParse(await get(weatherCityKey));
 
   Future<void> setWeatherCity(WeatherCity city) => set(weatherCityKey, jsonEncode(city.toJson()));
+
+  /// La sensibilità al freddo (-4 sento freddo … +4 sento caldo); 0 se manca o il valore salvato non è valido.
+  Future<int> sensitivity() async {
+    final value = int.tryParse(await get(sensitivityKey) ?? '');
+    if (value == null || value < minSensitivityC || value > maxSensitivityC) return 0;
+    return value;
+  }
+
+  /// Salva la sensibilità; fuori da -4..4 lancia [ArgumentError].
+  Future<void> setSensitivity(int value) {
+    if (value < minSensitivityC || value > maxSensitivityC) {
+      throw ArgumentError.value(value, 'value', 'tra $minSensitivityC e $maxSensitivityC');
+    }
+    return set(sensitivityKey, '$value');
+  }
+
+  /// I meteo salvati dall'utente (preset); vuoto se non ce ne sono o il valore salvato non è valido.
+  Future<List<ManualWeather>> weatherPresets() async => decodePresets(await get(weatherPresetsKey));
+
+  Future<void> setWeatherPresets(List<ManualWeather> presets) =>
+      set(weatherPresetsKey, encodePresets(presets));
 }

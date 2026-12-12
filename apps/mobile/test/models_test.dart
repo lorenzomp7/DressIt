@@ -103,6 +103,47 @@ void main() {
     expect(paused.editableJson().containsKey('pausedForStylist'), isFalse);
   });
 
+  test('limiti di temperatura: assenti = null; fromJson li legge, valori non validi diventano null', () {
+    final plain = Item.fromJson(itemJson('1'));
+    expect([plain.minTempC, plain.maxTempC], [null, null]);
+    final both = Item.fromJson(itemJson('1', minTempC: 8, maxTempC: 16));
+    expect([both.minTempC, both.maxTempC], [8, 16]);
+    final onlyMax = Item.fromJson(itemJson('1', maxTempC: -5));
+    expect([onlyMax.minTempC, onlyMax.maxTempC], [null, -5]);
+    for (final bad in <Object?>[null, 'abc', 46, -31, 7.5, double.nan]) {
+      final item = Item.fromJson({...itemJson('1'), 'minTempC': bad, 'maxTempC': 10});
+      expect([item.minTempC, item.maxTempC], [null, 10], reason: '$bad');
+    }
+    // Minima oltre la massima: nessuno dei due vale.
+    final inverted = Item.fromJson(itemJson('1', minTempC: 20, maxTempC: 10));
+    expect([inverted.minTempC, inverted.maxTempC], [null, null]);
+    expect(normalizeTempLimits(-30, 45), (-30, 45));
+  });
+
+  test('withTemperatureLimits sostituisce i limiti (anche svuotandoli); copyWith e withPurchase li conservano', () {
+    final item = Item.fromJson(itemJson('1', minTempC: 8, maxTempC: 16));
+    expect(item.copyWith(name: 'Altro', warmth: 2, status: itemStatusLavanderia).minTempC, 8);
+    expect(item.copyWith(pausedForStylist: true).maxTempC, 16);
+    // Regressione: il salvataggio della scheda passa da withPurchase e non deve perdere i limiti.
+    final bought = item.withPurchase(priceCents: 100, currency: 'EUR');
+    expect([bought.minTempC, bought.maxTempC], [8, 16]);
+
+    final cleared = item.withTemperatureLimits();
+    expect([cleared.minTempC, cleared.maxTempC], [null, null]);
+    final changed = item.withTemperatureLimits(minC: 0, maxC: 10);
+    expect([changed.minTempC, changed.maxTempC], [0, 10]);
+    final partial = item.withTemperatureLimits(minC: 3);
+    expect([partial.minTempC, partial.maxTempC], [3, null]);
+    // Gli altri campi restano.
+    expect(changed.name, item.name);
+    expect(changed.warmth, item.warmth);
+    // Valori non validi o invertiti non entrano.
+    expect(item.withTemperatureLimits(minC: 99, maxC: 5).minTempC, isNull);
+    expect(item.withTemperatureLimits(minC: 12, maxC: 5).maxTempC, isNull);
+    // editableJson non li manda: erano e restano un dato dell'app.
+    expect(item.editableJson().containsKey('minTempC'), isFalse);
+  });
+
   test('StyleReason: codici e testi italiani, fromCode', () {
     expect([for (final r in StyleReason.values) r.code],
         ['troppo_caldo', 'troppo_freddo', 'colori', 'troppo_formale', 'troppo_informale', 'non_mio_stile']);

@@ -10,6 +10,8 @@ Map<String, dynamic> itemJson(
   int? priceCents,
   String? currency,
   String? purchasedOn,
+  int? minTempC,
+  int? maxTempC,
 }) =>
     {
       'id': id,
@@ -31,4 +33,6 @@ Map<String, dynamic> itemJson(
       if (priceCents != null) 'priceCents': priceCents,
       if (currency != null) 'currency': currency,
       if (purchasedOn != null) 'purchasedOn': purchasedOn,
+      if (minTempC != null) 'minTempC': minTempC,
+      if (maxTempC != null) 'maxTempC': maxTempC,
     };

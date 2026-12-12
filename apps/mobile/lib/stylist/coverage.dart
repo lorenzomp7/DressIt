@@ -93,7 +93,10 @@ String when(LayeringRules rules) => rules.occasione == null ? 'Oggi' : 'Per ${ru
 String? _excludedDirection(List<Item> wardrobe, String category, LayeringRules rules) {
   final excluded = wardrobe.where((i) => i.category == category && !fitsWeather(i, rules)).toList();
   if (excluded.isEmpty) return null;
-  return excluded.any((i) => i.warmth > rules.warmthMax) ? 'pesanti' : 'leggeri';
+  // Un capo con limiti di temperatura è troppo pesante o leggero secondo i suoi gradi, non secondo il calore.
+  bool heavy(Item i) =>
+      temperatureMismatch(i, rules) != null ? temperatureMismatch(i, rules) == 'pesanti' : i.warmth > rules.warmthMax;
+  return excluded.any(heavy) ? 'pesanti' : 'leggeri';
 }
 
 String _categoryPhrase(String category, String? direction) {

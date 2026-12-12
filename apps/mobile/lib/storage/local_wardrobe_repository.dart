@@ -431,10 +431,17 @@ class LocalWardrobeRepository {
         'currency': normalizeCurrency(item.currency),
         'purchased_on': item.purchasedOn,
         'stylist_paused': item.pausedForStylist ? 1 : 0,
+        'min_temp_c': item.minTempC,
+        'max_temp_c': item.maxTempC,
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       };
 
-  static Item _fromRow(Map<String, Object?> row) => Item(
+  static Item _fromRow(Map<String, Object?> row) {
+    final (minTempC, maxTempC) = normalizeTempLimits(row['min_temp_c'], row['max_temp_c']);
+    return _itemFromRow(row, minTempC, maxTempC);
+  }
+
+  static Item _itemFromRow(Map<String, Object?> row, int? minTempC, int? maxTempC) => Item(
         id: row['id']! as String,
         imageUrl: row['image_path']! as String,
         name: row['name']! as String,
@@ -458,6 +465,8 @@ class LocalWardrobeRepository {
         currency: normalizeCurrency(row['currency']),
         purchasedOn: normalizePurchaseDate(row['purchased_on']),
         pausedForStylist: row['stylist_paused'] == 1,
+        minTempC: minTempC,
+        maxTempC: maxTempC,
       );
 
   static List<String> _list(Object? value) {

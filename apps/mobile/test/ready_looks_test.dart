@@ -39,6 +39,36 @@ const rain16 = WeatherSummary(feelsLikeC: 16, minC: 14, maxC: 18, precipitationP
 List<String> ids(List<ReadyLook> ready) => [for (final r in ready) r.look.id];
 
 void main() {
+  test('lookTemperatureRange rispecchia i limiti di temperatura di un capo (8-16 gradi)', () {
+    final top = item('t', 'top');
+    final bottom = item('b', 'bottom');
+    final coat = Item.fromJson({
+      ...itemJson('c', category: 'outerwear', name: 'Giacca', warmth: 3),
+      'minTempC': 8,
+      'maxTempC': 16,
+    });
+    final range = lookTemperatureRange([top, bottom, coat]);
+    expect(range!.minC, 8);
+    expect(range.maxC, 16);
+    // Senza limiti la stessa giacca va bene su un intervallo diverso (secondo il calore).
+    final plain = lookTemperatureRange([top, bottom, item('c', 'outerwear', warmth: 3)]);
+    expect([plain!.minC, plain.maxC], isNot([8, 16]));
+  });
+
+  test('un look con un capo fuori dai suoi limiti non è «pronto» per oggi', () {
+    final top = item('t', 'top');
+    final bottom = item('b', 'bottom');
+    final coat = Item.fromJson({
+      ...itemJson('c', category: 'outerwear', name: 'Giacca', warmth: 3),
+      'minTempC': 8,
+      'maxTempC': 16,
+    });
+    const mild20 = WeatherSummary(feelsLikeC: 20, minC: 18, maxC: 22, precipitationProbability: 0);
+    expect(ids(readyLooks(looks: [look('l', [top, bottom, coat])], items: [top, bottom, coat], weather: mild20)), isEmpty);
+    const mild12 = WeatherSummary(feelsLikeC: 12, minC: 10, maxC: 14, precipitationProbability: 0);
+    expect(ids(readyLooks(looks: [look('l', [top, bottom, coat])], items: [top, bottom, coat], weather: mild12)), ['l']);
+  });
+
   group('meteo caldo', () {
     test('il look con il cappotto non compare, quello leggero sì', () {
       final tshirt = item('t', 'top', warmth: 1);

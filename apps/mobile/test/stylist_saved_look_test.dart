@@ -43,8 +43,11 @@ class _SlowGetLooks extends MemoryLooks {
 
 StylistScreenState stateOf(WidgetTester tester) => tester.state<StylistScreenState>(find.byType(StylistScreen));
 
-bool saveEnabled(WidgetTester tester) =>
-    tester.widget<OutlinedButton>(find.byType(OutlinedButton).first).onPressed != null;
+/// Il pulsante del salvataggio (con il testo «Salva come look» o «Look salvato»), non gli altri pulsanti.
+bool saveEnabled(WidgetTester tester) {
+  final label = find.byWidgetPredicate((w) => w is Text && (w.data == 'Salva come look' || w.data == 'Look salvato'));
+  return tester.widget<OutlinedButton>(find.ancestor(of: label, matching: find.byType(OutlinedButton))).onPressed != null;
+}
 
 Future<void> save(WidgetTester tester) async {
   await tester.tap(find.text('Salva come look'));

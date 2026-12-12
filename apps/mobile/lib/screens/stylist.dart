@@ -8,6 +8,8 @@ import '../storage/local_wardrobe_repository.dart';
 import '../storage/settings_repository.dart';
 import '../stylist/availability.dart';
 import '../stylist/coverage.dart';
+import '../stylist/manual_weather.dart';
+import '../stylist/outfit_rules.dart';
 import '../stylist/weather.dart';
 import '../weather/cities.dart';
 import '../weather/location.dart';
@@ -72,6 +74,31 @@ class StylistScreenState extends State<StylistScreen> {
   StyleVote? _vote;
   String? _voteKey;
 
+  /// La sensibilità al freddo delle Impostazioni (-4..+4 °C), riletta a ogni ricarica.
+  int _sensitivity = 0;
+
+  /// I meteo salvati dall'utente (preset), riletti a ogni ricarica.
+  List<ManualWeather> _presets = const [];
+
+  /// Il meteo impostato a mano per questa richiesta: solo in memoria, non si salva mai. Se c'è, prevale
+  /// su quello reale.
+  ManualWeather? _manual;
+  bool _manualOpen = false;
+  String? _manualName;
+  bool _manualRain = false;
+  String? _manualError;
+  final _manualMin = TextEditingController();
+  final _manualMax = TextEditingController();
+  final _presetName = TextEditingController();
+
+  @override
+  void dispose() {
+    _manualMin.dispose();
+    _manualMax.dispose();
+    _presetName.dispose();
+    super.dispose();
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -94,6 +121,7 @@ class StylistScreenState extends State<StylistScreen> {
       _source = null;
       _city = null;
     }
+    await _loadStylistSettings();
     if (!mounted) return;
     await _loadItems();
     // Come pagina a sé non c'è nessuna scheda che la mostri chiamando reload(): parte da sola.
@@ -117,6 +145,8 @@ class StylistScreenState extends State<StylistScreen> {
     // vuoto non cambia niente a schermo (c'è l'invito ad aggiungere un capo).
     final early = stale && !wasFetching && !_needsChoice && _source != WeatherSource.nessuna;
     if (early) setState(() => _fetching = true);
+    await _loadStylistSettings();
+    if (!mounted) return;
     await _loadItems();
     if (!mounted) return;
     await _checkSavedLook();
@@ -125,6 +155,25 @@ class StylistScreenState extends State<StylistScreen> {
     if (early) setState(() => _fetching = false);
     if ((_items ?? const <Item>[]).isEmpty) return;
     if (stale && !wasFetching) await _refreshWeather();
+  }
+
+  /// Rilegge sensibilità e preset (cambiano dalle Impostazioni). Se non si leggono valgono 0 e nessun preset.
+  Future<void> _loadStylistSettings() async {
+    int sensitivity;
+    List<ManualWeather> presets;
+    try {
+      sensitivity = await _services.settings.sensitivity();
+    } catch (_) {
+      sensitivity = 0;
+    }
+    try {
+      presets = await _services.settings.weatherPresets();
+    } catch (_) {
+      presets = const [];
+    }
+    if (!mounted) return;
+    _sensitivity = sensitivity;
+    _presets = presets;
   }
 
   /// Se il look salvato non esiste più (cancellato dalla scheda Look) si può salvare di nuovo la proposta.
@@ -311,6 +360,184 @@ class StylistScreenState extends State<StylistScreen> {
     await _remember(() => _services.settings.setWeatherSource(WeatherSource.nessuna));
   }
 
+  /// Il meteo da mettere nelle regole: quello a mano se c'è, altrimenti quello reale.
+  WeatherSummary? get _effectiveWeather => _manual?.toSummary() ?? _weather;
+
+  /// Legge i campi del pannello; null (con l'errore mostrato) se non sono validi.
+  ManualWeather? _readManualFields({String? name, bool preset = false}) {
+    final min = int.tryParse(_manualMin.text.trim().replaceAll('−', '-'));
+    final max = int.tryParse(_manualMax.text.trim().replaceAll('−', '-'));
+    String? error;
+    ManualWeather? weather;
+    if (min == null || max == null) {
+      error = 'Scrivi la minima e la massima in gradi';
+    } else {
+      weather = ManualWeather(name: name, minC: min, maxC: max, rain: _manualRain);
+      error = weather.validate(preset: preset);
+    }
+    setState(() => _manualError = error);
+    return error == null ? weather : null;
+  }
+
+  void _useManual() {
+    // Il nome del preset scelto resta solo se i gradi e la pioggia non sono stati cambiati.
+    final chosen = _manualName == null ? null : _presets.where((p) => p.name == _manualName).firstOrNull;
+    final fields = _readManualFields();
+    if (fields == null) return;
+    final same = chosen != null &&
+        chosen.minC == fields.minC &&
+        chosen.maxC == fields.maxC &&
+        chosen.rain == fields.rain;
+    setState(() {
+      _manual = ManualWeather(name: same ? chosen.name : null, minC: fields.minC, maxC: fields.maxC, rain: fields.rain);
+      _manualOpen = false;
+    });
+  }
+
+  Future<void> _savePreset() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final fields = _readManualFields(name: _presetName.text.trim(), preset: true);
+    if (fields == null) return;
+    final updated = withPreset(_presets, fields);
+    if (updated == null) {
+      setState(() => _manualError = 'Hai già $maxWeatherPresets meteo salvati: eliminane uno dalle Impostazioni');
+      return;
+    }
+    try {
+      await _services.settings.setWeatherPresets(updated);
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text('Salvataggio non riuscito. Riprova.')));
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _presets = updated;
+      _manualName = fields.name;
+    });
+    messenger.showSnackBar(SnackBar(content: Text('Meteo «${fields.name}» salvato.')));
+  }
+
+  void _choosePreset(ManualWeather preset) => setState(() {
+        _manualMin.text = '${preset.minC}';
+        _manualMax.text = '${preset.maxC}';
+        _manualRain = preset.rain;
+        _manualName = preset.name;
+        _presetName.text = preset.name ?? '';
+        _manualError = null;
+      });
+
+  void _backToRealWeather() => setState(() {
+        _manual = null;
+        _manualOpen = false;
+        _manualName = null;
+        _manualError = null;
+      });
+
+  void _openManualPanel() {
+    final manual = _manual;
+    setState(() {
+      _manualOpen = true;
+      _manualError = null;
+      if (manual != null) {
+        _manualMin.text = '${manual.minC}';
+        _manualMax.text = '${manual.maxC}';
+        _manualRain = manual.rain;
+        _manualName = manual.name;
+      }
+    });
+  }
+
+  /// Il pulsante per impostare il meteo a mano, il pannello e «Torna al meteo reale».
+  Widget _manualSection(ThemeData theme) {
+    final muted = theme.colorScheme.onSurfaceVariant;
+    if (_fetching && _manual == null) return const SizedBox.shrink();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SizedBox(height: 8),
+      if (!_manualOpen)
+        Wrap(spacing: 8, children: [
+          OutlinedButton.icon(
+            onPressed: _openManualPanel,
+            icon: const Icon(Icons.tune),
+            label: Text(_manual == null ? 'Imposta il meteo a mano' : 'Cambia il meteo a mano'),
+          ),
+          if (_manual != null) TextButton(onPressed: _backToRealWeather, child: const Text('Torna al meteo reale')),
+        ]),
+      if (_manualOpen)
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const Text('Meteo a mano', style: TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              Text('Vale solo per questa proposta, a meno che tu lo salvi come preset.', style: TextStyle(color: muted)),
+              if (_presets.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final preset in _presets)
+                    ChoiceChip(
+                      label: Text(preset.name ?? ''),
+                      selected: _manualName == preset.name,
+                      onSelected: (_) => _choosePreset(preset),
+                    ),
+                ]),
+              ],
+              const SizedBox(height: 8),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('meteo-min'),
+                    controller: _manualMin,
+                    keyboardType: const TextInputType.numberWithOptions(signed: true),
+                    decoration: const InputDecoration(labelText: 'Minima percepita °C'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('meteo-max'),
+                    controller: _manualMax,
+                    keyboardType: const TextInputType.numberWithOptions(signed: true),
+                    decoration: const InputDecoration(labelText: 'Massima percepita °C'),
+                  ),
+                ),
+              ]),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Pioggia'),
+                value: _manualRain,
+                onChanged: (on) => setState(() => _manualRain = on),
+              ),
+              TextField(
+                key: const ValueKey('meteo-nome'),
+                controller: _presetName,
+                maxLength: maxPresetNameLength,
+                decoration: const InputDecoration(labelText: 'Nome del preset (per salvarlo)'),
+              ),
+              if (_manualError != null)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(_manualError!, style: TextStyle(color: theme.colorScheme.error)),
+                ),
+              const SizedBox(height: 8),
+              FilledButton(onPressed: _useManual, child: const Text('Usa per questa proposta')),
+              const SizedBox(height: 8),
+              OutlinedButton(onPressed: _savePreset, child: const Text('Salva come preset')),
+              TextButton(
+                onPressed: () => setState(() => _manualOpen = false),
+                child: const Text('Chiudi'),
+              ),
+            ]),
+          ),
+        ),
+    ]);
+  }
+
+  /// Dove si trova il meteo reale, per la riga «Meteo usato».
+  String? get _placeText => _source == WeatherSource.posizione
+      ? 'dalla posizione del telefono'
+      : (_source == WeatherSource.citta ? _city?.name : null);
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -346,9 +573,10 @@ class StylistScreenState extends State<StylistScreen> {
     } else {
       body = [
         _weatherCard(theme),
+        _manualSection(theme),
         const SizedBox(height: 16),
-        // Mentre si cerca il meteo non si mostra una proposta calcolata senza.
-        if (!(_fetching && _source != WeatherSource.nessuna)) ..._proposal(theme, items),
+        // Mentre si cerca il meteo non si mostra una proposta calcolata senza (col meteo a mano non serve).
+        if (_manual != null || !(_fetching && _source != WeatherSource.nessuna)) ..._proposal(theme, items),
         const SizedBox(height: 24),
         Text(_credits, style: TextStyle(fontSize: 12, color: muted)),
       ];
@@ -580,7 +808,8 @@ class StylistScreenState extends State<StylistScreen> {
         ),
       ];
     }
-    final cov = coverage(available, _weather);
+    final effective = _effectiveWeather;
+    final cov = coverage(available, effective, baseRules: layeringRules(effective, sensitivityC: _sensitivity));
     final outfit = cov.possible
         ? composeOutfit(cov.eligible, cov.rules, rescuedIds: cov.rescuedIds)
         : const <Item>[];
@@ -588,6 +817,18 @@ class StylistScreenState extends State<StylistScreen> {
     return [
       Text(planDay == null ? 'La proposta di oggi' : 'La proposta per ${shortDayLabel(planDay)}',
           style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      Text(
+        usedWeatherText(
+          manual: _manual,
+          weather: _weather,
+          place: _placeText,
+          rules: cov.rules,
+          sensitivityC: _sensitivity,
+        ),
+        key: const ValueKey('meteo-usato'),
+        style: TextStyle(color: muted),
+      ),
       const SizedBox(height: 8),
       if (outfit.isNotEmpty) ...[
         Text('Ti propongo questi capi, tra quelli che metti da più tempo.', style: TextStyle(color: muted)),

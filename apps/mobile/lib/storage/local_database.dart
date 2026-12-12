@@ -23,8 +23,9 @@ class LocalDatabase {
   /// 5 = colonne `items.price_cents`, `items.currency`, `items.purchased_on` (prezzo e data d'acquisto);
   /// 6 = colonna `items.stylist_paused` («Non propormelo per ora») e tabelle `style_votes` e
   /// `style_vote_reasons` (voto di stile delle proposte e dei look, con i motivi);
-  /// 7 = tabella `look_plans` (il look pianificato per un giorno della settimana).
-  static const version = 7;
+  /// 7 = tabella `look_plans` (il look pianificato per un giorno della settimana);
+  /// 8 = colonne `items.min_temp_c` e `items.max_temp_c` (temperature percepite minima e massima del capo).
+  static const version = 8;
 
   /// Le query devono funzionare con la SQLite di sistema del telefono più vecchio supportato:
   /// il minSdk dell'APK è 26 (tool/min_sdk.py, controllato dal workflow «App Android»): Android 8.0
@@ -172,6 +173,20 @@ class LocalDatabase {
         )
       ''');
       await db.execute('CREATE INDEX IF NOT EXISTS look_plans_look_idx ON look_plans (look_id)');
+    }
+    if (from < 8) {
+      // Due colonne nuove, facoltative: i capi già salvati restano senza limiti (NULL) e lo stylist usa la
+      // regola del calore di sempre. Nessun vincolo min <= max in SQL: lo controlla l'app.
+      final cols = await db.rawQuery('PRAGMA table_info(items)');
+      final names = {for (final c in cols) c['name']};
+      if (!names.contains('min_temp_c')) {
+        await db.execute('ALTER TABLE items ADD COLUMN min_temp_c INTEGER '
+            'CHECK (min_temp_c IS NULL OR min_temp_c BETWEEN -30 AND 45)');
+      }
+      if (!names.contains('max_temp_c')) {
+        await db.execute('ALTER TABLE items ADD COLUMN max_temp_c INTEGER '
+            'CHECK (max_temp_c IS NULL OR max_temp_c BETWEEN -30 AND 45)');
+      }
     }
   }
 

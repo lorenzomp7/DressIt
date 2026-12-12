@@ -14,8 +14,8 @@ class TemperatureRange {
   final int maxC;
 }
 
-const _lowestC = -30;
-const _highestC = 45;
+const _lowestC = tempLimitLowC;
+const _highestC = tempLimitHighC;
 
 /// Tutti i capi passano `fitsWeather` e, se le regole rendono il capospalla obbligatorio (pioggia, neve o
 /// freddo), il look ne ha almeno uno. Non duplica nessuna soglia: usa solo [rules].

@@ -38,8 +38,12 @@ class _ItemScreenState extends State<ItemScreen> {
   final _tags = TextEditingController();
   final _price = TextEditingController();
   final _purchasedOn = TextEditingController();
+  final _minTemp = TextEditingController();
+  final _maxTemp = TextEditingController();
   String? _priceError;
   String? _dateError;
+  String? _minTempError;
+  String? _maxTempError;
 
   @override
   void didChangeDependencies() {
@@ -49,7 +53,7 @@ class _ItemScreenState extends State<ItemScreen> {
 
   @override
   void dispose() {
-    for (final c in [_name, _subcategory, _colors, _material, _pattern, _tags, _price, _purchasedOn]) {
+    for (final c in [_name, _subcategory, _colors, _material, _pattern, _tags, _price, _purchasedOn, _minTemp, _maxTemp]) {
       c.dispose();
     }
     super.dispose();
@@ -71,8 +75,22 @@ class _ItemScreenState extends State<ItemScreen> {
             ? '${cents ~/ 100}'
             : '${cents ~/ 100},${(cents % 100).toString().padLeft(2, '0')}';
     _purchasedOn.text = formatPurchaseDate(i.purchasedOn);
+    _minTemp.text = i.minTempC == null ? '' : '${i.minTempC}';
+    _maxTemp.text = i.maxTempC == null ? '' : '${i.maxTempC}';
     _priceError = null;
     _dateError = null;
+    _minTempError = null;
+    _maxTempError = null;
+  }
+
+  /// Un limite di temperatura dal testo: vuoto = null; altrimenti un intero tra -30 e 45 (il segno meno può
+  /// essere anche «−»), o FormatException.
+  static int? _parseTemp(String text) {
+    final t = text.trim().replaceAll('−', '-');
+    if (t.isEmpty) return null;
+    final v = int.tryParse(t);
+    if (v == null || v < tempLimitLowC || v > tempLimitHighC) throw const FormatException('fuori intervallo');
+    return v;
   }
 
   Future<void> _load() async {
@@ -113,10 +131,29 @@ class _ItemScreenState extends State<ItemScreen> {
     } on FormatException {
       dateError = 'Data non valida';
     }
-    if (priceError != null || dateError != null) {
+    int? minTemp;
+    int? maxTemp;
+    String? minTempError;
+    String? maxTempError;
+    try {
+      minTemp = _parseTemp(_minTemp.text);
+    } on FormatException {
+      minTempError = 'Valore tra $tempLimitLowC e $tempLimitHighC';
+    }
+    try {
+      maxTemp = _parseTemp(_maxTemp.text);
+    } on FormatException {
+      maxTempError = 'Valore tra $tempLimitLowC e $tempLimitHighC';
+    }
+    if (minTempError == null && maxTempError == null && minTemp != null && maxTemp != null && minTemp > maxTemp) {
+      minTempError = 'La minima supera la massima';
+    }
+    if (priceError != null || dateError != null || minTempError != null || maxTempError != null) {
       setState(() {
         _priceError = priceError;
         _dateError = dateError;
+        _minTempError = minTempError;
+        _maxTempError = maxTempError;
         _saved = false;
       });
       return;
@@ -130,10 +167,13 @@ class _ItemScreenState extends State<ItemScreen> {
           pattern: _pattern.text.trim(),
           tags: _splitList(_tags.text),
         )
-        .withPurchase(priceCents: priceCents, currency: _draft!.currency, purchasedOn: purchasedOn);
+        .withPurchase(priceCents: priceCents, currency: _draft!.currency, purchasedOn: purchasedOn)
+        .withTemperatureLimits(minC: minTemp, maxC: maxTemp);
     setState(() {
       _priceError = null;
       _dateError = null;
+      _minTempError = null;
+      _maxTempError = null;
       _saving = true;
       _error = null;
     });
@@ -357,6 +397,40 @@ class _ItemScreenState extends State<ItemScreen> {
                     divisions: 4,
                     label: '${draft.warmth}',
                     onChanged: (v) => _set((d) => d.copyWith(warmth: v.round())),
+                  ),
+                ),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: _Field(
+                      'Temperatura min °C',
+                      TextField(
+                        key: const ValueKey('temp-min'),
+                        controller: _minTemp,
+                        keyboardType: const TextInputType.numberWithOptions(signed: true),
+                        decoration: InputDecoration(hintText: 'facoltativa', errorText: _minTempError),
+                        onChanged: (_) => _set((d) => d),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _Field(
+                      'Temperatura max °C',
+                      TextField(
+                        key: const ValueKey('temp-max'),
+                        controller: _maxTemp,
+                        keyboardType: const TextInputType.numberWithOptions(signed: true),
+                        decoration: InputDecoration(hintText: 'facoltativa', errorText: _maxTempError),
+                        onChanged: (_) => _set((d) => d),
+                      ),
+                    ),
+                  ),
+                ]),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Text(
+                    'Se li compili, lo stylist usa questi gradi al posto del calore. Non valgono per accessori e borse.',
+                    style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant),
                   ),
                 ),
                 _Field(

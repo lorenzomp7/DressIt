@@ -77,6 +77,11 @@ void main() {
     expect(privacy, isNot(contains('posizione precisa')));
   });
 
+  test('la pagina privacy elenca, in italiano e in inglese, sensibilità e meteo a mano tra le impostazioni', () {
+    expect(privacy, contains('la sensibilità al freddo o al caldo e i meteo impostati a mano che salvi'));
+    expect(privacy, contains('your sensitivity to cold or heat and the manual weather settings you save'));
+  });
+
   test('la pagina privacy elenca, in italiano e in inglese, i giorni indossati tra i dati sul telefono', () {
     expect(privacy, contains('i giorni in cui segni di aver indossato un capo'));
     expect(privacy, contains('the days on which you mark a garment as worn'));

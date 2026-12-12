@@ -141,6 +141,9 @@ void main() {
     await tester.pumpAndSettle();
     // La lista è pigra: con testo grande il pulsante sta sotto la parte mostrata.
     await tester.scrollUntilVisible(find.text('Salva come look'), 200, scrollable: find.byType(Scrollable).first);
+    // Con il pulsante «Imposta il meteo a mano» sopra la proposta la lista è più lunga: lo si porta in vista.
+    await tester.ensureVisible(find.text('Salva come look'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Salva come look'));
     await tester.pumpAndSettle();
     expect(find.text('Look salvato'), findsOneWidget);
@@ -377,11 +380,15 @@ void main() {
     final state = tester.state<StylistScreenState>(find.byType(StylistScreen));
     await state.reload();
     await tester.pumpAndSettle();
+    // La lista è pigra e il pulsante «Imposta il meteo a mano» la allunga: il pulsante va portato in vista.
+    final scrollable = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.text('Salva come look'), 200, scrollable: scrollable);
     await tester.tap(find.text('Salva come look'));
     await tester.pumpAndSettle();
     await looks.deleteLook(looks.all.single.id);
     await state.reload();
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Salva come look'), 200, scrollable: scrollable);
     expect(find.text('Salva come look'), findsOneWidget);
   });
 }
