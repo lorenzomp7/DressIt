@@ -5,24 +5,32 @@ import 'package:flutter/services.dart';
 
 import '../app.dart';
 import '../models.dart';
+import '../ready_looks.dart';
+import '../storage/local_looks_repository.dart';
 import '../storage/local_plans_repository.dart';
 import '../storage/local_wardrobe_repository.dart';
+import '../stylist/weather.dart';
+import '../today_weather.dart';
 import '../wardrobe_filter.dart';
 import '../wear_day.dart';
 import '../widgets/item_card.dart';
 import '../widgets/loading_skeleton.dart';
 import 'about.dart';
 import 'item.dart';
+import 'look.dart';
 import 'stats.dart';
 import 'undo_snackbar.dart';
 import 'worn_today.dart';
 
 class WardrobeScreen extends StatefulWidget {
   /// [now] serve ai test per fissare l'orologio.
-  const WardrobeScreen({super.key, required this.onAddFirst, this.now});
+  const WardrobeScreen({super.key, required this.onAddFirst, this.onOpenStylist, this.now});
 
   /// «Aggiungi il primo capo» con l'armadio vuoto: apre la sezione Aggiungi.
   final VoidCallback onAddFirst;
+
+  /// «Chiedi allo stylist» quando nessun look salvato va bene per il meteo di oggi: apre la sezione Stylist.
+  final VoidCallback? onOpenStylist;
 
   final DateTime Function()? now;
 
@@ -50,8 +58,15 @@ class WardrobeScreenState extends State<WardrobeScreen> {
     });
   }
 
+  TodayWeather? _todayWeather;
+
+  void _onTodayWeather() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _todayWeather?.removeListener(_onTodayWeather);
     _lifecycle.dispose();
     _searchController.dispose();
     super.dispose();
@@ -184,6 +199,11 @@ class WardrobeScreenState extends State<WardrobeScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final today = ServicesScope.of(context).todayWeather;
+    if (!identical(today, _todayWeather)) {
+      _todayWeather?.removeListener(_onTodayWeather);
+      _todayWeather = today..addListener(_onTodayWeather);
+    }
     if (_items == null && _error == null) reload();
   }
 
@@ -304,9 +324,121 @@ class WardrobeScreenState extends State<WardrobeScreen> {
     );
   }
 
+  /// I look salvati, per «Pronti per oggi». Se la lettura fallisce la sezione non compare.
+  List<Look>? _looks;
+
+  /// Aumenta a ogni lettura dei look: una lettura più vecchia di un'altra già partita non sovrascrive il risultato.
+  int _looksGeneration = 0;
+
+  Future<void> _loadLooks() async {
+    final generation = ++_looksGeneration;
+    final repository = ServicesScope.of(context).looks;
+    List<Look>? looks;
+    try {
+      looks = await repository.listLooks();
+    } catch (_) {
+      looks = null;
+    }
+    if (!mounted || generation != _looksGeneration) return;
+    setState(() => _looks = looks);
+  }
+
+  // Il risultato di «Pronti per oggi» resta in memoria finché non cambiano look, capi o meteo.
+  List<ReadyLook>? _readyCache;
+  List<Look>? _readyCacheLooks;
+  List<Item>? _readyCacheItems;
+  WeatherSummary? _readyCacheWeather;
+
+  List<ReadyLook> _readyFor(List<Look> looks, List<Item> items, WeatherSummary weather) {
+    final cached = _readyCache;
+    if (cached != null &&
+        identical(_readyCacheLooks, looks) &&
+        identical(_readyCacheItems, items) &&
+        identical(_readyCacheWeather, weather)) {
+      return cached;
+    }
+    final ready = readyLooks(looks: looks, items: items, weather: weather);
+    _readyCache = ready;
+    _readyCacheLooks = looks;
+    _readyCacheItems = items;
+    _readyCacheWeather = weather;
+    return ready;
+  }
+
+  Future<void> _openLook(Look look) async {
+    final deleted = await Navigator.of(context)
+        .push<DeletedLook>(MaterialPageRoute<DeletedLook>(builder: (_) => LookScreen(lookId: look.id)));
+    if (!mounted) return;
+    if (deleted != null) showLookDeletedSnackBar(context, deleted, onRestored: reload);
+    await reload();
+  }
+
+  /// «Pronti per oggi»: i look salvati che vanno bene per il meteo che lo Stylist ha già letto oggi.
+  /// La home non chiede mai il meteo da sé: senza quello di oggi la sezione non c'è.
+  Widget? _readyLooksSection(ThemeData theme, List<Item> items) {
+    final weather = _todayWeather?.forDay(_today());
+    final looks = _looks;
+    if (weather == null || looks == null || items.isEmpty) return null;
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final now = (widget.now ?? DateTime.now)();
+    final ready = _readyFor(looks, items, weather);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Pronti per oggi', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          if (ready.isEmpty) ...[
+            Text('Nessun look salvato va bene per il meteo di oggi', style: TextStyle(color: muted)),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: widget.onOpenStylist,
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              child: const Text('Chiedi allo stylist'),
+            ),
+          ] else
+            for (final r in ready)
+              Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => _openLook(r.look),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(r.look.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          Text([for (final i in r.items) i.name].join(', '), style: TextStyle(color: muted)),
+                          if (r.range != null)
+                            Text('Va bene da ${r.range!.minC} a ${r.range!.maxC} °C', style: TextStyle(color: muted)),
+                          Text(
+                            r.lastWornAt == null
+                                ? 'Mai indossato'
+                                : switch (lastWornLabel(r.lastWornAt, now)) {
+                                    final label? => 'Ultimo utilizzo: $label',
+                                    null => 'Ultimo utilizzo sconosciuto',
+                                  },
+                            style: TextStyle(color: muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
   Future<void> reload() async {
     final repository = WardrobeScope.of(context);
     unawaited(_loadPlan());
+    unawaited(_loadLooks());
     try {
       final items = await repository.listItems();
       if (mounted) {
@@ -401,6 +533,7 @@ class WardrobeScreenState extends State<WardrobeScreen> {
               ),
             ),
             if (_plan != null) SliverToBoxAdapter(child: _planCard(theme, _plan!)),
+            if (_readyLooksSection(theme, all) case final section?) SliverToBoxAdapter(child: section),
             if (_error != null)
               SliverPadding(
                 padding: const EdgeInsets.all(16),

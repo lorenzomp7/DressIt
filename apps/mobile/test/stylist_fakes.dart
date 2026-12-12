@@ -3,6 +3,7 @@ import 'package:dressit/app.dart';
 import 'package:dressit/storage/local_database.dart';
 import 'package:dressit/storage/settings_repository.dart';
 import 'package:dressit/stylist/weather.dart';
+import 'package:dressit/today_weather.dart';
 import 'package:dressit/weather/location.dart';
 import 'package:dressit/weather/open_meteo.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' show databaseFactoryFfi;
@@ -108,6 +109,7 @@ AppServices fakeServices({
   MemoryLooks? looks,
   MemoryStyleVotes? votes,
   MemoryPlans? plans,
+  TodayWeather? todayWeather,
 }) {
   final usedLooks = looks ?? MemoryLooks(MemoryWardrobe());
   return AppServices(
@@ -117,5 +119,6 @@ AppServices fakeServices({
     looks: usedLooks,
     votes: votes ?? MemoryStyleVotes(),
     plans: plans ?? MemoryPlans(usedLooks),
+    todayWeather: todayWeather ?? TodayWeather(),
   );
 }

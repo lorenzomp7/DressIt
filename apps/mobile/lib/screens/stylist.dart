@@ -160,6 +160,18 @@ class StylistScreenState extends State<StylistScreen> {
     }
   }
 
+  /// Mette il meteo della proposta a disposizione della home, da chiamare subito dopo il `setState` che lo
+  /// assegna a `_weather` (mai dentro la closure). Solo la scheda Stylist (senza [StylistScreen.planDay]) lo
+  /// pubblica, in memoria e solo per oggi; la pagina di un altro giorno no.
+  void _publishWeather(WeatherSummary? weather) {
+    if (widget.planDay != null) return;
+    if (weather == null) {
+      _services.todayWeather.clear();
+    } else {
+      _services.todayWeather.publish(weather, DateTime.now());
+    }
+  }
+
   bool get _needsChoice =>
       _changing || _source == null || (_source == WeatherSource.citta && _city == null);
 
@@ -173,6 +185,7 @@ class StylistScreenState extends State<StylistScreen> {
           _weather = null;
           _problem = null;
         });
+        _publishWeather(null);
       }
       return;
     }
@@ -192,6 +205,7 @@ class StylistScreenState extends State<StylistScreen> {
               ? 'Non ho il permesso di leggere la posizione: tocca «Usa la mia posizione» oppure scegli una città.'
               : _locationProblem(located.status);
         });
+        _publishWeather(null);
         return;
       }
       await _loadWeather(located.lat!, located.lon!, generation);
@@ -216,6 +230,7 @@ class StylistScreenState extends State<StylistScreen> {
               ? 'Meteo non disponibile (serve Internet). La proposta non tiene conto del tempo.'
               : 'Previsione per ${shortDayLabel(planDay)} non disponibile. La proposta non tiene conto del tempo.');
     });
+    _publishWeather(weather);
   }
 
   String _locationProblem(LocationStatus status) => switch (status) {
@@ -292,6 +307,7 @@ class StylistScreenState extends State<StylistScreen> {
       _weather = null;
       _problem = null;
     });
+    _publishWeather(null);
     await _remember(() => _services.settings.setWeatherSource(WeatherSource.nessuna));
   }
 

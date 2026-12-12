@@ -6,6 +6,7 @@ import 'storage/local_plans_repository.dart';
 import 'storage/local_style_votes_repository.dart';
 import 'storage/local_wardrobe_repository.dart';
 import 'storage/settings_repository.dart';
+import 'today_weather.dart';
 import 'weather/location.dart';
 import 'weather/open_meteo.dart';
 
@@ -103,6 +104,7 @@ class AppServices {
     required this.looks,
     required this.votes,
     required this.plans,
+    required this.todayWeather,
   });
 
   final SettingsRepository settings;
@@ -116,6 +118,9 @@ class AppServices {
   /// I look pianificati per i giorni della settimana.
   final LocalPlansRepository plans;
 
+  /// Il meteo di oggi letto dallo Stylist in questa sessione, solo in memoria: lo usa la home.
+  final TodayWeather todayWeather;
+
   /// Impostazioni e look nel database del telefono, meteo di Open-Meteo, posizione approssimativa di Android.
   factory AppServices.onThisPhone(LocalWardrobeRepository wardrobe) => AppServices(
         settings: SettingsRepository(wardrobe.database),
@@ -124,6 +129,7 @@ class AppServices {
         looks: LocalLooksRepository(wardrobe.database),
         votes: LocalStyleVotesRepository(wardrobe.database),
         plans: LocalPlansRepository(wardrobe.database),
+        todayWeather: TodayWeather(),
       );
 }
 
