@@ -71,7 +71,7 @@ void main() {
       expect(await db.query(table), raw[table], reason: table);
     }
     expect(await db.query('look_plans'), isEmpty);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 9);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 10);
   });
 
   test('un\'installazione nuova ha lo stesso schema di un file 6 aggiornato', () async {

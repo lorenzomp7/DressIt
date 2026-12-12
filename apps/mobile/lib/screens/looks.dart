@@ -2,9 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../models.dart';
+import '../recent_proposals.dart';
 import '../storage/local_looks_repository.dart';
+import '../storage/local_proposals_repository.dart';
+import '../storage/local_wardrobe_repository.dart';
+import '../wear_day.dart';
 import '../widgets/loading_skeleton.dart';
 import 'look.dart';
+import 'proposal.dart';
 import 'undo_snackbar.dart';
 import 'week_plan.dart';
 
@@ -19,14 +24,22 @@ class LooksScreen extends StatefulWidget {
 
 class LooksScreenState extends State<LooksScreen> {
   late LocalLooksRepository _looks;
+  late LocalProposalsRepository _proposalsRepository;
+  late LocalWardrobeRepository _wardrobeRepository;
   bool _started = false;
   List<Look>? _list;
   String? _error;
+
+  /// Le ultime proposte dello stylist (null se non si sono lette) e l'armadio per sapere quali capi ci sono ancora.
+  List<StylistProposal>? _recent;
+  Map<String, Item> _wardrobe = const {};
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _looks = ServicesScope.of(context).looks;
+    _proposalsRepository = ServicesScope.of(context).proposals;
+    _wardrobeRepository = WardrobeScope.of(context);
     if (!_started) {
       _started = true;
       reload();
@@ -35,17 +48,67 @@ class LooksScreenState extends State<LooksScreen> {
 
   /// Rilegge i look: chiamata quando la scheda diventa visibile e al ritorno da un look.
   Future<void> reload() async {
+    // Le ultime proposte: se non si leggono (o non si legge l'armadio) la sezione non compare.
+    List<StylistProposal>? recent;
+    Map<String, Item> wardrobe = const {};
+    try {
+      recent = await _proposalsRepository.listRecent();
+      wardrobe = {for (final item in await _wardrobeRepository.listItems()) item.id: item};
+    } catch (_) {
+      recent = null;
+    }
     try {
       final list = await _looks.listLooks();
       if (!mounted) return;
       setState(() {
         _list = list;
         _error = null;
+        _recent = recent;
+        _wardrobe = wardrobe;
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() => _error = 'Impossibile leggere i look.');
+      setState(() {
+        _error = 'Impossibile leggere i look.';
+        _recent = recent;
+        _wardrobe = wardrobe;
+      });
     }
+  }
+
+  Future<void> _openProposal(String id) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ProposalScreen(proposalId: id)));
+    if (mounted) await reload();
+  }
+
+  /// «Ultime proposte»: le ultime 20 dello stylist, dalla più recente. Vuota se non ce n'è nessuna o non si leggono.
+  List<Widget> _recentSection(ThemeData theme) {
+    final recent = _recent;
+    if (recent == null || recent.isEmpty) return const [];
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return [
+      const SizedBox(height: 16),
+      Semantics(
+        header: true,
+        child: Text('Ultime proposte', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+      ),
+      const SizedBox(height: 8),
+      for (final proposal in recent)
+        Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            title: Text(shortDayLabel(proposal.proposedOn)),
+            subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(proposalWeatherText(proposal), style: TextStyle(color: muted)),
+              Text([for (final item in proposal.items) item.name].join(', ')),
+              if (proposalProblems(proposal, _wardrobe).isNotEmpty)
+                Text('Contiene capi eliminati o non disponibili', style: TextStyle(color: muted, fontStyle: FontStyle.italic)),
+            ]),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _openProposal(proposal.id),
+          ),
+        ),
+    ];
   }
 
   Future<void> _create() async {
@@ -143,6 +206,7 @@ class LooksScreenState extends State<LooksScreen> {
           ]),
           const SizedBox(height: 16),
           ...body,
+          ..._recentSection(theme),
         ],
       ),
     );

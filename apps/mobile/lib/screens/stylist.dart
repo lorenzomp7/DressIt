@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../models.dart';
+import '../recent_proposals.dart';
 import '../storage/local_looks_repository.dart';
 import '../storage/local_plans_repository.dart';
 import '../storage/local_wardrobe_repository.dart';
@@ -851,6 +852,33 @@ class StylistScreenState extends State<StylistScreen> {
     });
   }
 
+  /// La proposta (capi, tipo di meteo e numeri) già registrata tra le «Ultime proposte»: se la schermata si
+  /// ricostruisce con la stessa proposta non si scrive di nuovo.
+  String? _recordedKey;
+
+  /// Registra la proposta mostrata tra le ultime 20, una volta per ogni proposta diversa. Si chiama dalla
+  /// costruzione della schermata: niente `setState` e la scrittura parte dopo il fotogramma. Un errore non
+  /// cambia la schermata.
+  void _recordProposal(List<Item> outfit, WeatherSummary? effective) {
+    final kind = _manual != null
+        ? ProposalWeatherKind.manuale
+        : (_weather != null ? ProposalWeatherKind.reale : ProposalWeatherKind.nessuno);
+    final weather = effective == null ? null : WearWeather.fromSummary(effective);
+    final ids = [for (final item in outfit) item.id];
+    final key = '${ids.join(',')}|${kind.code}|${weather?.label}';
+    if (key == _recordedKey) return;
+    _recordedKey = key;
+    final proposals = _services.proposals;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      try {
+        await proposals.recordProposal(itemIds: ids, weatherKind: kind, weather: weather);
+      } catch (e) {
+        debugPrint('Proposta non registrata: $e');
+      }
+    });
+  }
+
   List<Widget> _proposal(ThemeData theme, List<Item> items) {
     final muted = theme.colorScheme.onSurfaceVariant;
     final available = availableForStylist(items);
@@ -874,6 +902,7 @@ class StylistScreenState extends State<StylistScreen> {
         ? composeOutfit(cov.eligible, cov.rules, rescuedIds: cov.rescuedIds)
         : const <Item>[];
     final planDay = widget.planDay;
+    if (planDay == null && outfit.isNotEmpty) _recordProposal(outfit, effective);
     return [
       Text(planDay == null ? 'La proposta di oggi' : 'La proposta per ${shortDayLabel(planDay)}',
           style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),

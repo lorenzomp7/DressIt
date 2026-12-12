@@ -25,8 +25,9 @@ class LocalDatabase {
   /// `style_vote_reasons` (voto di stile delle proposte e dei look, con i motivi);
   /// 7 = tabella `look_plans` (il look pianificato per un giorno della settimana);
   /// 8 = colonne `items.min_temp_c` e `items.max_temp_c` (temperature percepite minima e massima del capo).
-  /// 9 = tabella `wear_weather` (il meteo del giorno in cui si è segnato cosa si è indossato).
-  static const version = 9;
+  /// 9 = tabella `wear_weather` (il meteo del giorno in cui si è segnato cosa si è indossato);
+  /// 10 = tabelle `stylist_proposals` e `stylist_proposal_items` (le ultime 20 proposte dello stylist).
+  static const version = 10;
 
   /// Le query devono funzionare con la SQLite di sistema del telefono più vecchio supportato:
   /// il minSdk dell'APK è 26 (tool/min_sdk.py, controllato dal workflow «App Android»): Android 8.0
@@ -199,6 +200,35 @@ class LocalDatabase {
           min_c INTEGER NOT NULL CHECK (min_c BETWEEN -60 AND 60),
           max_c INTEGER NOT NULL CHECK (max_c BETWEEN -60 AND 60),
           rain INTEGER NOT NULL CHECK (rain IN (0,1))
+        )
+      ''');
+    }
+    if (from < 10) {
+      // Solo tabelle nuove, vuote. Una proposta tiene il nome dei capi (item_name) e il loro id SENZA chiave
+      // esterna: se il capo viene cancellato la proposta resta e mostra «Capo eliminato: <nome>»; se il capo
+      // torna (Annulla) la proposta torna valida. Il meteo sono solo quattro numeri, mai il luogo.
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS stylist_proposals (
+          id TEXT PRIMARY KEY,
+          proposed_on TEXT NOT NULL CHECK (proposed_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+          created_at TEXT NOT NULL,
+          weather_kind TEXT NOT NULL CHECK (weather_kind IN ('reale','manuale','nessuno')),
+          feels_like_c INTEGER CHECK (feels_like_c IS NULL OR feels_like_c BETWEEN -60 AND 60),
+          min_c INTEGER CHECK (min_c IS NULL OR min_c BETWEEN -60 AND 60),
+          max_c INTEGER CHECK (max_c IS NULL OR max_c BETWEEN -60 AND 60),
+          rain INTEGER CHECK (rain IS NULL OR rain IN (0,1)),
+          CHECK ((feels_like_c IS NULL AND min_c IS NULL AND max_c IS NULL AND rain IS NULL)
+              OR (feels_like_c IS NOT NULL AND min_c IS NOT NULL AND max_c IS NOT NULL AND rain IS NOT NULL))
+        )
+      ''');
+      await db.execute('CREATE INDEX IF NOT EXISTS stylist_proposals_created_idx ON stylist_proposals (created_at)');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS stylist_proposal_items (
+          proposal_id TEXT NOT NULL REFERENCES stylist_proposals(id) ON DELETE CASCADE,
+          position INTEGER NOT NULL CHECK (position >= 0),
+          item_id TEXT NOT NULL,
+          item_name TEXT NOT NULL,
+          PRIMARY KEY (proposal_id, position)
         )
       ''');
     }

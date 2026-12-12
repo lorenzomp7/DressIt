@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'screens/home.dart';
 import 'storage/local_looks_repository.dart';
 import 'storage/local_plans_repository.dart';
+import 'storage/local_proposals_repository.dart';
 import 'storage/local_style_votes_repository.dart';
 import 'storage/local_wardrobe_repository.dart';
 import 'storage/settings_repository.dart';
@@ -104,6 +105,7 @@ class AppServices {
     required this.looks,
     required this.votes,
     required this.plans,
+    required this.proposals,
     required this.todayWeather,
   });
 
@@ -118,6 +120,9 @@ class AppServices {
   /// I look pianificati per i giorni della settimana.
   final LocalPlansRepository plans;
 
+  /// Le ultime 20 proposte dello stylist.
+  final LocalProposalsRepository proposals;
+
   /// Il meteo di oggi letto dallo Stylist in questa sessione, solo in memoria: lo usa la home.
   final TodayWeather todayWeather;
 
@@ -129,6 +134,7 @@ class AppServices {
         looks: LocalLooksRepository(wardrobe.database),
         votes: LocalStyleVotesRepository(wardrobe.database),
         plans: LocalPlansRepository(wardrobe.database),
+        proposals: LocalProposalsRepository(wardrobe.database),
         todayWeather: TodayWeather(),
       );
 }

@@ -101,6 +101,11 @@ void main() {
     expect(privacy, contains('the days on which you mark a garment as worn'));
   });
 
+  test('la pagina privacy elenca, in italiano e in inglese, le ultime 20 proposte dello stylist con il meteo, mai il luogo', () {
+    expect(privacy, contains('le ultime 20 proposte dello stylist, con il meteo usato (solo temperature e pioggia, mai il luogo)'));
+    expect(privacy, contains('the last 20 proposals of the stylist, with the weather used (only temperatures and rain, never the place)'));
+  });
+
   test('finché pubspec.yaml e tool/prepara_android.sh non hanno ML Kit, Google Sign-In e Drive, backup e AI sono «in arrivo» nell\'informativa', () {
     final sources = [
       File('pubspec.yaml').readAsStringSync(),

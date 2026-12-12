@@ -10,6 +10,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart' show databaseFactoryFfi;
 
 import 'memory_looks.dart';
 import 'memory_plans.dart';
+import 'memory_proposals.dart';
 import 'memory_style_votes.dart';
 import 'memory_wardrobe.dart';
 
@@ -109,6 +110,7 @@ AppServices fakeServices({
   MemoryLooks? looks,
   MemoryStyleVotes? votes,
   MemoryPlans? plans,
+  MemoryProposals? proposals,
   TodayWeather? todayWeather,
 }) {
   final usedLooks = looks ?? MemoryLooks(MemoryWardrobe());
@@ -119,6 +121,7 @@ AppServices fakeServices({
     looks: usedLooks,
     votes: votes ?? MemoryStyleVotes(),
     plans: plans ?? MemoryPlans(usedLooks),
+    proposals: proposals ?? MemoryProposals(usedLooks.wardrobe),
     todayWeather: todayWeather ?? TodayWeather(),
   );
 }
