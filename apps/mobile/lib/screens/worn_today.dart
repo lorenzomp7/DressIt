@@ -6,6 +6,7 @@ import '../today_weather.dart';
 import '../wear_day.dart';
 import '../wear_weather.dart';
 import '../widgets/item_card.dart';
+import '../widgets/loading_skeleton.dart';
 
 /// «Oggi ho indossato»: l'elenco dei capi non archiviati con una spunta per quelli indossati oggi.
 /// I capi già segnati partono spuntati; «Salva» scrive solo la differenza (aggiunte e rimozioni).
@@ -161,7 +162,7 @@ class _WornTodayScreenState extends State<WornTodayScreen> {
         ),
       );
     } else {
-      content = const Center(child: CircularProgressIndicator());
+      content = const WornTodayLoadingSkeleton();
     }
 
     return PopScope(

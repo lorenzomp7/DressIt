@@ -4,6 +4,7 @@ import '../app.dart';
 import '../models.dart';
 import '../storage/local_plans_repository.dart';
 import '../wear_day.dart';
+import '../widgets/loading_skeleton.dart';
 import 'stylist.dart';
 import 'undo_snackbar.dart';
 
@@ -265,7 +266,7 @@ class _WeekPlanScreenState extends State<WeekPlanScreen> {
         ]),
       );
     } else {
-      body = const Center(child: CircularProgressIndicator());
+      body = const WeekPlanLoadingSkeleton();
     }
     return Scaffold(
       appBar: AppBar(title: const Text('Settimana')),

@@ -301,7 +301,8 @@ void main() {
       ),
     ));
     await tester.pump();
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.bySemanticsLabel('Caricamento dei look'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     slow.gate!.complete();
     await tester.pumpAndSettle();

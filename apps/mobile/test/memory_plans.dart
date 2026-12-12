@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dressit/storage/local_database.dart';
 import 'package:dressit/storage/local_plans_repository.dart';
 import 'package:dressit/wear_day.dart';
@@ -15,6 +17,9 @@ class MemoryPlans implements LocalPlansRepository {
 
   /// giorno -> (id del look, confermato).
   final Map<String, ({String lookId, bool confirmed})> stored = {};
+
+  /// Se impostato, plansBetween aspetta che si completi (lettura lenta).
+  Completer<void>? gate;
 
   /// true: planFor e plansBetween lanciano un errore (lettura non riuscita).
   bool failReading = false;
@@ -69,6 +74,7 @@ class MemoryPlans implements LocalPlansRepository {
 
   @override
   Future<List<LookPlan>> plansBetween(String from, String to) async {
+    await gate?.future;
     if (failReading) throw StateError('piani non leggibili');
     _checkDay(from);
     _checkDay(to);

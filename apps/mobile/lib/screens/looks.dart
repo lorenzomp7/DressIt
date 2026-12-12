@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app.dart';
 import '../models.dart';
 import '../storage/local_looks_repository.dart';
+import '../widgets/loading_skeleton.dart';
 import 'look.dart';
 import 'undo_snackbar.dart';
 import 'week_plan.dart';
@@ -86,7 +87,7 @@ class LooksScreenState extends State<LooksScreen> {
         if (_error != null)
           Text(_error!, style: TextStyle(color: theme.colorScheme.error))
         else
-          const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator())),
+          const LooksLoadingSkeleton(),
       ];
     } else if (list.isEmpty) {
       body = [

@@ -16,6 +16,8 @@ import '../weather/location.dart';
 import '../wear_day.dart';
 import '../wear_weather.dart';
 import '../widgets/item_card.dart';
+import '../widgets/loading_skeleton.dart';
+import '../widgets/stylist_thinking.dart';
 import '../widgets/style_vote.dart';
 
 /// Quanto vale un meteo già letto prima di chiederlo di nuovo quando si torna sulla scheda.
@@ -604,7 +606,7 @@ class StylistScreenState extends State<StylistScreen> {
     if (items == null) {
       body = [
         if (_itemsError != null) Text(_itemsError!, style: TextStyle(color: theme.colorScheme.error))
-        else const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator())),
+        else const StylistProposalSkeleton(),
       ];
     } else if (items.isEmpty) {
       body = [
@@ -632,7 +634,9 @@ class StylistScreenState extends State<StylistScreen> {
         _manualSection(theme),
         const SizedBox(height: 16),
         // Mentre si cerca il meteo non si mostra una proposta calcolata senza (col meteo a mano non serve).
-        if (_manual != null || !(_fetching && _source != WeatherSource.nessuna)) ..._proposal(theme, items),
+        if (_manual != null || !(_fetching && _source != WeatherSource.nessuna))
+          ..._proposal(theme, items)
+        else ...const [StylistThinking(), SizedBox(height: 12), StylistProposalSkeleton()],
         const SizedBox(height: 24),
         Text(_credits, style: TextStyle(fontSize: 12, color: muted)),
       ];
@@ -667,7 +671,7 @@ class StylistScreenState extends State<StylistScreen> {
       children.add(Semantics(
         liveRegion: true,
         child: const Row(children: [
-          SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+          SkeletonPulse(child: SkeletonBlock(width: 16, height: 16, circle: true)),
           SizedBox(width: 8),
           Flexible(child: Text('Sto cercando il meteo…')),
         ]),

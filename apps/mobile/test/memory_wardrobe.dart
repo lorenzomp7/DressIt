@@ -35,6 +35,10 @@ class MemoryWardrobe implements LocalWardrobeRepository {
   /// Quante volte è stato chiamato listItems.
   int listCalls = 0;
 
+  /// Se impostati, listItems / getItem aspettano che si completino (lettura lenta).
+  Completer<void>? listGate;
+  Completer<void>? getGate;
+
   /// Se impostato, saveItem aspetta che si completi (salvataggio lento).
   Completer<void>? saveGate;
 
@@ -44,6 +48,7 @@ class MemoryWardrobe implements LocalWardrobeRepository {
   @override
   Future<List<Item>> listItems() async {
     listCalls++;
+    await listGate?.future;
     if (failList) throw StateError('lettura non riuscita');
     return items.values.toList().reversed.map(_withWear).toList();
   }
@@ -81,6 +86,7 @@ class MemoryWardrobe implements LocalWardrobeRepository {
 
   @override
   Future<Item?> getItem(String id) async {
+    await getGate?.future;
     final item = items[id];
     return item == null ? null : _withWear(item);
   }

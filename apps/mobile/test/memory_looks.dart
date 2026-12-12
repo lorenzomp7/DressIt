@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dressit/models.dart';
 import 'package:dressit/storage/local_database.dart';
 import 'package:dressit/storage/local_looks_repository.dart';
@@ -17,6 +19,10 @@ class MemoryLooks implements LocalLooksRepository {
 
   /// true: ogni operazione lancia un errore (database che non risponde).
   bool failing = false;
+
+  /// Se impostati, listLooks / getLook aspettano che si completino (lettura lenta).
+  Completer<void>? listGate;
+  Completer<void>? getGate;
 
   @override
   LocalDatabase get database => throw UnimplementedError('MemoryLooks non ha un database');
@@ -48,6 +54,7 @@ class MemoryLooks implements LocalLooksRepository {
 
   @override
   Future<List<Look>> listLooks() async {
+    await listGate?.future;
     if (failing) throw StateError('lettura non riuscita');
     final all = _looks.values.toList()
       ..sort((a, b) {
@@ -59,6 +66,7 @@ class MemoryLooks implements LocalLooksRepository {
 
   @override
   Future<Look?> getLook(String id) async {
+    await getGate?.future;
     if (failing) throw StateError('lettura non riuscita');
     final s = _looks[id];
     return s == null ? null : _look(s);

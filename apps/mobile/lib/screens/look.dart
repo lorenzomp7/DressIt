@@ -5,6 +5,7 @@ import '../models.dart';
 import '../storage/local_looks_repository.dart';
 import '../storage/local_style_votes_repository.dart';
 import '../widgets/item_card.dart';
+import '../widgets/loading_skeleton.dart';
 import '../widgets/style_vote.dart';
 
 /// Chiede il titolo di un look (nuovo o da rinominare). null se l'utente annulla.
@@ -239,7 +240,7 @@ class _LookScreenState extends State<LookScreen> {
     final look = _look;
     final Widget body;
     if (_loading) {
-      body = const Center(child: CircularProgressIndicator());
+      body = const LookLoadingSkeleton();
     } else if (_error != null) {
       body = Padding(padding: const EdgeInsets.all(16), child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)));
     } else if (look == null) {

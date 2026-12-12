@@ -5,6 +5,7 @@ import '../cost_per_wear.dart';
 import '../models.dart';
 import '../wardrobe_stats.dart';
 import '../wear_day.dart';
+import '../widgets/loading_skeleton.dart';
 
 /// «Statistiche»: quanto si usa l'armadio, calcolato una volta all'apertura dai capi non archiviati.
 class StatsScreen extends StatefulWidget {
@@ -79,7 +80,7 @@ class _StatsScreenState extends State<StatsScreen> {
         ),
       );
     } else {
-      content = const Center(child: CircularProgressIndicator());
+      content = const StatsLoadingSkeleton();
     }
 
     return Scaffold(

@@ -10,6 +10,7 @@ import '../stylist/versatility.dart';
 import '../wear_day.dart';
 import '../wear_weather.dart';
 import '../widgets/item_card.dart';
+import '../widgets/loading_skeleton.dart';
 
 /// Quanti giorni con il meteo si mostrano nella scheda.
 const _maxWeatherRows = 5;
@@ -362,11 +363,9 @@ class _ItemScreenState extends State<ItemScreen> {
         ],
       ),
       body: item == null || draft == null
-          ? Center(
-              child: _error != null
-                  ? Text(_error!, style: TextStyle(color: theme.colorScheme.error))
-                  : const CircularProgressIndicator(),
-            )
+          ? (_error != null
+              ? Center(child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)))
+              : const ItemLoadingSkeleton())
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
