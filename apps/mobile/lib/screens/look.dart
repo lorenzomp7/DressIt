@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import '../feedback.dart';
 import '../item_description.dart';
 import '../models.dart';
 import '../reduced_motion.dart';
@@ -162,6 +163,7 @@ class _LookScreenState extends State<LookScreen> {
         Navigator.pop(context);
         return;
       }
+      if (favourite == true) lightHaptic(context);
       await _load();
     } on LookException catch (e) {
       if (mounted) _say(e.message);
@@ -284,7 +286,7 @@ class _LookScreenState extends State<LookScreen> {
             : [
                 IconButton(
                   tooltip: look.favourite ? 'Togli dai preferiti' : 'Aggiungi ai preferiti',
-                  icon: Icon(look.favourite ? Icons.star : Icons.star_border),
+                  icon: FavouriteStarIcon(on: look.favourite),
                   onPressed: _busy ? null : () => _update(favourite: !look.favourite),
                 ),
                 IconButton(

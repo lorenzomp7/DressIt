@@ -1,5 +1,6 @@
 // Impostazioni: sensibilità al freddo (slider) e meteo salvati; il pulsante in armadio apre la schermata.
 import 'package:dressit/app.dart';
+import 'package:dressit/feedback.dart';
 import 'package:dressit/screens/settings.dart';
 import 'package:dressit/screens/wardrobe.dart';
 import 'package:dressit/storage/settings_repository.dart';
@@ -64,6 +65,60 @@ void main() {
     // Lo slider torna al valore salvato prima.
     expect(_slider(tester).value, 0);
     expect(find.text('0 °C · Nessuna correzione'), findsOneWidget);
+  });
+
+  group('animazioni e vibrazione', () {
+    Future<(MemorySettings, FeedbackPrefs)> pumpWith(WidgetTester tester, [Map<String, String> initial = const {}]) async {
+      final settings = MemorySettings(initial);
+      final prefs = FeedbackPrefs();
+      await tester.pumpWidget(WardrobeScope.scope(
+        MemoryWardrobe(),
+        child: ServicesScope(
+          services: fakeServices(settings: settings, feedback: prefs),
+          child: const MaterialApp(home: SettingsScreen()),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      return (settings, prefs);
+    }
+
+    SwitchListTile tile(WidgetTester tester) => tester.widget<SwitchListTile>(find.byKey(const ValueKey('animazioni')));
+
+    testWidgets('parte acceso e spiega «Rimuovi animazioni» di Android', (tester) async {
+      await pumpWith(tester);
+      expect(tile(tester).value, isTrue);
+      expect(find.text('Animazioni e vibrazione'), findsOneWidget);
+      expect(find.textContaining('Rimuovi animazioni'), findsOneWidget);
+    });
+
+    testWidgets('il tocco salva 0 e spegne le preferenze', (tester) async {
+      final (settings, prefs) = await pumpWith(tester);
+      await tester.tap(find.byKey(const ValueKey('animazioni')));
+      await tester.pumpAndSettle();
+      expect(tile(tester).value, isFalse);
+      expect(settings.store[SettingsRepository.feedbackKey], '0');
+      expect(prefs.enabled, isFalse);
+      await tester.tap(find.byKey(const ValueKey('animazioni')));
+      await tester.pumpAndSettle();
+      expect(settings.store[SettingsRepository.feedbackKey], '1');
+      expect(prefs.enabled, isTrue);
+    });
+
+    testWidgets('il valore salvato 0 parte spento', (tester) async {
+      await pumpWith(tester, {SettingsRepository.feedbackKey: '0'});
+      expect(tile(tester).value, isFalse);
+    });
+
+    testWidgets('salvataggio fallito: torna com\'era e mostra l\'avviso', (tester) async {
+      final (settings, prefs) = await pumpWith(tester);
+      settings.failing = true;
+      await tester.tap(find.byKey(const ValueKey('animazioni')));
+      await tester.pumpAndSettle();
+      expect(tile(tester).value, isTrue);
+      expect(prefs.enabled, isTrue);
+      expect(find.text('Salvataggio non riuscito. Riprova.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('impostazioni non leggibili: messaggio', (tester) async {

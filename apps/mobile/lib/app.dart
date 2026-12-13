@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
+import 'feedback.dart';
 import 'reduced_motion.dart';
 import 'screens/home.dart';
 import 'storage/local_looks_repository.dart';
@@ -121,9 +122,13 @@ class AppServices {
     required this.proposals,
     required this.wishlist,
     required this.todayWeather,
+    required this.feedback,
   });
 
   final SettingsRepository settings;
+
+  /// «Animazioni e vibrazione»: in memoria, letto dal database all'avvio.
+  final FeedbackPrefs feedback;
   final WeatherClient weather;
   final LocationSource location;
   final LocalLooksRepository looks;
@@ -143,6 +148,9 @@ class AppServices {
   /// Il meteo di oggi letto dallo Stylist in questa sessione, solo in memoria: lo usa la home.
   final TodayWeather todayWeather;
 
+  /// Da chiamare all'avvio: legge «Animazioni e vibrazione» dal database (finché non arriva vale acceso).
+  Future<void> start() => feedback.load(settings);
+
   /// Impostazioni e look nel database del telefono, meteo di Open-Meteo, posizione approssimativa di Android.
   factory AppServices.onThisPhone(LocalWardrobeRepository wardrobe) => AppServices(
         settings: SettingsRepository(wardrobe.database),
@@ -154,6 +162,7 @@ class AppServices {
         proposals: LocalProposalsRepository(wardrobe.database),
         wishlist: LocalWishlistRepository(wardrobe.database),
         todayWeather: TodayWeather(),
+        feedback: FeedbackPrefs(),
       );
 }
 
@@ -181,12 +190,15 @@ class DressItApp extends StatelessWidget {
       repository: wardrobe,
       child: ServicesScope(
         services: services,
-        child: MaterialApp(
-          title: 'DressIt',
-          debugShowCheckedModeBanner: false,
-          theme: _theme(Brightness.light),
-          darkTheme: _theme(Brightness.dark),
-          home: const HomeShell(),
+        child: FeedbackScope(
+          notifier: services.feedback,
+          child: MaterialApp(
+            title: 'DressIt',
+            debugShowCheckedModeBanner: false,
+            theme: _theme(Brightness.light),
+            darkTheme: _theme(Brightness.dark),
+            home: const HomeShell(),
+          ),
         ),
       ),
     );

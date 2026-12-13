@@ -82,6 +82,12 @@ void main() {
     expect(privacy, contains('your sensitivity to cold or heat and the manual weather settings you save'));
   });
 
+  test('la vibrazione non richiede permessi e la privacy cita animazioni e vibrazione, in italiano e in inglese', () {
+    expect(script, isNot(contains('VIBRATE')));
+    expect(privacy, contains('se animazioni e vibrazione sono attive'));
+    expect(privacy, contains('whether animations and vibration are on'));
+  });
+
   test('la pagina privacy dice che nei giorni indossati si salva il meteo, ma mai la posizione', () {
     expect(privacy, isNot(contains('né i dati meteo')));
     expect(privacy, contains('i giorni in cui segni di aver indossato un capo, con il meteo di quel giorno se l\'app lo aveva già letto'));

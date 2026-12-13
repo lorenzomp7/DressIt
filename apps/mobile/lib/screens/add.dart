@@ -8,6 +8,7 @@ import 'package:image_picker_android/image_picker_android.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 
 import '../app.dart';
+import '../feedback.dart';
 import '../ids.dart';
 import '../item_description.dart';
 import '../models.dart';
@@ -417,10 +418,16 @@ class _AddScreenState extends State<AddScreen> {
       _error = null;
     });
     String? photoPath;
+    // Il primo capo dell'armadio: solo se il conteggio è stato letto ed è proprio 0.
+    final firstItem = _wardrobeCount == 0;
     try {
       photoPath = await widget.savePhoto(u.bytes, id: edited.id);
       await repository.saveItem(edited, imagePath: photoPath);
       if (!mounted) return;
+      if (firstItem) {
+        showFirstItemParty(context);
+        lightHaptic(context);
+      }
       setState(() {
         u
           ..item = edited.copyWith(imageUrl: photoPath)

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app.dart';
+import '../feedback.dart';
 import '../models.dart';
 import '../ready_looks.dart';
 import '../reduced_motion.dart';
@@ -313,6 +314,10 @@ class WardrobeScreenState extends State<WardrobeScreen> {
       final r = await wardrobe.setWornOn(day,
           add: ids, remove: const {}, weather: summary == null ? null : WearWeather.fromSummary(summary));
       final confirmed = await plans.confirmPlan(day);
+      if (mounted && (r.added > 0 || confirmed)) {
+        showSuccessCheck(context);
+        lightHaptic(context);
+      }
       final message = r.added > 0
           ? (r.added == 1 ? 'Segnato 1 capo per oggi' : 'Segnati ${r.added} capi per oggi')
           : (confirmed ? null : 'Look già confermato');

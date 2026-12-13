@@ -4,8 +4,8 @@ import '../app.dart';
 import '../stylist/manual_weather.dart';
 import '../stylist/outfit_rules.dart';
 
-/// Impostazioni dello stylist: la sensibilità personale al freddo o al caldo e i meteo salvati a mano.
-/// Le scelte stanno nel database del telefono (tabella `settings`).
+/// Impostazioni: la sensibilità personale al freddo o al caldo dello stylist, i meteo salvati a mano e
+/// «Animazioni e vibrazione». Le scelte stanno nel database del telefono (tabella `settings`).
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -20,6 +20,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   int _sensitivity = 0;
   int _saved = 0; // l'ultimo valore salvato davvero
   List<ManualWeather> _presets = const [];
+  bool _feedback = true;
+  bool _savingFeedback = false; // interruttore bloccato finché il salvataggio non finisce
 
   @override
   void didChangeDependencies() {
@@ -35,8 +37,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final sensitivity = await settings.sensitivity();
       final presets = await settings.weatherPresets();
+      final feedback = await settings.feedbackEnabled();
       if (!mounted) return;
       setState(() {
+        _feedback = feedback;
         _sensitivity = sensitivity;
         _saved = sensitivity;
         _presets = presets;
@@ -57,6 +61,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } catch (_) {
       if (mounted) setState(() => _sensitivity = previous);
       messenger.showSnackBar(const SnackBar(content: Text('Salvataggio non riuscito. Riprova.')));
+    }
+  }
+
+  /// Cambia subito; se il salvataggio fallisce l'interruttore torna com'era.
+  Future<void> _saveFeedback(bool value) async {
+    final services = ServicesScope.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final previous = _feedback;
+    setState(() {
+      _feedback = value;
+      _savingFeedback = true;
+    });
+    try {
+      await services.settings.setFeedbackEnabled(value);
+      services.feedback.set(value);
+    } catch (_) {
+      if (mounted) setState(() => _feedback = previous);
+      messenger.showSnackBar(const SnackBar(content: Text('Salvataggio non riuscito. Riprova.')));
+    } finally {
+      if (mounted) setState(() => _savingFeedback = false);
     }
   }
 
@@ -93,6 +117,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body = ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          SwitchListTile(
+            key: const ValueKey('animazioni'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Animazioni e vibrazione'),
+            subtitle: const Text(
+                'Un piccolo riscontro dopo i salvataggi. Se in Android hai attivato «Rimuovi animazioni», le animazioni restano spente.'),
+            value: _feedback,
+            onChanged: _savingFeedback ? null : _saveFeedback,
+          ),
+          const SizedBox(height: 16),
           Text('Sensibilità al freddo', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
           const SizedBox(height: 4),
           Text(

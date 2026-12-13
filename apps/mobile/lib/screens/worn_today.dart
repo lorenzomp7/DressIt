@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import '../feedback.dart';
 import '../item_description.dart';
 import '../models.dart';
 import '../today_weather.dart';
@@ -83,6 +84,8 @@ class _WornTodayScreenState extends State<WornTodayScreen> {
           remove: _initial.difference(_selected),
           weather: summary == null ? null : WearWeather.fromSummary(summary));
       if (!mounted) return;
+      showSuccessCheck(context);
+      lightHaptic(context);
       navigator.pop();
       final message = result.added > 0
           ? (result.added == 1 ? 'Segnato 1 capo per oggi' : 'Segnati ${result.added} capi per oggi')

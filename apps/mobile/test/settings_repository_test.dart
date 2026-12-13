@@ -33,6 +33,22 @@ void main() {
     expect(rows, hasLength(2));
   });
 
+  test('animazioni e vibrazione: acceso se manca o non si riconosce, poi round-trip', () async {
+    expect(await settings.feedbackEnabled(), isTrue);
+    await settings.set('ui.feedback', 'x');
+    expect(await settings.feedbackEnabled(), isTrue);
+    await settings.set('ui.feedback', '0');
+    expect(await settings.feedbackEnabled(), isFalse);
+    await settings.setFeedbackEnabled(true);
+    expect(await settings.get('ui.feedback'), '1');
+    expect(await settings.feedbackEnabled(), isTrue);
+    await settings.setFeedbackEnabled(false);
+    expect(await settings.get('ui.feedback'), '0');
+    expect(await settings.feedbackEnabled(), isFalse);
+    final rows = await (await database.instance).query('settings', where: 'key = ?', whereArgs: ['ui.feedback']);
+    expect(rows, hasLength(1));
+  });
+
   test('remove toglie la riga', () async {
     await settings.set('x', '1');
     await settings.remove('x');

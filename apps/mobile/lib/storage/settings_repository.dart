@@ -70,6 +70,7 @@ class SettingsRepository {
   static const sensitivityKey = 'stylist.sensitivity';
   static const weatherPresetsKey = 'stylist.weatherPresets';
   static const wardrobeReviewLastOnKey = 'wardrobe.reviewLastOn';
+  static const feedbackKey = 'ui.feedback';
 
   Future<String?> get(String key) async {
     final db = await database.instance;
@@ -125,4 +126,9 @@ class SettingsRepository {
   Future<String?> wardrobeReviewLastOn() async => normalizePurchaseDate(await get(wardrobeReviewLastOnKey));
 
   Future<void> setWardrobeReviewLastOn(String day) => set(wardrobeReviewLastOnKey, day);
+
+  /// Se animazioni e vibrazione leggera sono attive; true se manca o il valore salvato non si riconosce.
+  Future<bool> feedbackEnabled() async => (await get(feedbackKey)) != '0';
+
+  Future<void> setFeedbackEnabled(bool enabled) => set(feedbackKey, enabled ? '1' : '0');
 }

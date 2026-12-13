@@ -21,5 +21,8 @@ void main() {
   unawaited(wardrobe.emptyPhotoTrash());
   // Toglie il meteo dei giorni che non hanno più nessun capo indossato.
   unawaited(wardrobe.purgeOrphanWearWeather());
-  runApp(DressItApp(wardrobe: wardrobe, services: AppServices.onThisPhone(wardrobe)));
+  final services = AppServices.onThisPhone(wardrobe);
+  // Legge «Animazioni e vibrazione»: finché non arriva vale acceso.
+  unawaited(services.start());
+  runApp(DressItApp(wardrobe: wardrobe, services: services));
 }

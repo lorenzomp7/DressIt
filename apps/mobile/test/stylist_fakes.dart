@@ -1,5 +1,6 @@
 // Servizi finti dello stylist per i test: impostazioni in memoria, posizione e meteo decisi dal test.
 import 'package:dressit/app.dart';
+import 'package:dressit/feedback.dart';
 import 'package:dressit/storage/local_database.dart';
 import 'package:dressit/storage/settings_repository.dart';
 import 'package:dressit/stylist/weather.dart';
@@ -114,6 +115,7 @@ AppServices fakeServices({
   MemoryProposals? proposals,
   MemoryWishlist? wishlist,
   TodayWeather? todayWeather,
+  FeedbackPrefs? feedback,
 }) {
   final usedLooks = looks ?? MemoryLooks(MemoryWardrobe());
   return AppServices(
@@ -126,5 +128,6 @@ AppServices fakeServices({
     proposals: proposals ?? MemoryProposals(usedLooks.wardrobe),
     wishlist: wishlist ?? MemoryWishlist(),
     todayWeather: todayWeather ?? TodayWeather(),
+    feedback: feedback ?? FeedbackPrefs(),
   );
 }
