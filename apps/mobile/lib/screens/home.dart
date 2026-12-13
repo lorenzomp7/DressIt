@@ -37,7 +37,7 @@ class _HomeShellState extends State<HomeShell> {
           WardrobeScreen(key: _wardrobe, onAddFirst: () => _select(1), onOpenStylist: () => _select(3)),
           AddScreen(onOpenWardrobe: () => _select(0)),
           LooksScreen(key: _looks),
-          StylistScreen(key: _stylist, onAddItems: () => _select(1)),
+          StylistScreen(key: _stylist, startsHidden: true, onAddItems: () => _select(1)),
         ],
       ),
       bottomNavigationBar: NavigationBar(

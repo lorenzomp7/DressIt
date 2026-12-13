@@ -26,8 +26,9 @@ class LocalDatabase {
   /// 7 = tabella `look_plans` (il look pianificato per un giorno della settimana);
   /// 8 = colonne `items.min_temp_c` e `items.max_temp_c` (temperature percepite minima e massima del capo).
   /// 9 = tabella `wear_weather` (il meteo del giorno in cui si è segnato cosa si è indossato);
-  /// 10 = tabelle `stylist_proposals` e `stylist_proposal_items` (le ultime 20 proposte dello stylist).
-  static const version = 10;
+  /// 10 = tabelle `stylist_proposals` e `stylist_proposal_items` (le ultime 20 proposte dello stylist);
+  /// 11 = tabella `wishlist` (la lista dei desideri: le categorie che lo stylist ha detto mancare).
+  static const version = 11;
 
   /// Le query devono funzionare con la SQLite di sistema del telefono più vecchio supportato:
   /// il minSdk dell'APK è 26 (tool/min_sdk.py, controllato dal workflow «App Android»): Android 8.0
@@ -229,6 +230,21 @@ class LocalDatabase {
           item_id TEXT NOT NULL,
           item_name TEXT NOT NULL,
           PRIMARY KEY (proposal_id, position)
+        )
+      ''');
+    }
+    if (from < 11) {
+      // Solo una tabella nuova, vuota. Una riga per categoria mancante (la chiave è la categoria): quante volte
+      // lo stylist l'ha segnalata e i giorni della prima e dell'ultima volta. Niente meteo, luogo o capi.
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS wishlist (
+          category TEXT PRIMARY KEY CHECK (category IN
+            ('top','bottom','dress','outerwear','shoes','accessory','bag')),
+          times_suggested INTEGER NOT NULL CHECK (times_suggested >= 1),
+          first_suggested_on TEXT NOT NULL
+            CHECK (first_suggested_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+          last_suggested_on TEXT NOT NULL
+            CHECK (last_suggested_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')
         )
       ''');
     }

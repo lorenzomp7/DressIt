@@ -1,5 +1,5 @@
-// Migrazione alla versione 10 (tabelle stylist_proposals e stylist_proposal_items: le ultime proposte dello
-// stylist) su un file SQLite vero: i dati già sul telefono restano, le tabelle nuove sono vuote. Dati sintetici.
+// Migrazione che arriva alla versione attuale (la 10 aggiunge stylist_proposals e stylist_proposal_items: le ultime
+// proposte dello stylist; le successive non le toccano) su un file SQLite vero: i dati già sul telefono restano, le tabelle nuove sono vuote. Dati sintetici.
 import 'dart:io';
 
 import 'package:dressit/storage/local_database.dart';
@@ -76,7 +76,7 @@ void main() {
     await db.close();
   }
 
-  test('un file della versione 9 arriva alla 10: dati uguali e tabelle delle proposte vuote', () async {
+  test('un file della versione 9 arriva alla 11: dati uguali e tabelle delle proposte vuote', () async {
     await writeV9File();
     final before = await databaseFactoryFfi.openDatabase(path, options: OpenDatabaseOptions(readOnly: true));
     expect(Sqflite.firstIntValue(await before.rawQuery('PRAGMA user_version')), 9);
@@ -93,7 +93,7 @@ void main() {
     expect(await db.query('wear_weather'), rawWeather);
     expect(await db.query('stylist_proposals'), isEmpty);
     expect(await db.query('stylist_proposal_items'), isEmpty);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 10);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 11);
   });
 
   test('una seconda apertura non cambia niente', () async {
@@ -121,7 +121,7 @@ void main() {
     expect((await again.query('stylist_proposals')).length, 1);
     expect((await again.query('stylist_proposal_items')).length, 1);
     expect((await again.query('items')).length, 1);
-    expect(Sqflite.firstIntValue(await again.rawQuery('PRAGMA user_version')), 10);
+    expect(Sqflite.firstIntValue(await again.rawQuery('PRAGMA user_version')), 11);
   });
 
   test('un\'installazione nuova ha lo stesso schema delle proposte di un file 9 aggiornato', () async {

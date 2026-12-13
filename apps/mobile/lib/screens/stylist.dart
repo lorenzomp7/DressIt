@@ -30,7 +30,10 @@ const _credits = 'Dati meteo: Open-Meteo.com (CC BY 4.0)';
 /// outfit con i capi dell'armadio, composta dalle regole sul telefono: per ogni ruolo il capo messo da
 /// meno tempo. Il permesso di posizione si chiede solo al tocco di «Usa la mia posizione».
 class StylistScreen extends StatefulWidget {
-  const StylistScreen({super.key, required this.onAddItems, this.planDay});
+  const StylistScreen({super.key, required this.onAddItems, this.planDay, this.startsHidden = false});
+
+  /// La scheda è costruita ma nascosta (HomeShell): le mancanze si contano solo da quando [reload] la mostra.
+  final bool startsHidden;
 
   /// «Aggiungi un capo»: apre la sezione Aggiungi.
   final VoidCallback onAddItems;
@@ -48,6 +51,9 @@ class StylistScreenState extends State<StylistScreen> {
   late AppServices _services;
   late LocalWardrobeRepository _wardrobe;
   bool _started = false;
+
+  /// La scheda è stata mostrata (o non nasce nascosta): solo allora le mancanze entrano nella lista dei desideri.
+  late bool _shown = !widget.startsHidden;
   Future<void> _ready = Future.value();
 
   List<Item>? _items;
@@ -138,6 +144,7 @@ class StylistScreenState extends State<StylistScreen> {
   /// Rilegge l'armadio e, se il meteo è vecchio, lo richiede. Non chiede mai il permesso di posizione.
   /// Chiamata quando la scheda diventa visibile; senza capi non fa nessuna richiesta di rete.
   Future<void> reload() async {
+    _shown = true;
     await _ready;
     if (!mounted) return;
     await _reloadNow();
@@ -879,6 +886,33 @@ class StylistScreenState extends State<StylistScreen> {
     });
   }
 
+  /// Le mancanze (categorie e meteo) già contate nella lista dei desideri in questa sessione: se la schermata si
+  /// ricostruisce con lo stesso suggerimento non si conta di nuovo.
+  String? _missingKey;
+
+  /// Conta nella lista dei desideri le categorie che lo stylist dice mancare, una volta per ogni suggerimento
+  /// diverso. Come [_recordProposal]: niente `setState`, la scrittura parte dopo il fotogramma e un errore
+  /// non cambia la schermata.
+  void _recordMissing(List<String> missing, WeatherSummary? effective) {
+    final kind = _manual != null
+        ? ProposalWeatherKind.manuale
+        : (_weather != null ? ProposalWeatherKind.reale : ProposalWeatherKind.nessuno);
+    final weather = effective == null ? null : WearWeather.fromSummary(effective);
+    final key = '${missing.join(',')}|${kind.code}|${weather?.label}';
+    if (key == _missingKey) return;
+    _missingKey = key;
+    final wishlist = _services.wishlist;
+    final categories = List<String>.of(missing);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      try {
+        await wishlist.recordMissing(categories);
+      } catch (e) {
+        debugPrint('Mancanza non registrata: $e');
+      }
+    });
+  }
+
   List<Widget> _proposal(ThemeData theme, List<Item> items) {
     final muted = theme.colorScheme.onSurfaceVariant;
     final available = availableForStylist(items);
@@ -903,6 +937,13 @@ class StylistScreenState extends State<StylistScreen> {
         : const <Item>[];
     final planDay = widget.planDay;
     if (planDay == null && outfit.isNotEmpty) _recordProposal(outfit, effective);
+    // Non a scheda nascosta e non mentre il meteo è atteso: una sola apertura conta una volta.
+    final weatherAwaited = !_needsChoice &&
+        _source != WeatherSource.nessuna &&
+        _weather == null &&
+        _manual == null &&
+        _problem == null;
+    if (planDay == null && _shown && !weatherAwaited && cov.missing.isNotEmpty) _recordMissing(cov.missing, effective);
     return [
       Text(planDay == null ? 'La proposta di oggi' : 'La proposta per ${shortDayLabel(planDay)}',
           style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),

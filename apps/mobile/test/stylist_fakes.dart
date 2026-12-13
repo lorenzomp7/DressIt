@@ -13,6 +13,7 @@ import 'memory_plans.dart';
 import 'memory_proposals.dart';
 import 'memory_style_votes.dart';
 import 'memory_wardrobe.dart';
+import 'memory_wishlist.dart';
 
 /// Le impostazioni in una mappa: il database non si apre mai (`LocalDatabase` si apre solo alla prima lettura).
 class MemorySettings extends SettingsRepository {
@@ -111,6 +112,7 @@ AppServices fakeServices({
   MemoryStyleVotes? votes,
   MemoryPlans? plans,
   MemoryProposals? proposals,
+  MemoryWishlist? wishlist,
   TodayWeather? todayWeather,
 }) {
   final usedLooks = looks ?? MemoryLooks(MemoryWardrobe());
@@ -122,6 +124,7 @@ AppServices fakeServices({
     votes: votes ?? MemoryStyleVotes(),
     plans: plans ?? MemoryPlans(usedLooks),
     proposals: proposals ?? MemoryProposals(usedLooks.wardrobe),
+    wishlist: wishlist ?? MemoryWishlist(),
     todayWeather: todayWeather ?? TodayWeather(),
   );
 }

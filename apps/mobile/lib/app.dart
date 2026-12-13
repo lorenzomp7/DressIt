@@ -6,6 +6,7 @@ import 'storage/local_plans_repository.dart';
 import 'storage/local_proposals_repository.dart';
 import 'storage/local_style_votes_repository.dart';
 import 'storage/local_wardrobe_repository.dart';
+import 'storage/local_wishlist_repository.dart';
 import 'storage/settings_repository.dart';
 import 'today_weather.dart';
 import 'weather/location.dart';
@@ -106,6 +107,7 @@ class AppServices {
     required this.votes,
     required this.plans,
     required this.proposals,
+    required this.wishlist,
     required this.todayWeather,
   });
 
@@ -123,6 +125,9 @@ class AppServices {
   /// Le ultime 20 proposte dello stylist.
   final LocalProposalsRepository proposals;
 
+  /// La lista dei desideri: le categorie di capo che lo stylist ha detto mancare.
+  final LocalWishlistRepository wishlist;
+
   /// Il meteo di oggi letto dallo Stylist in questa sessione, solo in memoria: lo usa la home.
   final TodayWeather todayWeather;
 
@@ -135,6 +140,7 @@ class AppServices {
         votes: LocalStyleVotesRepository(wardrobe.database),
         plans: LocalPlansRepository(wardrobe.database),
         proposals: LocalProposalsRepository(wardrobe.database),
+        wishlist: LocalWishlistRepository(wardrobe.database),
         todayWeather: TodayWeather(),
       );
 }

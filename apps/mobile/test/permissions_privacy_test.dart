@@ -106,6 +106,16 @@ void main() {
     expect(privacy, contains('the last 20 proposals of the stylist, with the weather used (only temperatures and rain, never the place)'));
   });
 
+  test('la pagina privacy elenca, in italiano e in inglese, la lista dei desideri senza luogo né meteo', () {
+    expect(privacy, contains('la lista dei desideri: i tipi di capo che lo stylist ti ha detto mancare, quante volte e la prima e l\'ultima volta (mai il luogo né il meteo)'));
+    expect(privacy, contains('your wish list (the kinds of garment the stylist said you are missing, how many times and the first and last time, never the place or the weather)'));
+  });
+
+  test('la pagina privacy dice, in italiano e in inglese, che un elemento della lista dei desideri si toglie', () {
+    expect(privacy, contains('togliere un elemento dalla lista dei desideri con «Togli» o «Comprato»'));
+    expect(privacy, contains('remove an item from your wish list with «Togli» or «Comprato»'));
+  });
+
   test('finché pubspec.yaml e tool/prepara_android.sh non hanno ML Kit, Google Sign-In e Drive, backup e AI sono «in arrivo» nell\'informativa', () {
     final sources = [
       File('pubspec.yaml').readAsStringSync(),

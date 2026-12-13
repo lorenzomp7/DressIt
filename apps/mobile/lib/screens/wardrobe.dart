@@ -23,6 +23,7 @@ import 'look.dart';
 import 'settings.dart';
 import 'stats.dart';
 import 'undo_snackbar.dart';
+import 'wishlist.dart';
 import 'worn_today.dart';
 
 class WardrobeScreen extends StatefulWidget {
@@ -516,6 +517,13 @@ class WardrobeScreenState extends State<WardrobeScreen> {
     reload();
   }
 
+  /// «Lista dei desideri»: se si tocca «Comprato» la pagina si chiude con `true` e si apre «Aggiungi».
+  Future<void> _openWishlist() async {
+    final bought = await Navigator.of(context)
+        .push<bool>(MaterialPageRoute<bool>(builder: (_) => const WishlistScreen()));
+    if (bought == true && mounted) widget.onAddFirst();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -563,6 +571,11 @@ class WardrobeScreenState extends State<WardrobeScreen> {
                         onPressed: () => Navigator.of(context)
                             .push(MaterialPageRoute<void>(builder: (_) => const StatsScreen())),
                       ),
+                    IconButton(
+                      icon: const Icon(Icons.shopping_bag_outlined),
+                      tooltip: 'Lista dei desideri',
+                      onPressed: _openWishlist,
+                    ),
                     IconButton(
                       icon: const Icon(Icons.settings_outlined),
                       tooltip: 'Impostazioni',

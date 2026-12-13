@@ -257,6 +257,21 @@ class WornTodayLoadingSkeleton extends StatelessWidget {
   );
 }
 
+/// Sagoma della lista dei desideri: quattro righe con un quadrato e due linee.
+class WishlistLoadingSkeleton extends StatelessWidget {
+  const WishlistLoadingSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) => LoadingSkeleton(
+    label: 'Caricamento lista dei desideri',
+    child: ListView(
+      physics: _noScroll,
+      padding: const EdgeInsets.all(16),
+      children: [for (var i = 0; i < 4; i++) const _SkeletonRow(size: 48)],
+    ),
+  );
+}
+
 /// Sagoma della scheda del capo: foto, due linee e quattro campi.
 class ItemLoadingSkeleton extends StatelessWidget {
   const ItemLoadingSkeleton({super.key});
