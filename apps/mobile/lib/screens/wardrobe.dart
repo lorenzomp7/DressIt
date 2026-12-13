@@ -13,6 +13,7 @@ import '../stylist/versatility.dart';
 import '../stylist/weather.dart';
 import '../today_weather.dart';
 import '../wardrobe_filter.dart';
+import '../wardrobe_review.dart';
 import '../wear_day.dart';
 import '../wear_weather.dart';
 import '../widgets/item_card.dart';
@@ -23,6 +24,7 @@ import 'look.dart';
 import 'settings.dart';
 import 'stats.dart';
 import 'undo_snackbar.dart';
+import 'wardrobe_review.dart';
 import 'wishlist.dart';
 import 'worn_today.dart';
 
@@ -91,7 +93,7 @@ class WardrobeScreenState extends State<WardrobeScreen> {
   Map<String, int?> _combinationsFor(List<Item> items) {
     if (_sort != WardrobeSort.versatili && !_filter.orphansOnly) return _versatility;
     if (!identical(items, _versatilityItems)) {
-      _versatility = computeVersatility(items).counts;
+      _versatility = computeVersatility(items, today: _today()).counts;
       _versatilityItems = items;
     }
     return _versatility;
@@ -396,7 +398,7 @@ class WardrobeScreenState extends State<WardrobeScreen> {
         identical(_readyCacheWeather, weather)) {
       return cached;
     }
-    final ready = readyLooks(looks: looks, items: items, weather: weather);
+    final ready = readyLooks(looks: looks, items: items, weather: weather, today: _today());
     _readyCache = ready;
     _readyCacheLooks = looks;
     _readyCacheItems = items;
@@ -474,15 +476,93 @@ class WardrobeScreenState extends State<WardrobeScreen> {
     );
   }
 
+  /// I capi del riordino mensile; vuoto se non è il momento o non si è potuto leggere (la scheda non compare).
+  List<Item> _review = const [];
+
+  /// Se è ora del riordino (ultimo giorno salvato in `settings`) calcola i capi da riordinare.
+  Future<List<Item>> _readReview(List<Item> items) async {
+    try {
+      final now = (widget.now ?? DateTime.now)();
+      final lastOn = await ServicesScope.of(context).settings.wardrobeReviewLastOn();
+      return reviewDue(lastOn, now) ? reviewCandidates(items, now) : const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Salva oggi come giorno dell'ultimo riordino; se non riesce si va avanti lo stesso.
+  Future<void> _rememberReviewDay() async {
+    try {
+      await ServicesScope.of(context).settings.setWardrobeReviewLastOn(_today());
+    } catch (_) {
+      // Il riordino riapparirà alla prossima lettura: meglio che bloccare l'utente.
+    }
+  }
+
+  Future<void> _startReview() async {
+    final candidates = _review;
+    await _rememberReviewDay();
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(builder: (_) => WardrobeReviewScreen(items: candidates, now: widget.now)));
+    if (mounted) await reload();
+  }
+
+  Future<void> _skipReview() async {
+    await _rememberReviewDay();
+    if (mounted) setState(() => _review = const []);
+  }
+
+  Widget _reviewCard(ThemeData theme) {
+    final n = _review.length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Card(
+        key: const ValueKey('riordina-armadio'),
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Riordina l\'armadio', style: const TextStyle(fontWeight: FontWeight.w600)),
+              Text(n == 1 ? '1 capo non lo metti da almeno $reviewUnwornDays giorni' : '$n capi non li metti da almeno $reviewUnwornDays giorni',
+                  style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton(
+                    onPressed: _startReview,
+                    style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                    child: const Text('Inizia'),
+                  ),
+                  TextButton(
+                    onPressed: _skipReview,
+                    style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+                    child: const Text('Non ora'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> reload() async {
     final repository = WardrobeScope.of(context);
     unawaited(_loadPlan());
     unawaited(_loadLooks());
     try {
       final items = await repository.listItems();
+      final review = await _readReview(items);
       if (mounted) {
         setState(() {
           _items = items;
+          _review = review;
           _error = null;
           final active = items.where((i) => i.status != itemStatusArchiviato);
           final category = _filter.category;
@@ -593,6 +673,7 @@ class WardrobeScreenState extends State<WardrobeScreen> {
               ),
             ),
             if (_plan != null) SliverToBoxAdapter(child: _planCard(theme, _plan!)),
+            if (_review.isNotEmpty) SliverToBoxAdapter(child: _reviewCard(theme)),
             if (_readyLooksSection(theme, all) case final section?) SliverToBoxAdapter(child: section),
             if (_error != null)
               SliverPadding(

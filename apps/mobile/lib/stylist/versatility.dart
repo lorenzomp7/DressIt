@@ -68,8 +68,8 @@ class Versatility {
 
 /// Conta le combinazioni di ogni capo di [items]. [forbidden] sono coppie «Non abbinare»: una combinazione
 /// che le contiene non vale.
-Versatility computeVersatility(List<Item> items, {List<ForbiddenPair> forbidden = const []}) {
-  final available = availableForStylist(items);
+Versatility computeVersatility(List<Item> items, {List<ForbiddenPair> forbidden = const [], String? today}) {
+  final available = availableForStylist(items, today: today);
   final sel = selectEligible(available, layeringRules(null));
   List<Item> pool(String category) => byLeastRecent(sel.eligible.where((i) => i.category == category).toList());
   final tops = pool('top');

@@ -81,6 +81,10 @@ class MemoryWardrobe implements LocalWardrobeRepository {
       currency: item.currency,
       purchasedOn: item.purchasedOn,
       pausedForStylist: item.pausedForStylist,
+      minTempC: item.minTempC,
+      maxTempC: item.maxTempC,
+      love: item.love,
+      storedUntil: item.storedUntil,
     );
   }
 

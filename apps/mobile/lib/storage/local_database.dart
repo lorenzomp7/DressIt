@@ -27,8 +27,9 @@ class LocalDatabase {
   /// 8 = colonne `items.min_temp_c` e `items.max_temp_c` (temperature percepite minima e massima del capo).
   /// 9 = tabella `wear_weather` (il meteo del giorno in cui si è segnato cosa si è indossato);
   /// 10 = tabelle `stylist_proposals` e `stylist_proposal_items` (le ultime 20 proposte dello stylist);
-  /// 11 = tabella `wishlist` (la lista dei desideri: le categorie che lo stylist ha detto mancare).
-  static const version = 11;
+  /// 11 = tabella `wishlist` (la lista dei desideri: le categorie che lo stylist ha detto mancare);
+  /// 12 = colonne `items.love` («Quanto lo ami», 1-3) e `items.stored_until` (in magazzino fino a un giorno).
+  static const version = 12;
 
   /// Le query devono funzionare con la SQLite di sistema del telefono più vecchio supportato:
   /// il minSdk dell'APK è 26 (tool/min_sdk.py, controllato dal workflow «App Android»): Android 8.0
@@ -247,6 +248,19 @@ class LocalDatabase {
             CHECK (last_suggested_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')
         )
       ''');
+    }
+    if (from < 12) {
+      // Due colonne nuove, facoltative: i capi già salvati restano senza valore (NULL), quindi lo stylist
+      // si comporta come prima. PRAGMA letto una volta sola.
+      final cols = await db.rawQuery('PRAGMA table_info(items)');
+      final names = {for (final c in cols) c['name']};
+      if (!names.contains('love')) {
+        await db.execute('ALTER TABLE items ADD COLUMN love INTEGER CHECK (love IS NULL OR love BETWEEN 1 AND 3)');
+      }
+      if (!names.contains('stored_until')) {
+        await db.execute('ALTER TABLE items ADD COLUMN stored_until TEXT '
+            "CHECK (stored_until IS NULL OR stored_until GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')");
+      }
     }
   }
 

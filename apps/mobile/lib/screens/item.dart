@@ -7,6 +7,7 @@ import '../cost_per_wear.dart';
 import '../models.dart';
 import '../storage/local_wardrobe_repository.dart';
 import '../stylist/versatility.dart';
+import '../wardrobe_review.dart' show dayLabel;
 import '../wear_day.dart';
 import '../wear_weather.dart';
 import '../widgets/item_card.dart';
@@ -139,11 +140,62 @@ class _ItemScreenState extends State<ItemScreen> {
   /// Le combinazioni di tutto l'armadio, null se la lista non si legge.
   Future<Versatility?> _readVersatility(LocalWardrobeRepository repository) async {
     try {
-      return computeVersatility(await repository.listItems());
+      return computeVersatility(await repository.listItems(), today: _today());
     } catch (_) {
       return null;
     }
   }
+
+  String _today() => localDay((widget.now ?? DateTime.now)());
+
+  bool _unstoring = false;
+
+  /// «Rimetti nell'armadio»: toglie il magazzino al capo salvato (le altre modifiche non salvate restano
+  /// nella bozza) e rifà il conteggio degli abbinamenti.
+  Future<void> _unstore() async {
+    final item = _item;
+    if (item == null || _unstoring) return;
+    final repository = WardrobeScope.of(context);
+    setState(() {
+      _unstoring = true;
+      _error = null;
+    });
+    try {
+      await repository.saveItem(item.withStoredUntil(null));
+      final versatility = await _readVersatility(repository);
+      if (!mounted) return;
+      setState(() {
+        _item = item.withStoredUntil(null);
+        _draft = _draft?.withStoredUntil(null);
+        _versatility = versatility;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Salvataggio non riuscito. Riprova.');
+    } finally {
+      if (mounted) setState(() => _unstoring = false);
+    }
+  }
+
+  /// «Quanto lo ami»: «—» (nessun valore) e da 1 a 3. Toccare di nuovo il valore scelto lo toglie.
+  Widget _loveField(Item draft) => _Field(
+        'Quanto lo ami',
+        SegmentedButton<int>(
+          key: const ValueKey('quanto-lo-ami'),
+          emptySelectionAllowed: true,
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: 0, label: Text('—'), tooltip: 'Nessun valore'),
+            ButtonSegment(value: 1, label: Text('1'), tooltip: 'Lo amo poco'),
+            ButtonSegment(value: 2, label: Text('2'), tooltip: 'Lo amo'),
+            ButtonSegment(value: 3, label: Text('3'), tooltip: 'Lo amo molto'),
+          ],
+          selected: {draft.love ?? 0},
+          onSelectionChanged: (s) => _set((d) {
+            final v = s.isEmpty ? null : s.first;
+            return d.withLove(v == null || v == 0 ? null : v);
+          }),
+        ),
+      );
 
   void _set(Item Function(Item d) change) => setState(() {
         _saved = false;
@@ -397,6 +449,24 @@ class _ItemScreenState extends State<ItemScreen> {
                   ),
                 ],
                 if (_combinationsSection(theme, item) case final section?) section,
+                if (item.storedOn(_today()))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Column(
+                      key: const ValueKey('in-magazzino'),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('In magazzino fino al ${dayLabel(item.storedUntil!)}',
+                            style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+                        const SizedBox(height: 4),
+                        OutlinedButton(
+                          onPressed: _unstoring || _deleting ? null : _unstore,
+                          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+                          child: const Text('Rimetti nell\'armadio'),
+                        ),
+                      ],
+                    ),
+                  ),
                 const SizedBox(height: 16),
                 _Field('Nome', TextField(controller: _name, onChanged: (_) => _set((d) => d))),
                 Row(children: [
@@ -476,6 +546,7 @@ class _ItemScreenState extends State<ItemScreen> {
                     onChanged: (v) => _set((d) => d.copyWith(status: v)),
                   ),
                 ),
+                _loveField(draft),
                 // Fuori dal _Field: l'interruttore ha già la sua etichetta, letta insieme al sottotitolo.
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,

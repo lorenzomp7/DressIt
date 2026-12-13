@@ -12,6 +12,10 @@ Map<String, dynamic> itemJson(
   String? purchasedOn,
   int? minTempC,
   int? maxTempC,
+  int? love,
+  String? storedUntil,
+  String? lastWornAt,
+  String? createdAt,
 }) =>
     {
       'id': id,
@@ -27,8 +31,10 @@ Map<String, dynamic> itemJson(
       'warmth': warmth,
       'tags': ['morbido'],
       'description': 'Un maglione',
-      'lastWornAt': null,
-      'createdAt': '2026-12-01T10:00:00Z',
+      'lastWornAt': lastWornAt,
+      'createdAt': createdAt ?? '2026-12-01T10:00:00Z',
+      if (love != null) 'love': love,
+      if (storedUntil != null) 'storedUntil': storedUntil,
       if (status != null) 'status': status,
       if (priceCents != null) 'priceCents': priceCents,
       if (currency != null) 'currency': currency,

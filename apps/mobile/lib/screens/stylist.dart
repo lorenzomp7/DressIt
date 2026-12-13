@@ -915,7 +915,7 @@ class StylistScreenState extends State<StylistScreen> {
 
   List<Widget> _proposal(ThemeData theme, List<Item> items) {
     final muted = theme.colorScheme.onSurfaceVariant;
-    final available = availableForStylist(items);
+    final available = availableForStylist(items, today: widget.planDay ?? localDay(DateTime.now()));
     if (available.isEmpty) {
       // Ci sono capi, ma nessuno disponibile: messaggio dedicato, non il «non ne hai» della copertura.
       final anyPaused = items.any((item) => item.pausedForStylist);

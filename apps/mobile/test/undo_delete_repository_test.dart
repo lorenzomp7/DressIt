@@ -195,7 +195,7 @@ void main() {
   });
 
   test('schema: versione 11', () {
-    expect(LocalDatabase.version, 11);
+    expect(LocalDatabase.version, 12);
   });
 
   test('removeItem + restoreItem conservano «Non propormelo per ora»', () async {

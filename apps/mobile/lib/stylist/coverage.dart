@@ -74,8 +74,14 @@ List<T> _stableSorted<T>(Iterable<T> items, int Function(T a, T b) compare) {
 
 /// I capi dal meno usato di recente (mai indossati prima di tutti); a parità resta l'ordine dato.
 /// I giorni sono YYYY-MM-DD: il confronto di testo è quello di `localeCompare` di TypeScript.
-List<Item> byLeastRecent(List<Item> items) =>
-    _stableSorted(items, (a, b) => (a.lastWornAt ?? '').compareTo(b.lastWornAt ?? ''));
+/// A parità di giorno vengono prima i più amati («Quanto lo ami»); senza valore vale 2, quindi senza
+/// valori l'ordine è quello di sempre.
+List<Item> byLeastRecent(List<Item> items) => _stableSorted(items, (a, b) {
+      final c = (a.lastWornAt ?? '').compareTo(b.lastWornAt ?? '');
+      return c != 0 ? c : _loveRank(b).compareTo(_loveRank(a));
+    });
+
+int _loveRank(Item i) => i.love ?? 2;
 
 /// Alternative a un capo: prima il calore più vicino al suo, a parità la meno usata di recente.
 List<Item> byClosestWarmth(List<Item> items, Item to) {

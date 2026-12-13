@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../models.dart';
 import '../stylist/manual_weather.dart';
 import '../stylist/outfit_rules.dart';
 import 'local_database.dart';
@@ -68,6 +69,7 @@ class SettingsRepository {
   static const weatherCityKey = 'weather.city';
   static const sensitivityKey = 'stylist.sensitivity';
   static const weatherPresetsKey = 'stylist.weatherPresets';
+  static const wardrobeReviewLastOnKey = 'wardrobe.reviewLastOn';
 
   Future<String?> get(String key) async {
     final db = await database.instance;
@@ -118,4 +120,9 @@ class SettingsRepository {
 
   Future<void> setWeatherPresets(List<ManualWeather> presets) =>
       set(weatherPresetsKey, encodePresets(presets));
+
+  /// Il giorno (YYYY-MM-DD) dell'ultimo riordino dell'armadio; null se manca o il valore salvato non è valido.
+  Future<String?> wardrobeReviewLastOn() async => normalizePurchaseDate(await get(wardrobeReviewLastOnKey));
+
+  Future<void> setWardrobeReviewLastOn(String day) => set(wardrobeReviewLastOnKey, day);
 }

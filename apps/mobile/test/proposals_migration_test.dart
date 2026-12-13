@@ -8,7 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' show Sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'local_database_migration_test.dart' show createV1, schemaOf;
+import 'local_database_migration_test.dart' show createV1, schemaOf, withoutV12Columns;
 
 void main() {
   late Directory dir;
@@ -88,12 +88,12 @@ void main() {
     final database = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
     addTearDown(database.close);
     final db = await database.instance;
-    expect(await db.query('items'), rawItems);
+    expect(withoutV12Columns(await db.query('items')), rawItems);
     expect(await db.query('wear_history'), rawHistory);
     expect(await db.query('wear_weather'), rawWeather);
     expect(await db.query('stylist_proposals'), isEmpty);
     expect(await db.query('stylist_proposal_items'), isEmpty);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 11);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 12);
   });
 
   test('una seconda apertura non cambia niente', () async {
@@ -121,7 +121,7 @@ void main() {
     expect((await again.query('stylist_proposals')).length, 1);
     expect((await again.query('stylist_proposal_items')).length, 1);
     expect((await again.query('items')).length, 1);
-    expect(Sqflite.firstIntValue(await again.rawQuery('PRAGMA user_version')), 11);
+    expect(Sqflite.firstIntValue(await again.rawQuery('PRAGMA user_version')), 12);
   });
 
   test('un\'installazione nuova ha lo stesso schema delle proposte di un file 9 aggiornato', () async {

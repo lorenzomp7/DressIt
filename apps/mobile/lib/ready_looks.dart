@@ -81,10 +81,11 @@ List<ReadyLook> readyLooks({
   required List<Look> looks,
   required List<Item> items,
   required WeatherSummary weather,
+  String? today,
 }) {
   final rules = layeringRules(weather);
   final conditions = weatherForRules(weather);
-  final available = {for (final item in availableForStylist(items)) item.id: item};
+  final available = {for (final item in availableForStylist(items, today: today)) item.id: item};
   final found = <({Look look, List<Item> items, String? lastWornAt})>[];
   for (final look in looks) {
     if (look.items.isEmpty || look.items.any((i) => i.itemId == null || !available.containsKey(i.itemId))) continue;
@@ -98,13 +99,13 @@ List<ReadyLook> readyLooks({
     final c = (a.lastWornAt ?? '').compareTo(b.lastWornAt ?? '');
     return c != 0 ? c : order[a]!.compareTo(order[b]!);
   });
-  final today = rules.temperatureC;
+  final todayC = rules.temperatureC;
   return [
     for (final f in found.take(readyLooksMax))
       ReadyLook(
         look: f.look,
         items: f.items,
-        range: _rangeFor(f.items, conditions, today),
+        range: _rangeFor(f.items, conditions, todayC),
         lastWornAt: f.lastWornAt,
       ),
   ];

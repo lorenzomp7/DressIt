@@ -8,7 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' show Sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'local_database_migration_test.dart' show createV1, schemaOf;
+import 'local_database_migration_test.dart' show createV1, schemaOf, withoutV12Columns;
 
 void main() {
   late Directory dir;
@@ -73,11 +73,11 @@ void main() {
     final database = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
     addTearDown(database.close);
     final db = await database.instance;
-    expect(await db.query('items'), [
+    expect(withoutV12Columns(await db.query('items')), [
       for (final row in rawItems) {...row, 'min_temp_c': null, 'max_temp_c': null},
     ]);
     expect(await db.query('wear_history'), rawHistory);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 11);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 12);
   });
 
   test('i vincoli dei limiti: tra -30 e 45 oppure NULL', () async {
@@ -108,7 +108,7 @@ void main() {
     final db = await database.instance;
     final row = (await db.query('items')).single;
     expect([row['min_temp_c'], row['max_temp_c']], [8, 16]);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 11);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 12);
   });
 
   test('un\'installazione nuova ha lo stesso schema di un file 7 aggiornato', () async {

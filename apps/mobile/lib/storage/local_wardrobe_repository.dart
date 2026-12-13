@@ -510,6 +510,8 @@ class LocalWardrobeRepository {
         'stylist_paused': item.pausedForStylist ? 1 : 0,
         'min_temp_c': item.minTempC,
         'max_temp_c': item.maxTempC,
+        'love': normalizeLove(item.love),
+        'stored_until': normalizeStoredUntil(item.storedUntil),
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       };
 
@@ -544,6 +546,8 @@ class LocalWardrobeRepository {
         pausedForStylist: row['stylist_paused'] == 1,
         minTempC: minTempC,
         maxTempC: maxTempC,
+        love: normalizeLove(row['love']),
+        storedUntil: normalizeStoredUntil(row['stored_until']),
       );
 
   static List<String> _list(Object? value) {

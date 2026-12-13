@@ -70,6 +70,17 @@ int? normalizePriceCents(Object? v) => _priceCents(v);
 /// Come sopra, per la data d'acquisto.
 String? normalizePurchaseDate(Object? v) => _purchaseDate(v);
 
+/// «Quanto lo ami»: da 1 a 3; senza valore lo stylist conta 2.
+const loveMin = 1;
+const loveMax = 3;
+
+/// Un valore di «Quanto lo ami»: intero tra [loveMin] e [loveMax], altrimenti null.
+int? normalizeLove(Object? v) =>
+    v is num && v.isFinite && v == v.roundToDouble() && v >= loveMin && v <= loveMax ? v.toInt() : null;
+
+/// Il giorno fino a cui il capo sta in magazzino (YYYY-MM-DD che esiste nel calendario), altrimenti null.
+String? normalizeStoredUntil(Object? v) => _purchaseDate(v);
+
 /// Temperature percepite accettate (°C), le stesse provate da «Pronti per oggi».
 const tempLimitLowC = -30;
 const tempLimitHighC = 45;
@@ -150,6 +161,8 @@ class Item {
     this.pausedForStylist = false,
     this.minTempC,
     this.maxTempC,
+    this.love,
+    this.storedUntil,
   });
 
   final String id;
@@ -198,6 +211,19 @@ class Item {
   final int? minTempC;
   final int? maxTempC;
 
+  /// «Quanto lo ami» (1-3); facoltativo. A parità di punteggio lo stylist preferisce i più amati.
+  final int? love;
+
+  /// «In magazzino fino al»: ultimo giorno (YYYY-MM-DD, incluso) in cui il capo sta fuori dalle proposte
+  /// dello stylist; dopo rientra da solo. null = non è in magazzino.
+  final String? storedUntil;
+
+  /// true se il giorno [day] (YYYY-MM-DD) il capo è ancora in magazzino.
+  bool storedOn(String day) {
+    final until = storedUntil;
+    return until != null && day.compareTo(until) <= 0;
+  }
+
   /// Costo per utilizzo in centesimi, arrotondato all'intero più vicino; null senza prezzo o se il capo
   /// non è mai stato indossato.
   int? get costPerWearCents {
@@ -236,6 +262,8 @@ class Item {
         pausedForStylist: j['pausedForStylist'] == true,
         minTempC: minTempC,
         maxTempC: maxTempC,
+        love: normalizeLove(j['love']),
+        storedUntil: normalizeStoredUntil(j['storedUntil']),
       );
 
   Item copyWith({
@@ -279,6 +307,69 @@ class Item {
         pausedForStylist: pausedForStylist ?? this.pausedForStylist,
         minTempC: minTempC,
         maxTempC: maxTempC,
+        love: love,
+        storedUntil: storedUntil,
+      );
+
+  /// Sostituisce «Quanto lo ami» (anche con null: [copyWith] non può azzerare). Fuori da 1-3 diventa null.
+  Item withLove(int? value) => Item(
+        id: id,
+        imageUrl: imageUrl,
+        name: name,
+        category: category,
+        subcategory: subcategory,
+        colors: colors,
+        pattern: pattern,
+        material: material,
+        seasons: seasons,
+        formality: formality,
+        warmth: warmth,
+        tags: tags,
+        description: description,
+        lastWornAt: lastWornAt,
+        createdAt: createdAt,
+        dominantColor: dominantColor,
+        status: status,
+        wearCount: wearCount,
+        priceCents: priceCents,
+        currency: currency,
+        purchasedOn: purchasedOn,
+        pausedForStylist: pausedForStylist,
+        minTempC: minTempC,
+        maxTempC: maxTempC,
+        love: normalizeLove(value),
+        storedUntil: storedUntil,
+      );
+
+  /// Sostituisce il giorno fino a cui il capo è in magazzino (anche con null per rimetterlo nell'armadio).
+  /// Una data che non esiste nel calendario diventa null.
+  Item withStoredUntil(String? day) => Item(
+        id: id,
+        imageUrl: imageUrl,
+        name: name,
+        category: category,
+        subcategory: subcategory,
+        colors: colors,
+        pattern: pattern,
+        material: material,
+        seasons: seasons,
+        formality: formality,
+        warmth: warmth,
+        tags: tags,
+        description: description,
+        lastWornAt: lastWornAt,
+        createdAt: createdAt,
+        dominantColor: dominantColor,
+        status: status,
+        wearCount: wearCount,
+        priceCents: priceCents,
+        currency: currency,
+        purchasedOn: purchasedOn,
+        pausedForStylist: pausedForStylist,
+        minTempC: minTempC,
+        maxTempC: maxTempC,
+        love: love,
+        storedUntil: normalizeStoredUntil(day),
       );
 
   /// Sostituisce i limiti di temperatura (anche con null: [copyWith] non può azzerare). Valori fuori
@@ -310,6 +401,8 @@ class Item {
       pausedForStylist: pausedForStylist,
       minTempC: min,
       maxTempC: max,
+      love: love,
+      storedUntil: storedUntil,
     );
   }
 
@@ -339,6 +432,8 @@ class Item {
         pausedForStylist: pausedForStylist,
         minTempC: minTempC,
         maxTempC: maxTempC,
+        love: love,
+        storedUntil: storedUntil,
       );
 
   /// Campi modificabili, come li manda «Salva modifiche» della scheda del capo.

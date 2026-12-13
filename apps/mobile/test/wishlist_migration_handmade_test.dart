@@ -10,6 +10,8 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' show Sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'local_database_migration_test.dart' show withoutV12Columns;
+
 const _tables = [
   'items',
   'wear_history',
@@ -170,7 +172,10 @@ void main() {
   }
 
   Future<Map<String, List<Map<String, Object?>>>> snapshot(Database db) async => {
-        for (final t in _tables) t: await db.query(t, orderBy: 'rowid'),
+        for (final t in _tables)
+          t: t == 'items'
+              ? withoutV12Columns(await db.query(t, orderBy: 'rowid'))
+              : await db.query(t, orderBy: 'rowid'),
       };
 
   test('dati veri di una versione 10 scritta a mano: restano tutti identici, la lista dei desideri è vuota', () async {
@@ -188,7 +193,7 @@ void main() {
 
     expect(await snapshot(db), before);
     expect(await db.query('wishlist'), isEmpty);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 11);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 12);
     expect(await db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
     expect(await db.rawQuery('PRAGMA integrity_check'), [
       {'integrity_check': 'ok'}
