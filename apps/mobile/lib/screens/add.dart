@@ -575,7 +575,15 @@ class _AddScreenState extends State<AddScreen> {
           ),
         ),
       ),
-      const SizedBox(height: 16),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: u.status == _Status.done && !_busy ? _discard : null,
+          icon: const Icon(Icons.delete_outline),
+          label: const Text('Scarta capo'),
+        ),
+      ),
+      const SizedBox(height: 8),
       switch (u.status) {
         _Status.queued => Semantics(
             liveRegion: true,
@@ -663,21 +671,41 @@ class _AddScreenState extends State<AddScreen> {
           primaryLabel: saveLabel,
           primaryIcon: null,
           onPrimary: null,
-          secondaryLabel: 'Scarta capo',
-          secondaryIcon: null,
-          onSecondary: null,
+          secondaryLabel: 'Indietro',
+          secondaryIcon: Icons.arrow_back,
+          onSecondary: _back,
           busy: false,
         ),
       _Status.done => _ActionFooter(
           primaryLabel: saveLabel,
           primaryIcon: null,
           onPrimary: _name.text.trim().isEmpty ? null : _save,
-          secondaryLabel: 'Scarta capo',
-          secondaryIcon: null,
-          onSecondary: _discard,
+          secondaryLabel: 'Indietro',
+          secondaryIcon: Icons.arrow_back,
+          onSecondary: _back,
           busy: _busy,
         ),
     };
+  }
+
+  /// «Indietro»: dal passo 2 si torna alle foto, dopo conferma. Non scrive né cancella nulla: le foto
+  /// non ancora salvate di questo giro si perdono, i capi già salvati restano nell'armadio.
+  Future<void> _back() async {
+    if (_busy) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Tornare alle foto?'),
+        content: const Text(
+            'Le foto non ancora salvate di questo giro non verranno aggiunte. I capi già salvati restano nell\'armadio.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Torna alle foto')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(_reset);
   }
 }
 
@@ -686,10 +714,10 @@ class _AddScreenState extends State<AddScreen> {
 class AddFlowProgress extends StatelessWidget {
   const AddFlowProgress({super.key, required this.step}) : assert(step >= 0 && step < 3);
 
-  /// Passo corrente da 0 (Foto) a 2 (Fatto).
+  /// Passo corrente da 0 (Foto) a 2 (Salva: capi salvati).
   final int step;
 
-  static const _titles = ['Foto', 'Controlla', 'Fatto'];
+  static const _titles = ['Foto', 'Controlla i dati', 'Salva'];
 
   @override
   Widget build(BuildContext context) {

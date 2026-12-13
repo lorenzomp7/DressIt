@@ -187,7 +187,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: 'nessun overflow o errore di layout');
     expect(find.text('Salva'), findsOneWidget);
-    expect(find.text('Scarta capo'), findsOneWidget);
+    expect(find.text('Indietro'), findsOneWidget);
+    // «Scarta capo» sta nella pagina, sotto la foto: con il testo grande si raggiunge scorrendo.
+    await tester.scrollUntilVisible(find.text('Scarta capo'), 100, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Scarta capo').hitTestable(), findsOneWidget);
   });
 }
 

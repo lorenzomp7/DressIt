@@ -104,8 +104,158 @@ Future<void> letFilesSettle(WidgetTester tester) async {
 void main() {
   testWidgets('la barra del flusso annuncia il passo corrente', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: AddFlowProgress(step: 1))));
-    expect(find.bySemanticsLabel('Passo 2 di 3: Controlla'), findsOneWidget);
-    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
+    expect(find.bySemanticsLabel('Passo 2 di 3: Controlla i dati'), findsOneWidget);
+    expect(find.text('Passo 2 di 3 · Controlla i dati'), findsOneWidget);
+  });
+
+  /// I segmenti colorati della barra (quelli già raggiunti).
+  int coloredSegments(WidgetTester tester) {
+    final primary = Theme.of(tester.element(find.byType(AddFlowProgress))).colorScheme.primary;
+    return find
+        .byWidgetPredicate((w) =>
+            w is Container &&
+            w.constraints?.maxHeight == 5 &&
+            w.decoration is BoxDecoration &&
+            (w.decoration! as BoxDecoration).color == primary)
+        .evaluate()
+        .length;
+  }
+
+  testWidgets('la barra: testo, etichetta per TalkBack e segmenti colorati per ogni passo, nel flusso reale',
+      (tester) async {
+    for (var step = 0; step < 3; step++) {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: AddFlowProgress(step: step))));
+      const titles = ['Foto', 'Controlla i dati', 'Salva'];
+      expect(find.text('Passo ${step + 1} di 3 · ${titles[step]}'), findsOneWidget);
+      expect(find.bySemanticsLabel('Passo ${step + 1} di 3: ${titles[step]}'), findsOneWidget);
+      expect(coloredSegments(tester), step + 1);
+    }
+
+    final wardrobe = MemoryWardrobe();
+    await pumpAdd(tester, wardrobe, PhotoStore());
+    expect(find.text('Passo 1 di 3 · Foto'), findsOneWidget);
+    expect(coloredSegments(tester), 1);
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+    expect(find.text('Passo 2 di 3 · Controlla i dati'), findsOneWidget);
+    expect(find.bySemanticsLabel('Passo 2 di 3: Controlla i dati'), findsOneWidget);
+    expect(coloredSegments(tester), 2);
+    await typeName(tester, 'Maglia');
+    await tester.tap(find.text('Salva'));
+    await tester.pumpAndSettle();
+    expect(find.text('Passo 3 di 3 · Salva'), findsOneWidget);
+    expect(coloredSegments(tester), 3);
+  });
+
+  Finder button(String label) =>
+      find.ancestor(of: find.text(label), matching: find.bySubtype<ButtonStyleButton>());
+
+  testWidgets('su 360 px i pulsanti si raggiungono, anche con la tastiera aperta', (tester) async {
+    final wardrobe = MemoryWardrobe();
+    await pumpAdd(tester, wardrobe, PhotoStore());
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+    await typeName(tester, 'Maglia');
+    expect(button('Salva').hitTestable(), findsOneWidget);
+    expect(button('Indietro').hitTestable(), findsOneWidget);
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+    await tester.pumpAndSettle();
+    expect(button('Salva').hitTestable(), findsOneWidget);
+    expect(tester.getRect(button('Salva')).bottom, lessThanOrEqualTo(340));
+
+    await tester.tap(find.text('Salva'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(wardrobe.items, hasLength(1));
+
+    expect(find.text('Passo 3 di 3 · Salva'), findsOneWidget);
+    expect(button('Aggiungi altri capi').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('«Indietro» chiede conferma: «Annulla» resta nel passo 2 con il nome', (tester) async {
+    final wardrobe = MemoryWardrobe();
+    final photos = PhotoStore();
+    await pumpAdd(tester, wardrobe, photos);
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+    await typeName(tester, 'Maglia');
+
+    await tester.tap(find.text('Indietro'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tornare alle foto?'), findsOneWidget);
+    await tester.tap(find.text('Annulla'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tornare alle foto?'), findsNothing);
+    expect(find.text('Passo 2 di 3 · Controlla i dati'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Maglia'), findsOneWidget);
+  });
+
+  testWidgets('«Torna alle foto» porta al passo 1 senza scrivere nulla', (tester) async {
+    final wardrobe = MemoryWardrobe();
+    final photos = PhotoStore();
+    await pumpAdd(tester, wardrobe, photos);
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+    await typeName(tester, 'Maglia');
+
+    await tester.tap(find.text('Indietro'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Torna alle foto'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Passo 1 di 3 · Foto'), findsOneWidget);
+    expect(wardrobe.saveCalls, 0);
+    expect(wardrobe.items, isEmpty);
+    expect(wardrobe.deleted, isEmpty);
+    expect(photos.saved, isEmpty);
+    expect(photos.dir.listSync(), isEmpty);
+  });
+
+  testWidgets('con due foto salvata la prima, «Indietro» conferma e resta solo la prima nell\'armadio',
+      (tester) async {
+    final wardrobe = MemoryWardrobe();
+    final photos = PhotoStore();
+    await pumpAdd(tester, wardrobe, photos, pickPhotos: ({required bool camera}) async => [png, png]);
+    await tester.tap(find.text('Dalla galleria'));
+    await tester.pumpAndSettle();
+    await typeName(tester, 'Giacca');
+    await tester.tap(find.text('Salva e continua'));
+    await tester.pumpAndSettle();
+    expect(find.text('Capo 2 di 2'), findsOneWidget);
+
+    await tester.tap(find.text('Indietro'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Torna alle foto'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Passo 1 di 3 · Foto'), findsOneWidget);
+    expect(wardrobe.items.values.map((i) => i.name), ['Giacca']);
+    expect(photos.saved, hasLength(1));
+    expect(wardrobe.deleted, isEmpty);
+  });
+
+  testWidgets('«Indietro» è disattivato durante il salvataggio', (tester) async {
+    final wardrobe = MemoryWardrobe()..saveGate = Completer<void>();
+    await pumpAdd(tester, wardrobe, PhotoStore());
+    await tester.tap(find.text('Scatta foto'));
+    await tester.pumpAndSettle();
+    await typeName(tester, 'Maglia lenta');
+    expect(enabled(tester, 'Indietro'), isTrue);
+
+    await tester.tap(find.text('Salva'));
+    await tester.pump();
+    expect(enabled(tester, 'Indietro'), isFalse);
+    expect(enabled(tester, 'Scarta capo'), isFalse);
+
+    wardrobe.saveGate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Passo 3 di 3 · Salva'), findsOneWidget);
   });
 
   testWidgets('foto, nome, «Salva»: capo e foto salvati, poi «Fatto»', (tester) async {
@@ -116,7 +266,7 @@ void main() {
 
     await tester.tap(find.text('Scatta foto'));
     await tester.pumpAndSettle();
-    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
+    expect(find.text('Passo 2 di 3 · Controlla i dati'), findsOneWidget);
     expect(find.text('Compila i dati del capo.'), findsOneWidget);
     expect(wardrobe.items, isEmpty, reason: 'prima di «Salva» non si scrive nulla');
     expect(photos.saved, isEmpty);
@@ -138,7 +288,7 @@ void main() {
     expect(wardrobe.savedImagePaths, [photo]);
     expect(item.imageUrl, photo);
 
-    expect(find.text('Passo 3 di 3 · Fatto'), findsOneWidget);
+    expect(find.text('Passo 3 di 3 · Salva'), findsOneWidget);
     expect(find.text('Fatto!'), findsOneWidget);
     expect(find.text('1 capo aggiunto all\'armadio'), findsOneWidget);
     expect(find.text('Maglione rosso'), findsOneWidget);
@@ -230,7 +380,11 @@ void main() {
     await typeType(tester, 'piumino');
     expect(shownWarmth(tester), 5);
 
-    await tester.tap(find.descendant(of: find.byType(SegmentedButton<int>), matching: find.text('2')));
+    // Il modulo è più lungo dello schermo: il calore si raggiunge scorrendo, sopra i pulsanti fissi.
+    final two = find.descendant(of: find.byType(SegmentedButton<int>), matching: find.text('2'));
+    await tester.ensureVisible(two);
+    await tester.pumpAndSettle();
+    await tester.tap(two);
     await tester.pumpAndSettle();
     expect(shownWarmth(tester), 2);
 
@@ -260,7 +414,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(wardrobe.saveCalls, 0);
     expect(photos.saved, isEmpty);
-    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
+    expect(find.text('Passo 2 di 3 · Controlla i dati'), findsOneWidget);
 
     await typeName(tester, 'Maglia');
     expect(enabled(tester, 'Salva'), isTrue);
@@ -278,7 +432,7 @@ void main() {
     expect(find.text('Scartare la foto?'), findsOneWidget);
     await tester.tap(find.text('Annulla'));
     await tester.pumpAndSettle();
-    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
+    expect(find.text('Passo 2 di 3 · Controlla i dati'), findsOneWidget);
 
     await tester.tap(find.text('Scarta capo'));
     await tester.pumpAndSettle();
@@ -310,7 +464,7 @@ void main() {
     expect(photos.saved, hasLength(1));
     expect(File(photos.saved.single).existsSync(), isFalse);
     expect(find.text('Salvataggio non riuscito. Riprova.'), findsOneWidget);
-    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
+    expect(find.text('Passo 2 di 3 · Controlla i dati'), findsOneWidget);
     expect(wardrobe.items, isEmpty);
     expect(find.widgetWithText(TextField, 'Maglia'), findsOneWidget);
     expect(enabled(tester, 'Salva'), isTrue);
@@ -340,7 +494,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Salvataggio non riuscito. Riprova.'), findsOneWidget);
-    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
+    expect(find.text('Passo 2 di 3 · Controlla i dati'), findsOneWidget);
     expect(wardrobe.saveCalls, 0);
   });
 
@@ -415,7 +569,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Usa comunque'));
     await tester.pumpAndSettle();
-    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
+    expect(find.text('Passo 2 di 3 · Controlla i dati'), findsOneWidget);
     expect(wardrobe.items, isEmpty);
   });
 
@@ -545,7 +699,7 @@ void main() {
     expect(picks, 2);
     expect(checks, 2);
     expect(find.text('Foto da migliorare'), findsNothing);
-    expect(find.text('Passo 2 di 3 · Controlla'), findsOneWidget);
+    expect(find.text('Passo 2 di 3 · Controlla i dati'), findsOneWidget);
   });
 
   Item filler(int n) => Item.fromJson(itemJson('capo$n', name: 'Capo $n'));
