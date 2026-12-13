@@ -9,9 +9,11 @@ import 'package:image_picker_platform_interface/image_picker_platform_interface.
 
 import '../app.dart';
 import '../ids.dart';
+import '../item_description.dart';
 import '../models.dart';
 import '../photo_metadata.dart';
 import '../photo_quality.dart';
+import '../reduced_motion.dart';
 import '../storage/photo_files.dart' as photo_files;
 import '../storage/local_wardrobe_repository.dart' show DeletedItem;
 import '../stylist/warmth_defaults.dart';
@@ -326,6 +328,7 @@ class _AddScreenState extends State<AddScreen> {
       if (quality.isGood) return (bytes: photo, dominantColor: quality.dominantColor);
       final decision = await showDialog<_PhotoDecision>(
         context: context,
+        animationStyle: reducedMotionStyle(context),
         builder: (context) => AlertDialog(
           title: const Text('Foto da migliorare'),
           content: Text('${quality.issues.join(', ')}: rifarla?'),
@@ -448,6 +451,7 @@ class _AddScreenState extends State<AddScreen> {
     if (u == null || u.item == null || _busy) return;
     final ok = await showDialog<bool>(
       context: context,
+      animationStyle: reducedMotionStyle(context),
       builder: (c) => AlertDialog(
         title: const Text('Scartare la foto?'),
         content: const Text('La foto non verrà salvata nell\'armadio.'),
@@ -694,6 +698,7 @@ class _AddScreenState extends State<AddScreen> {
     if (_busy) return;
     final ok = await showDialog<bool>(
       context: context,
+      animationStyle: reducedMotionStyle(context),
       builder: (c) => AlertDialog(
         title: const Text('Tornare alle foto?'),
         content: const Text(
@@ -1108,7 +1113,7 @@ class _UploadTile extends StatelessWidget {
                     width: 80,
                     height: 80,
                     fit: BoxFit.cover,
-                    semanticLabel: item == null ? 'Foto del capo' : 'Foto: ${item.name}',
+                    semanticLabel: item == null ? 'Foto del capo' : 'Foto: ${itemPhotoDescription(item)}',
                     errorBuilder: (_, _, _) => const SizedBox(
                       width: 80,
                       height: 80,

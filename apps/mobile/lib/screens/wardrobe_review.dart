@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import '../item_description.dart';
 import '../models.dart';
+import '../reduced_motion.dart';
 import '../wardrobe_review.dart';
 import '../wear_day.dart';
 import '../widgets/item_card.dart';
@@ -36,7 +38,11 @@ class _WardrobeReviewScreenState extends State<WardrobeReviewScreen> {
 
   void _next() {
     if (_page < widget.items.length - 1) {
-      _controller.nextPage(duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _controller.jumpToPage(_page + 1);
+      } else {
+        _controller.nextPage(duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+      }
     }
   }
 
@@ -69,6 +75,7 @@ class _WardrobeReviewScreenState extends State<WardrobeReviewScreen> {
     final now = _now();
     final months = await showModalBottomSheet<int>(
       context: context,
+      sheetAnimationStyle: reducedMotionStyle(context),
       showDragHandle: true,
       isScrollControlled: true,
       builder: (sheetContext) => SafeArea(
@@ -107,6 +114,7 @@ class _WardrobeReviewScreenState extends State<WardrobeReviewScreen> {
   Future<void> _donate(Item item) async {
     final ok = await showDialog<bool>(
       context: context,
+      animationStyle: reducedMotionStyle(context),
       builder: (dialogContext) => AlertDialog(
         title: const Text('Dona o vendi'),
         content: const Text('Lo archivio: esce dall\'armadio e dalle proposte, ma lo ritrovi in «Archiviati».'),
@@ -142,7 +150,7 @@ class _WardrobeReviewScreenState extends State<WardrobeReviewScreen> {
               child: SizedBox(
                 height: MediaQuery.sizeOf(context).height * 0.35,
                 child: ItemImage(
-                    url: item.imageUrl, label: item.name, fit: BoxFit.contain, dominantColor: item.dominantColor),
+                    url: item.imageUrl, label: itemPhotoDescription(item), fit: BoxFit.contain, dominantColor: item.dominantColor),
               ),
             ),
             const SizedBox(height: 12),

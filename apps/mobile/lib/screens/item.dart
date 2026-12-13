@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../cost_per_wear.dart';
+import '../item_description.dart';
 import '../models.dart';
 import '../storage/local_wardrobe_repository.dart';
 import '../stylist/versatility.dart';
@@ -426,7 +427,7 @@ class _ItemScreenState extends State<ItemScreen> {
                   child: SizedBox(
                     height: MediaQuery.sizeOf(context).height * 0.45,
                     child: ItemImage(
-                        url: item.imageUrl, label: item.name, fit: BoxFit.contain, dominantColor: item.dominantColor),
+                        url: item.imageUrl, label: itemPhotoDescription(item), fit: BoxFit.contain, dominantColor: item.dominantColor),
                   ),
                 ),
                 const SizedBox(height: 12),

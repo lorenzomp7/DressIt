@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../item_description.dart';
 import '../models.dart';
 
 /// Foto del capo con nome e colori, come ItemCard della versione web.
@@ -21,7 +22,7 @@ class ItemCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: ItemImage(url: item.imageUrl, label: item.name, dominantColor: item.dominantColor)),
+            Expanded(child: ItemImage(url: item.imageUrl, label: itemPhotoDescription(item), dominantColor: item.dominantColor)),
             Padding(
               padding: const EdgeInsets.all(10),
               child: Column(
@@ -73,7 +74,13 @@ class ItemImage extends StatelessWidget {
             ? Colors.white70
             : Colors.black54;
     Widget icon(IconData data) => Center(child: Icon(data, color: iconColor));
-    if (url.isEmpty) return ColoredBox(color: background, child: icon(Icons.checkroom_outlined));
+    if (url.isEmpty) {
+      return Semantics(
+        label: label,
+        image: true,
+        child: ColoredBox(color: background, child: icon(Icons.checkroom_outlined)),
+      );
+    }
     // Fino al primo fotogramma si vede solo lo sfondo; senza colore segnaposto anche l'icona.
     Widget frames(BuildContext context, Widget child, int? frame, bool wasSynchronouslyLoaded) {
       if (wasSynchronouslyLoaded || frame != null) return child;

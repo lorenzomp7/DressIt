@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../models.dart';
+import '../reduced_motion.dart';
 import '../storage/local_plans_repository.dart';
 import '../wear_day.dart';
 import '../widgets/loading_skeleton.dart';
@@ -80,6 +81,7 @@ class _WeekPlanScreenState extends State<WeekPlanScreen> {
     if (_busy) return;
     final way = await showModalBottomSheet<_Way>(
       context: context,
+      sheetAnimationStyle: reducedMotionStyle(context),
       showDragHandle: true,
       builder: (sheet) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -130,6 +132,7 @@ class _WeekPlanScreenState extends State<WeekPlanScreen> {
     if (!mounted) return;
     final chosen = await showModalBottomSheet<Look>(
       context: context,
+      sheetAnimationStyle: reducedMotionStyle(context),
       isScrollControlled: true,
       showDragHandle: true,
       builder: (sheet) => SafeArea(

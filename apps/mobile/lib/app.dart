@@ -1,5 +1,7 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
+import 'reduced_motion.dart';
 import 'screens/home.dart';
 import 'storage/local_looks_repository.dart';
 import 'storage/local_plans_repository.dart';
@@ -12,14 +14,16 @@ import 'today_weather.dart';
 import 'weather/location.dart';
 import 'weather/open_meteo.dart';
 
-/// Colori della versione web (apps/web/src/app/globals.css), chiaro e scuro.
+/// Colori della versione web (apps/web/src/app/globals.css), chiaro e scuro. Due ritocchi per il contrasto
+/// minimo 4,5:1 (test/theme_contrast_test.dart): `lightMuted` un po' più scuro e, nel tema scuro, testo
+/// scuro (non bianco) sul rosso degli errori.
 class DressItColors {
   static const lightBg = Color(0xFFF7F5F2);
   static const lightSurface = Color(0xFFFFFFFF);
   static const lightSubtle = Color(0xFFEFEBE6);
   static const lightLine = Color(0xFFE4DED6);
   static const lightFg = Color(0xFF1F1B2E);
-  static const lightMuted = Color(0xFF6F6A78);
+  static const lightMuted = Color(0xFF66616F);
   static const lightAccent = Color(0xFF6A4CFF);
   static const lightDanger = Color(0xFFC62F3B);
 
@@ -42,7 +46,7 @@ ThemeData _theme(Brightness b) {
     secondary: dark ? DressItColors.darkAccent : DressItColors.lightAccent,
     onSecondary: dark ? DressItColors.darkSurface : Colors.white,
     error: dark ? DressItColors.darkDanger : DressItColors.lightDanger,
-    onError: Colors.white,
+    onError: dark ? DressItColors.darkSurface : Colors.white,
     surface: dark ? DressItColors.darkSurface : DressItColors.lightSurface,
     onSurface: dark ? DressItColors.darkFg : DressItColors.lightFg,
     surfaceContainerHighest: dark ? DressItColors.darkSubtle : DressItColors.lightSubtle,
@@ -53,6 +57,14 @@ ThemeData _theme(Brightness b) {
     useMaterial3: true,
     colorScheme: scheme,
     scaffoldBackgroundColor: dark ? DressItColors.darkBg : DressItColors.lightBg,
+    // Con «riduci animazioni» di Android i cambi pagina sono istantanei.
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {
+      TargetPlatform.android: ReducedMotionPageTransitionsBuilder(PredictiveBackPageTransitionsBuilder()),
+      TargetPlatform.iOS: ReducedMotionPageTransitionsBuilder(CupertinoPageTransitionsBuilder()),
+      TargetPlatform.macOS: ReducedMotionPageTransitionsBuilder(CupertinoPageTransitionsBuilder()),
+      TargetPlatform.windows: ReducedMotionPageTransitionsBuilder(ZoomPageTransitionsBuilder()),
+      TargetPlatform.linux: ReducedMotionPageTransitionsBuilder(ZoomPageTransitionsBuilder()),
+    }),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: scheme.surface,

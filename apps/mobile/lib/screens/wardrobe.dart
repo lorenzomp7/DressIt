@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../app.dart';
 import '../models.dart';
 import '../ready_looks.dart';
+import '../reduced_motion.dart';
 import '../storage/local_looks_repository.dart';
 import '../storage/local_plans_repository.dart';
 import '../storage/local_wardrobe_repository.dart';
@@ -111,6 +112,7 @@ class WardrobeScreenState extends State<WardrobeScreen> {
   Future<void> _openFilters() {
     return showModalBottomSheet<void>(
       context: context,
+      sheetAnimationStyle: reducedMotionStyle(context),
       isScrollControlled: true,
       showDragHandle: true,
       builder: (sheetContext) => StatefulBuilder(

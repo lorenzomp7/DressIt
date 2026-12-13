@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import '../item_description.dart';
 import '../models.dart';
+import '../reduced_motion.dart';
 import '../recent_proposals.dart';
 import '../storage/local_looks_repository.dart';
 import '../storage/local_plans_repository.dart';
@@ -392,6 +394,7 @@ class StylistScreenState extends State<StylistScreen> {
   Future<void> _pickCity() async {
     final city = await showModalBottomSheet<WeatherCity>(
       context: context,
+      sheetAnimationStyle: reducedMotionStyle(context),
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => const _CityPicker(),
@@ -1014,7 +1017,7 @@ class _OutfitRow extends StatelessWidget {
         SizedBox(
           width: 72,
           height: 72,
-          child: ItemImage(url: item.imageUrl, label: item.name, dominantColor: item.dominantColor),
+          child: ItemImage(url: item.imageUrl, label: itemPhotoDescription(item), dominantColor: item.dominantColor),
         ),
         const SizedBox(width: 12),
         Expanded(

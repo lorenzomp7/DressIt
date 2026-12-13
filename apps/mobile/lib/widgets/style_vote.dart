@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models.dart';
+import '../reduced_motion.dart';
 import '../storage/local_style_votes_repository.dart';
 
 /// Il voto di stile: pollice su («Mi piace») e pollice giù («Non mi piace»). Il pollice giù apre una scheda
@@ -52,6 +53,7 @@ class _StyleVoteBarState extends State<StyleVoteBar> {
     final current = widget.vote;
     final chosen = await showModalBottomSheet<List<StyleReason>>(
       context: context,
+      sheetAnimationStyle: reducedMotionStyle(context),
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => _ReasonsSheet(initial: current != null && !current.liked ? current.reasons : const {}),

@@ -26,6 +26,15 @@ void main() {
     expect(find.byIcon(Icons.checkroom_outlined), findsOneWidget);
   });
 
+  testWidgets('la descrizione è letta come immagine anche senza foto e con un indirizzo https', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(host(const ItemImage(url: '', label: 'x')));
+    expect(tester.getSemantics(find.bySemanticsLabel('x')), matchesSemantics(label: 'x', isImage: true));
+    await tester.pumpWidget(host(const ItemImage(url: 'https://example.invalid/foto.jpg', label: 'x')));
+    expect(tester.getSemantics(find.bySemanticsLabel('x')), matchesSemantics(label: 'x', isImage: true));
+    handle.dispose();
+  });
+
   testWidgets('percorso locale inesistente: restano lo sfondo e l\'icona della foto rotta', (tester) async {
     await tester.pumpWidget(host(const ItemImage(url: '/non/esiste/manca.jpg', dominantColor: 0xFF993333)));
     for (var i = 0; i < 20 && find.byIcon(Icons.broken_image_outlined).evaluate().isEmpty; i++) {

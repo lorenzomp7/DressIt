@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import '../item_description.dart';
 import '../models.dart';
 import '../today_weather.dart';
 import '../wear_day.dart';
@@ -142,7 +143,8 @@ class _WornTodayScreenState extends State<WornTodayScreen> {
               height: 48,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                child: ItemImage(url: item.imageUrl, dominantColor: item.dominantColor),
+                child: ItemImage(
+                    url: item.imageUrl, label: itemPhotoDescription(item), dominantColor: item.dominantColor),
               ),
             ),
             title: Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis),

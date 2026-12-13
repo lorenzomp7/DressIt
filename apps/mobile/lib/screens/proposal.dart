@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import '../item_description.dart';
 import '../models.dart';
 import '../recent_proposals.dart';
 import '../storage/local_looks_repository.dart';
@@ -200,7 +201,7 @@ class _ProposalItemRow extends StatelessWidget {
           height: 72,
           child: current == null
               ? Center(child: Icon(Icons.hide_image_outlined, color: muted))
-              : ItemImage(url: current.imageUrl, label: current.name, dominantColor: current.dominantColor),
+              : ItemImage(url: current.imageUrl, label: itemPhotoDescription(current), dominantColor: current.dominantColor),
         ),
         const SizedBox(width: 12),
         Expanded(

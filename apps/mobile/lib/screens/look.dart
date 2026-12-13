@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import '../item_description.dart';
 import '../models.dart';
+import '../reduced_motion.dart';
 import '../storage/local_looks_repository.dart';
 import '../storage/local_style_votes_repository.dart';
 import '../widgets/item_card.dart';
@@ -17,6 +19,7 @@ Future<String?> askLookTitle(
 }) =>
     showDialog<String>(
       context: context,
+      animationStyle: reducedMotionStyle(context),
       builder: (_) => _TitleDialog(heading: heading, confirmLabel: confirmLabel, initial: initial),
     );
 
@@ -320,7 +323,7 @@ class _LookItemRow extends StatelessWidget {
           height: 72,
           child: garment == null
               ? Center(child: Icon(Icons.hide_image_outlined, color: muted))
-              : ItemImage(url: garment.imageUrl, label: garment.name, dominantColor: garment.dominantColor),
+              : ItemImage(url: garment.imageUrl, label: itemPhotoDescription(garment), dominantColor: garment.dominantColor),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -379,7 +382,8 @@ class _ItemPickerPageState extends State<_ItemPickerPage> {
                       secondary: SizedBox(
                         width: 48,
                         height: 48,
-                        child: ItemImage(url: item.imageUrl, dominantColor: item.dominantColor),
+                        child: ItemImage(
+                            url: item.imageUrl, label: itemPhotoDescription(item), dominantColor: item.dominantColor),
                       ),
                       title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                       subtitle: Text(categoryLabel(item.category)),
