@@ -28,8 +28,9 @@ class LocalDatabase {
   /// 9 = tabella `wear_weather` (il meteo del giorno in cui si è segnato cosa si è indossato);
   /// 10 = tabelle `stylist_proposals` e `stylist_proposal_items` (le ultime 20 proposte dello stylist);
   /// 11 = tabella `wishlist` (la lista dei desideri: le categorie che lo stylist ha detto mancare);
-  /// 12 = colonne `items.love` («Quanto lo ami», 1-3) e `items.stored_until` (in magazzino fino a un giorno).
-  static const version = 12;
+  /// 12 = colonne `items.love` («Quanto lo ami», 1-3) e `items.stored_until` (in magazzino fino a un giorno);
+  /// 13 = tabelle `capsules`, `capsule_items`, `trips` e `trip_packed` (capsule e valigia dei viaggi).
+  static const version = 13;
 
   /// Le query devono funzionare con la SQLite di sistema del telefono più vecchio supportato:
   /// il minSdk dell'APK è 26 (tool/min_sdk.py, controllato dal workflow «App Android»): Android 8.0
@@ -261,6 +262,52 @@ class LocalDatabase {
         await db.execute('ALTER TABLE items ADD COLUMN stored_until TEXT '
             "CHECK (stored_until IS NULL OR stored_until GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')");
       }
+    }
+    if (from < 13) {
+      // Solo tabelle nuove, vuote (capsule e viaggi). Una capsula è un gruppo di capi con nome e date
+      // facoltative; se un capo viene cancellato esce dalla capsula (e dalla valigia) con ON DELETE CASCADE.
+      // Un viaggio tiene la città (nome e coordinate approssimate a 2 decimali, come l'elenco interno),
+      // la partenza e i giorni; la lista della valigia si calcola in lettura: qui stanno solo le spunte.
+      // Se la capsula viene cancellata il viaggio resta, senza capsula.
+      const day = "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'";
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS capsules (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 40),
+          starts_on TEXT CHECK (starts_on IS NULL OR starts_on GLOB $day),
+          ends_on TEXT CHECK (ends_on IS NULL OR ends_on GLOB $day),
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          CHECK (starts_on IS NULL OR ends_on IS NULL OR starts_on <= ends_on)
+        )
+      ''');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS capsule_items (
+          capsule_id TEXT NOT NULL REFERENCES capsules(id) ON DELETE CASCADE,
+          item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+          PRIMARY KEY (capsule_id, item_id)
+        )
+      ''');
+      await db.execute('CREATE INDEX IF NOT EXISTS capsule_items_item_idx ON capsule_items (item_id)');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS trips (
+          id TEXT PRIMARY KEY,
+          city_name TEXT NOT NULL,
+          lat REAL NOT NULL CHECK (lat BETWEEN -90 AND 90),
+          lon REAL NOT NULL CHECK (lon BETWEEN -180 AND 180),
+          starts_on TEXT NOT NULL CHECK (starts_on GLOB $day),
+          days INTEGER NOT NULL CHECK (days BETWEEN 1 AND 14),
+          capsule_id TEXT REFERENCES capsules(id) ON DELETE SET NULL,
+          created_at TEXT NOT NULL
+        )
+      ''');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS trip_packed (
+          trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+          item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+          PRIMARY KEY (trip_id, item_id)
+        )
+      ''');
     }
   }
 

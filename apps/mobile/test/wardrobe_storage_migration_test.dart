@@ -106,7 +106,7 @@ void main() {
     final database = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
     addTearDown(database.close);
     final db = await database.instance;
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 12);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 13);
     expect(await db.query('wear_history'), expectedWear);
 
     final rows = await db.query('items');
@@ -155,7 +155,7 @@ void main() {
     final database = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
     addTearDown(database.close);
     final db = await database.instance;
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 12);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 13);
     expect((await db.query('items')).single['love'], 2);
   });
 

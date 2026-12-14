@@ -10,6 +10,7 @@ import '../storage/local_plans_repository.dart';
 import '../storage/local_wardrobe_repository.dart';
 import '../storage/settings_repository.dart';
 import '../stylist/availability.dart';
+import '../stylist/capsule.dart';
 import '../stylist/coverage.dart';
 import '../stylist/manual_weather.dart';
 import '../stylist/outfit_rules.dart';
@@ -94,6 +95,10 @@ class StylistScreenState extends State<StylistScreen> {
 
   /// I meteo salvati dall'utente (preset), riletti a ogni ricarica.
   List<ManualWeather> _presets = const [];
+
+  /// Le capsule e quella scelta per lo stylist (null: tutto l'armadio), rilette a ogni ricarica.
+  List<Capsule> _capsules = const [];
+  String? _capsuleId;
 
   /// Il meteo impostato a mano per questa richiesta: solo in memoria, non si salva mai. Se c'è, prevale
   /// su quello reale.
@@ -189,9 +194,88 @@ class StylistScreenState extends State<StylistScreen> {
     } catch (_) {
       presets = const [];
     }
+    // La capsula scelta: se non si legge, o non esiste più, vale tutto l'armadio (e la scelta si toglie).
+    var capsules = const <Capsule>[];
+    String? capsuleId;
+    try {
+      capsules = await _services.capsules.listCapsules();
+      capsuleId = await _services.settings.stylistCapsuleId();
+      if (capsuleId != null && !capsules.any((c) => c.id == capsuleId)) {
+        capsuleId = null;
+        await _remember(() => _services.settings.setStylistCapsuleId(null));
+      }
+    } catch (_) {
+      capsuleId = null;
+    }
     if (!mounted) return;
     _sensitivity = sensitivity;
     _presets = presets;
+    _capsules = capsules;
+    _capsuleId = capsuleId;
+  }
+
+  /// La capsula scelta per lo stylist, se c'è.
+  Capsule? get _activeCapsule {
+    final id = _capsuleId;
+    if (id == null) return null;
+    return _capsules.where((c) => c.id == id).firstOrNull;
+  }
+
+  Future<void> _chooseCapsule() async {
+    final choice = await showModalBottomSheet<({String? id})>(
+      context: context,
+      sheetAnimationStyle: reducedMotionStyle(context),
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ListTile(
+              title: const Text('Tutto l\'armadio'),
+              trailing: _capsuleId == null ? const Icon(Icons.check) : null,
+              onTap: () => Navigator.of(sheet).pop((id: null)),
+            ),
+            for (final capsule in _capsules)
+              ListTile(
+                title: Text(capsule.name),
+                subtitle: Text([
+                  capsule.itemIds.length == 1 ? '1 capo' : '${capsule.itemIds.length} capi',
+                  if (capsule.hasDates) capsuleDatesText(capsule),
+                ].join(' · ')),
+                trailing: _capsuleId == capsule.id ? const Icon(Icons.check) : null,
+                onTap: () => Navigator.of(sheet).pop((id: capsule.id)),
+              ),
+          ]),
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    setState(() => _capsuleId = choice.id);
+    await _remember(() => _services.settings.setStylistCapsuleId(choice.id));
+  }
+
+  /// «Capsula: Ufficio» (o «Capsula: tutto l'armadio»): apre la scelta della capsula. Compare solo se ci sono
+  /// capsule da scegliere.
+  Widget _capsuleChip() {
+    if (_capsules.isEmpty) return const SizedBox.shrink();
+    final capsule = _activeCapsule;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: ActionChip(
+          key: const ValueKey('capsula-scelta'),
+          avatar: const Icon(Icons.workspaces_outline, size: 18),
+          label: Text(capsule == null ? 'Capsula: tutto l\'armadio' : 'Capsula: ${capsule.name}'),
+          onPressed: _chooseCapsule,
+        ),
+      ),
+    );
+  }
+
+  /// «Usa tutto l'armadio»: toglie la capsula dalla scelta.
+  Future<void> _useWholeWardrobe() async {
+    setState(() => _capsuleId = null);
+    await _remember(() => _services.settings.setStylistCapsuleId(null));
   }
 
   /// I giorni passati con il meteo salvato, per «Cosa hai messo con questo tempo». Se la lettura fallisce
@@ -397,7 +481,7 @@ class StylistScreenState extends State<StylistScreen> {
       sheetAnimationStyle: reducedMotionStyle(context),
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => const _CityPicker(),
+      builder: (_) => const CityPicker(),
     );
     if (city == null || !mounted) return;
     final generation = ++_generation;
@@ -641,6 +725,7 @@ class StylistScreenState extends State<StylistScreen> {
       ];
     } else {
       body = [
+        _capsuleChip(),
         _weatherCard(theme),
         _manualSection(theme),
         const SizedBox(height: 16),
@@ -918,8 +1003,9 @@ class StylistScreenState extends State<StylistScreen> {
 
   List<Widget> _proposal(ThemeData theme, List<Item> items) {
     final muted = theme.colorScheme.onSurfaceVariant;
-    final available = availableForStylist(items, today: widget.planDay ?? localDay(DateTime.now()));
-    if (available.isEmpty) {
+    final day = widget.planDay ?? localDay(DateTime.now());
+    final allAvailable = availableForStylist(items, today: day);
+    if (allAvailable.isEmpty) {
       // Ci sono capi, ma nessuno disponibile: messaggio dedicato, non il «non ne hai» della copertura.
       final anyPaused = items.any((item) => item.pausedForStylist);
       return [
@@ -933,6 +1019,11 @@ class StylistScreenState extends State<StylistScreen> {
         ),
       ];
     }
+    // La capsula limita i capi PRIMA delle regole: così nemmeno il «ripescaggio» di selectEligible può
+    // riportare capi che non ne fanno parte. Fuori dalle sue date non vale e si dice.
+    final capsule = _activeCapsule;
+    final capsuleOn = capsule != null && capsuleApplies(capsule, day);
+    final available = capsuleOn ? onlyCapsule(allAvailable, capsule) : allAvailable;
     final effective = _effectiveWeather;
     final cov = coverage(available, effective, baseRules: layeringRules(effective, sensitivityC: _sensitivity));
     final outfit = cov.possible
@@ -946,7 +1037,10 @@ class StylistScreenState extends State<StylistScreen> {
         _weather == null &&
         _manual == null &&
         _problem == null;
-    if (planDay == null && _shown && !weatherAwaited && cov.missing.isNotEmpty) _recordMissing(cov.missing, effective);
+    // Con una capsula che vale, le mancanze sono quelle della capsula e non dell'armadio: non vanno nella lista dei desideri.
+    if (planDay == null && _shown && !weatherAwaited && !capsuleOn && cov.missing.isNotEmpty) {
+      _recordMissing(cov.missing, effective);
+    }
     return [
       Text(planDay == null ? 'La proposta di oggi' : 'La proposta per ${shortDayLabel(planDay)}',
           style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
@@ -962,6 +1056,23 @@ class StylistScreenState extends State<StylistScreen> {
         key: const ValueKey('meteo-usato'),
         style: TextStyle(color: muted),
       ),
+      if (capsule != null && !capsuleOn) ...[
+        const SizedBox(height: 8),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            'La capsula «${capsule.name}» vale ${capsuleDatesText(capsule)}: propongo da tutto l\'armadio.',
+            key: const ValueKey('capsula-fuori-date'),
+            style: TextStyle(color: muted),
+          ),
+        ),
+      ],
+      if (capsuleOn)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text('Solo capi della capsula «${capsule.name}».',
+              key: const ValueKey('capsula-attiva'), style: TextStyle(color: muted)),
+        ),
       const SizedBox(height: 8),
       if (outfit.isNotEmpty) ...[
         Text('Ti propongo questi capi, tra quelli che metti da più tempo.', style: TextStyle(color: muted)),
@@ -983,6 +1094,20 @@ class StylistScreenState extends State<StylistScreen> {
       ],
       if (outfit.isEmpty) ...[
         const SizedBox(height: 12),
+        if (capsuleOn) ...[
+          Semantics(
+            liveRegion: true,
+            child: Text('Nella capsula «${capsule.name}» non ci sono capi adatti per un outfit: '
+                'aggiungine dalle capsule oppure usa tutto l\'armadio.'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _useWholeWardrobe,
+            icon: const Icon(Icons.checkroom_outlined),
+            label: const Text('Usa tutto l\'armadio'),
+          ),
+          const SizedBox(height: 8),
+        ],
         OutlinedButton.icon(
           onPressed: widget.onAddItems,
           icon: const Icon(Icons.add),
@@ -1031,15 +1156,15 @@ class _OutfitRow extends StatelessWidget {
   }
 }
 
-/// Scelta della città dall'elenco dell'app, con ricerca: niente rete.
-class _CityPicker extends StatefulWidget {
-  const _CityPicker();
+/// Scelta della città dall'elenco dell'app, con ricerca: niente rete. La usano anche i viaggi.
+class CityPicker extends StatefulWidget {
+  const CityPicker({super.key});
 
   @override
-  State<_CityPicker> createState() => _CityPickerState();
+  State<CityPicker> createState() => _CityPickerState();
 }
 
-class _CityPickerState extends State<_CityPicker> {
+class _CityPickerState extends State<CityPicker> {
   var _query = '';
 
   @override

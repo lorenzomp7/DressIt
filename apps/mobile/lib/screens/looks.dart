@@ -8,8 +8,10 @@ import '../storage/local_proposals_repository.dart';
 import '../storage/local_wardrobe_repository.dart';
 import '../wear_day.dart';
 import '../widgets/loading_skeleton.dart';
+import 'capsules.dart';
 import 'look.dart';
 import 'proposal.dart';
+import 'trip.dart';
 import 'undo_snackbar.dart';
 import 'week_plan.dart';
 
@@ -131,6 +133,16 @@ class LooksScreenState extends State<LooksScreen> {
     if (mounted) await reload();
   }
 
+  Future<void> _openCapsules() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CapsulesScreen()));
+    if (mounted) await reload();
+  }
+
+  Future<void> _openTrips() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TripScreen()));
+    if (mounted) await reload();
+  }
+
   Future<void> _open(String id) async {
     final deleted =
         await Navigator.of(context).push<DeletedLook>(MaterialPageRoute(builder: (_) => LookScreen(lookId: id)));
@@ -200,6 +212,8 @@ class LooksScreenState extends State<LooksScreen> {
             Expanded(
               child: Text('Look', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
             ),
+            IconButton(tooltip: 'Capsule', icon: const Icon(Icons.workspaces_outline), onPressed: _openCapsules),
+            IconButton(tooltip: 'Prepara la valigia', icon: const Icon(Icons.luggage_outlined), onPressed: _openTrips),
             IconButton(tooltip: 'Pianifica la settimana', icon: const Icon(Icons.calendar_month_outlined), onPressed: _openWeek),
             if (list != null && list.isNotEmpty)
               IconButton(tooltip: 'Nuovo look', icon: const Icon(Icons.add), onPressed: _create),

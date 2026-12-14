@@ -386,6 +386,24 @@ class WeatherClient {
     }
   }
 
+  /// Il meteo previsto per ognuno dei [days] (YYYY-MM-DD) con UNA sola richiesta da 16 giorni (per la valigia).
+  /// Un giorno non previsto dalla risposta (o con dati rotti) vale null; con un errore di rete, di stato HTTP
+  /// o di risposta tutti i giorni valgono null. Mai il meteo di adesso al posto di quello del giorno.
+  Future<Map<String, WeatherSummary?>> forecastForDays(double lat, double lon, List<String> days) async {
+    final none = {for (final day in days) day: null as WeatherSummary?};
+    if (days.isEmpty) return none;
+    try {
+      final reply = await _fetch(forecastUri(lat, lon, days: 16), timeout).timeout(timeout);
+      if (reply.status != 200) return none;
+      final json = jsonDecode(reply.body);
+      if (json is! Map) return none;
+      final data = Map<String, dynamic>.from(json);
+      return {for (final day in days) day: summarizeForecastForDay(data, day)};
+    } catch (_) {
+      return none;
+    }
+  }
+
   Future<WeatherSummary?> forecast(double lat, double lon) async {
     try {
       // Coordinate non valide: forecastUri lancia prima di ogni rete e si risponde null.

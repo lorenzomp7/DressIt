@@ -71,6 +71,7 @@ class SettingsRepository {
   static const weatherPresetsKey = 'stylist.weatherPresets';
   static const wardrobeReviewLastOnKey = 'wardrobe.reviewLastOn';
   static const feedbackKey = 'ui.feedback';
+  static const stylistCapsuleKey = 'stylist.capsule';
 
   Future<String?> get(String key) async {
     final db = await database.instance;
@@ -126,6 +127,16 @@ class SettingsRepository {
   Future<String?> wardrobeReviewLastOn() async => normalizePurchaseDate(await get(wardrobeReviewLastOnKey));
 
   Future<void> setWardrobeReviewLastOn(String day) => set(wardrobeReviewLastOnKey, day);
+
+  /// L'id della capsula a cui lo stylist si limita; null se non c'è (tutto l'armadio). Non controlla che la
+  /// capsula esista ancora: lo fa chi la usa (vedi [clearStylistCapsule]).
+  Future<String?> stylistCapsuleId() async {
+    final value = await get(stylistCapsuleKey);
+    return value == null || value.isEmpty ? null : value;
+  }
+
+  /// Sceglie la capsula dello stylist; null toglie la scelta (e la chiave).
+  Future<void> setStylistCapsuleId(String? id) => id == null ? remove(stylistCapsuleKey) : set(stylistCapsuleKey, id);
 
   /// Se animazioni e vibrazione leggera sono attive; true se manca o il valore salvato non si riconosce.
   Future<bool> feedbackEnabled() async => (await get(feedbackKey)) != '0';

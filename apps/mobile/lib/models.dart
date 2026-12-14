@@ -372,6 +372,37 @@ class Item {
         storedUntil: normalizeStoredUntil(day),
       );
 
+  /// Lo stesso capo con un altro ultimo giorno indossato (in memoria, non si salva): lo usa la valigia per
+  /// far ruotare i capi tra i giorni del viaggio.
+  Item withLastWornAt(String? day) => Item(
+        id: id,
+        imageUrl: imageUrl,
+        name: name,
+        category: category,
+        subcategory: subcategory,
+        colors: colors,
+        pattern: pattern,
+        material: material,
+        seasons: seasons,
+        formality: formality,
+        warmth: warmth,
+        tags: tags,
+        description: description,
+        lastWornAt: day,
+        createdAt: createdAt,
+        dominantColor: dominantColor,
+        status: status,
+        wearCount: wearCount,
+        priceCents: priceCents,
+        currency: currency,
+        purchasedOn: purchasedOn,
+        pausedForStylist: pausedForStylist,
+        minTempC: minTempC,
+        maxTempC: maxTempC,
+        love: love,
+        storedUntil: storedUntil,
+      );
+
   /// Sostituisce i limiti di temperatura (anche con null: [copyWith] non può azzerare). Valori fuori
   /// intervallo diventano null; se la minima supera la massima sono entrambi null.
   Item withTemperatureLimits({int? minC, int? maxC}) {
@@ -487,6 +518,61 @@ class Look {
   final String createdAt;
   final String updatedAt;
   final List<LookItem> items;
+}
+
+/// Una capsula: un gruppo di capi con un nome e, se si vuole, un periodo (per esempio «Ufficio» o «Estate
+/// al mare»). Lo stylist può limitarsi ai capi di una capsula. [startsOn] e [endsOn] (YYYY-MM-DD, inclusi)
+/// sono facoltativi: senza date la capsula vale sempre; con una sola data l'altro estremo è libero.
+class Capsule {
+  const Capsule({
+    required this.id,
+    required this.name,
+    this.startsOn,
+    this.endsOn,
+    this.itemIds = const [],
+    this.createdAt = '',
+  });
+
+  final String id;
+  final String name;
+  final String? startsOn;
+  final String? endsOn;
+
+  /// I capi della capsula (solo capi che esistono nell'armadio).
+  final List<String> itemIds;
+  final String createdAt;
+
+  bool get hasDates => startsOn != null || endsOn != null;
+}
+
+/// Un viaggio: la città (dall'elenco interno dell'app), la partenza e i giorni (1-14), più la capsula
+/// scelta, se c'è. La lista della valigia si calcola dai look pianificati; qui si salvano solo le spunte.
+class Trip {
+  const Trip({
+    required this.id,
+    required this.cityName,
+    required this.lat,
+    required this.lon,
+    required this.startsOn,
+    required this.days,
+    this.capsuleId,
+    this.packedItemIds = const {},
+    this.createdAt = '',
+  });
+
+  final String id;
+  final String cityName;
+  final double lat;
+  final double lon;
+
+  /// Il primo giorno, YYYY-MM-DD.
+  final String startsOn;
+  final int days;
+  final String? capsuleId;
+
+  /// I capi già spuntati nella lista della valigia.
+  final Set<String> packedItemIds;
+  final String createdAt;
 }
 
 /// Perché una proposta o un look non piace. Il codice è quello salvato nel database.

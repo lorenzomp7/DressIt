@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'feedback.dart';
 import 'reduced_motion.dart';
 import 'screens/home.dart';
+import 'storage/local_capsules_repository.dart';
 import 'storage/local_looks_repository.dart';
+import 'storage/local_trips_repository.dart';
 import 'storage/local_plans_repository.dart';
 import 'storage/local_proposals_repository.dart';
 import 'storage/local_style_votes_repository.dart';
@@ -121,6 +123,8 @@ class AppServices {
     required this.plans,
     required this.proposals,
     required this.wishlist,
+    required this.capsules,
+    required this.trips,
     required this.todayWeather,
     required this.feedback,
   });
@@ -145,6 +149,12 @@ class AppServices {
   /// La lista dei desideri: le categorie di capo che lo stylist ha detto mancare.
   final LocalWishlistRepository wishlist;
 
+  /// Le capsule: gruppi di capi a cui lo stylist può limitarsi.
+  final LocalCapsulesRepository capsules;
+
+  /// I viaggi con la valigia.
+  final LocalTripsRepository trips;
+
   /// Il meteo di oggi letto dallo Stylist in questa sessione, solo in memoria: lo usa la home.
   final TodayWeather todayWeather;
 
@@ -161,6 +171,8 @@ class AppServices {
         plans: LocalPlansRepository(wardrobe.database),
         proposals: LocalProposalsRepository(wardrobe.database),
         wishlist: LocalWishlistRepository(wardrobe.database),
+        capsules: LocalCapsulesRepository(wardrobe.database),
+        trips: LocalTripsRepository(wardrobe.database),
         todayWeather: TodayWeather(),
         feedback: FeedbackPrefs(),
       );

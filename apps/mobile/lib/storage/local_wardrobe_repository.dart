@@ -19,6 +19,8 @@ class DeletedItem {
     required this.row,
     this.wearDays = const [],
     this.lookLinks = const [],
+    this.capsuleIds = const [],
+    this.packedTripIds = const [],
     this.originalPhotoFile,
     this.trashPhotoFile,
   });
@@ -32,6 +34,10 @@ class DeletedItem {
   /// Righe di `look_items` che puntavano al capo: look_id, position, item_name.
   final List<Map<String, Object?>> lookLinks;
 
+  /// Gli id delle capsule di cui il capo faceva parte e dei viaggi in cui era spuntato nella valigia.
+  final List<String> capsuleIds;
+  final List<String> packedTripIds;
+
   /// Il percorso originale della foto, se è stata spostata nel cestino.
   final String? originalPhotoFile;
 
@@ -43,10 +49,12 @@ class DeletedItem {
 }
 
 class _ItemSnapshot {
-  _ItemSnapshot(this.row, this.wearDays, this.lookLinks);
+  _ItemSnapshot(this.row, this.wearDays, this.lookLinks, this.capsuleIds, this.packedTripIds);
   final Map<String, Object?> row;
   final List<String> wearDays;
   final List<Map<String, Object?>> lookLinks;
+  final List<String> capsuleIds;
+  final List<String> packedTripIds;
 }
 
 /// Accesso ai capi locali; l'interfaccia non dipende da HTTP ed è quella che usano le schermate (armadio, scheda del capo, aggiunta).
@@ -155,11 +163,17 @@ class LocalWardrobeRepository {
       final days = await txn.query('wear_history', columns: ['worn_on'], where: 'item_id = ?', whereArgs: [id]);
       final links = await txn.query('look_items',
           columns: ['look_id', 'position', 'item_name'], where: 'item_id = ?', whereArgs: [id]);
+      // Capsule e spunte della valigia spariscono con il capo (ON DELETE CASCADE): se ne tiene traccia per l'Annulla.
+      final capsules =
+          await txn.query('capsule_items', columns: ['capsule_id'], where: 'item_id = ?', whereArgs: [id]);
+      final packed = await txn.query('trip_packed', columns: ['trip_id'], where: 'item_id = ?', whereArgs: [id]);
       await txn.delete('items', where: 'id = ?', whereArgs: [id]);
       return _ItemSnapshot(
         Map<String, Object?>.of(rows.first),
         [for (final day in days) day['worn_on']! as String],
         [for (final link in links) Map<String, Object?>.of(link)],
+        [for (final c in capsules) c['capsule_id']! as String],
+        [for (final t in packed) t['trip_id']! as String],
       );
     });
     if (snapshot == null) return null;
@@ -193,6 +207,8 @@ class LocalWardrobeRepository {
       row: snapshot.row,
       wearDays: snapshot.wearDays,
       lookLinks: snapshot.lookLinks,
+      capsuleIds: snapshot.capsuleIds,
+      packedTripIds: snapshot.packedTripIds,
       originalPhotoFile: originalFile,
       trashPhotoFile: trashFile,
     );
@@ -220,6 +236,17 @@ class LocalWardrobeRepository {
           await txn.rawUpdate(
               'UPDATE look_items SET item_id = ? WHERE look_id = ? AND position = ? AND item_id IS NULL AND item_name = ?',
               [id, link['look_id'], link['position'], link['item_name']]);
+        }
+        // Capsule e spunte tornano solo se la capsula o il viaggio esistono ancora.
+        for (final capsuleId in deleted.capsuleIds) {
+          await txn.rawInsert(
+              'INSERT OR IGNORE INTO capsule_items (capsule_id, item_id) SELECT id, ? FROM capsules WHERE id = ?',
+              [id, capsuleId]);
+        }
+        for (final tripId in deleted.packedTripIds) {
+          await txn.rawInsert(
+              'INSERT OR IGNORE INTO trip_packed (trip_id, item_id) SELECT id, ? FROM trips WHERE id = ?',
+              [id, tripId]);
         }
         return true;
       });

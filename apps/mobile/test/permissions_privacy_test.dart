@@ -122,6 +122,47 @@ void main() {
     expect(privacy, contains('remove an item from your wish list with «Togli» or «Comprato»'));
   });
 
+  test('la pagina privacy elenca, in italiano e in inglese, capsule e viaggi senza posizione né previsioni', () {
+    expect(privacy, contains('le capsule (gruppi di capi con un nome e, se vuoi, un periodo) e i viaggi della valigia'));
+    expect(privacy, contains('non salvano la tua posizione né le previsioni'));
+    expect(privacy, contains('la capsula scelta per lo stylist'));
+    expect(privacy, contains('your capsules (groups of garments with a name and, if you want, a period) and your packing trips'));
+    expect(privacy, contains('which do not store your location or the forecasts'));
+    expect(privacy, contains('the capsule chosen for the stylist'));
+  });
+
+  test('la pagina privacy dice, in italiano e in inglese, che la valigia chiede il meteo per una città dell\'elenco, non con la posizione', () {
+    expect(privacy, contains('Nella «Valigia» il meteo si chiede per la città che scegli dall\'elenco dell\'app (mai con la posizione del telefono)'));
+    expect(privacy, contains('In "Valigia" (packing) the weather is requested for the city you pick from the list built into the app (never with the phone location)'));
+  });
+
+  test('la pagina privacy dice, in italiano e in inglese, quando la valigia chiede il meteo e che «Senza meteo» vale anche lì', () {
+    expect(privacy, contains('una richiesta quando prepari il viaggio e ogni volta che lo apri, per i giorni ancora da venire'));
+    expect(privacy, contains('Se hai scelto «Senza meteo» la Valigia non chiede nessun meteo'));
+    expect(privacy, contains('one request when you prepare the trip and every time you open it, for the days still to come'));
+    expect(privacy, contains('If you chose "No weather" the Valigia requests no weather at all'));
+    expect(privacy, isNot(contains('una sola richiesta')));
+    expect(privacy, isNot(contains('a single request')));
+  });
+
+  test('la pagina privacy dice, in italiano e in inglese, che capsule e viaggi si cancellano', () {
+    expect(privacy, contains('Puoi cancellare i singoli capi, i look, le capsule e i viaggi nell\'app'));
+    expect(privacy, contains('You can delete individual clothes, looks, capsules and trips in the app'));
+  });
+
+  test('la valigia legge la scelta «Senza meteo» prima di chiedere il meteo', () {
+    final trip = File('lib/screens/trip.dart').readAsStringSync();
+    expect(trip, contains('WeatherSource.nessuna'));
+  });
+
+  test('capsule e valigia non aggiungono permessi né servizi: la città viene solo dall\'elenco interno', () {
+    final trip = File('lib/screens/trip.dart').readAsStringSync();
+    expect(trip, isNot(contains('locate(')));
+    expect(trip, isNot(contains('geolocator')));
+    expect(script, isNot(contains('POST_NOTIFICATIONS')));
+    expect(script, isNot(contains('WRITE_EXTERNAL_STORAGE')));
+  });
+
   test('finché pubspec.yaml e tool/prepara_android.sh non hanno ML Kit, Google Sign-In e Drive, backup e AI sono «in arrivo» nell\'informativa', () {
     final sources = [
       File('pubspec.yaml').readAsStringSync(),

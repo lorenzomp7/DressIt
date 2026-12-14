@@ -9,10 +9,12 @@ import 'package:dressit/weather/location.dart';
 import 'package:dressit/weather/open_meteo.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' show databaseFactoryFfi;
 
+import 'memory_capsules.dart';
 import 'memory_looks.dart';
 import 'memory_plans.dart';
 import 'memory_proposals.dart';
 import 'memory_style_votes.dart';
+import 'memory_trips.dart';
 import 'memory_wardrobe.dart';
 import 'memory_wishlist.dart';
 
@@ -81,6 +83,19 @@ class FakeWeather extends WeatherClient {
     dayCalls.add((lat, lon, day));
     return summary;
   }
+
+  /// Le richieste di forecastForDays: i giorni chiesti (una chiamata = una richiesta).
+  final List<List<String>> daysCalls = [];
+
+  /// Se impostato, il meteo di ogni giorno (un giorno che manca vale null); senza, [summary] per tutti.
+  Map<String, WeatherSummary?>? perDay;
+
+  @override
+  Future<Map<String, WeatherSummary?>> forecastForDays(double lat, double lon, List<String> days) async {
+    daysCalls.add([...days]);
+    final byDay = perDay;
+    return {for (final day in days) day: byDay == null ? summary : byDay[day]};
+  }
 }
 
 /// Un meteo freddo: 6 °C percepiti, minima 3 °C. Il capospalla è obbligatorio e il calore minimo è 2.
@@ -114,19 +129,25 @@ AppServices fakeServices({
   MemoryPlans? plans,
   MemoryProposals? proposals,
   MemoryWishlist? wishlist,
+  MemoryCapsules? capsules,
+  MemoryTrips? trips,
   TodayWeather? todayWeather,
   FeedbackPrefs? feedback,
 }) {
   final usedLooks = looks ?? MemoryLooks(MemoryWardrobe());
+  final usedPlans = plans ?? MemoryPlans(usedLooks);
+  final usedCapsules = capsules ?? MemoryCapsules(usedLooks.wardrobe);
   return AppServices(
     settings: settings ?? MemorySettings(),
     weather: weather ?? FakeWeather(null),
     location: location ?? FakeLocation(LocationResult.negato),
     looks: usedLooks,
     votes: votes ?? MemoryStyleVotes(),
-    plans: plans ?? MemoryPlans(usedLooks),
+    plans: usedPlans,
     proposals: proposals ?? MemoryProposals(usedLooks.wardrobe),
     wishlist: wishlist ?? MemoryWishlist(),
+    capsules: usedCapsules,
+    trips: trips ?? MemoryTrips(usedLooks, usedPlans, usedCapsules),
     todayWeather: todayWeather ?? TodayWeather(),
     feedback: feedback ?? FeedbackPrefs(),
   );

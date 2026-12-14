@@ -81,7 +81,7 @@ void main() {
     final db = await database.instance;
     expect(await snapshot(db), expected);
     expect(await db.query('wishlist'), isEmpty);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 12);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 13);
   });
 
   test('una seconda apertura non cambia niente', () async {
@@ -103,7 +103,7 @@ void main() {
     expect(await schemaOf(again), schema);
     expect((await again.query('wishlist')).single['times_suggested'], 3);
     expect((await again.query('items')).length, 1);
-    expect(Sqflite.firstIntValue(await again.rawQuery('PRAGMA user_version')), 12);
+    expect(Sqflite.firstIntValue(await again.rawQuery('PRAGMA user_version')), 13);
   });
 
   test('un\'installazione nuova ha lo stesso schema della lista dei desideri di un file 10 aggiornato', () async {
