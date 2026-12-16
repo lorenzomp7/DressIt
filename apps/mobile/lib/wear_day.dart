@@ -48,3 +48,12 @@ String? lastWornLabel(String? day, DateTime now) {
   if (day == localDay(DateTime(now.year, now.month, now.day - 1))) return 'ieri';
   return '${match.group(3)}/${match.group(2)}/${match.group(1)}';
 }
+
+/// true se [day] è nel formato YYYY-MM-DD dello storico dei capi indossati.
+bool isDayString(String? day) => day != null && _dayPattern.hasMatch(day);
+
+/// true se l'ultimo giorno indossato [lastWornAt] è prima della finestra di [days] giorni che finisce
+/// oggi (oggi compreso): cioè è oggi−[days] o prima. false se manca, non è nel formato YYYY-MM-DD o è
+/// nel futuro (un giorno futuro conta come usato). Si confrontano giorni di calendario locali.
+bool wornBeforeWindow(String? lastWornAt, DateTime now, int days) =>
+    isDayString(lastWornAt) && lastWornAt!.compareTo(dayAfter(now, -(days - 1))) < 0;

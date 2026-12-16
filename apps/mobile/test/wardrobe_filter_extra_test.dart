@@ -123,6 +123,10 @@ void main() {
   });
 
   testWidgets('calore: il massimo scende e il minimo sale, la lista segue i valori esatti', (tester) async {
+    // Il pannello filtri ora è più lungo: schermo alto perché tutti i controlli siano visibili senza scorrere.
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await open(tester, wardrobe());
     await tester.tap(find.byTooltip('Filtri'));
     await tester.pumpAndSettle();

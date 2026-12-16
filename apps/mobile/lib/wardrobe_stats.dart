@@ -151,6 +151,9 @@ List<StatsShare> _categories(List<Item> active, int total) {
   ];
 }
 
+/// Il nome di un colore per confrontarlo: senza spazi ai bordi, minuscolo, spazi multipli ridotti a uno.
+String normalizeColorName(String raw) => raw.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
 const _noColorLabel = 'Senza colore';
 
 List<StatsShare> _colors(List<Item> active, int total) {
@@ -159,7 +162,7 @@ List<StatsShare> _colors(List<Item> active, int total) {
   for (final item in active) {
     final names = {
       for (final c in item.colors)
-        if (c.trim().isNotEmpty) c.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' '),
+        if (c.trim().isNotEmpty) normalizeColorName(c),
     };
     if (names.isEmpty) {
       noColor++;

@@ -322,7 +322,8 @@ void main() {
 
       expect(find.text('Look uno'), findsOneWidget);
       expect(find.textContaining('Va bene da'), findsNothing);
-      expect(find.text('Mai indossato'), findsOneWidget);
+      // Solo la riga del look: le card dei capi in griglia hanno la loro etichetta («utilizzo-griglia»).
+      expect(find.byWidgetPredicate((w) => w is Text && w.data == 'Mai indossato' && w.key == null), findsOneWidget);
     });
   });
 

@@ -84,7 +84,8 @@ void main() {
     final vecchio = tester.getTopLeft(find.text('Look vecchio')).dy;
     final ieri = tester.getTopLeft(find.text('Look ieri')).dy;
     expect(nuovo < vecchio && vecchio < ieri, isTrue);
-    expect(find.text('Mai indossato'), findsOneWidget);
+    // Solo la riga del look: le card dei capi in griglia hanno la loro etichetta («utilizzo-griglia»).
+    expect(find.byWidgetPredicate((w) => w is Text && w.data == 'Mai indossato' && w.key == null), findsOneWidget);
     expect(find.text('Ultimo utilizzo: ieri'), findsOneWidget);
     expect(find.text('Ultimo utilizzo: 01/11/2026'), findsOneWidget);
     expect(find.textContaining('Va bene da'), findsNWidgets(3));
