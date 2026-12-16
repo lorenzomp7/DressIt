@@ -19,6 +19,7 @@ import '../weather/cities.dart';
 import '../weather/location.dart';
 import '../wear_day.dart';
 import '../wear_weather.dart';
+import '../weekly_dislikes.dart';
 import '../widgets/item_card.dart';
 import '../widgets/loading_skeleton.dart';
 import '../widgets/stylist_thinking.dart';
@@ -89,6 +90,9 @@ class StylistScreenState extends State<StylistScreen> {
   /// Il voto dato alla proposta con i capi di [_voteKey]: se la proposta cambia non vale più.
   StyleVote? _vote;
   String? _voteKey;
+
+  /// true: subito dopo un voto negativo ci sono già 3 combinazioni con voto negativo questa settimana.
+  bool _pairsHint = false;
 
   /// La sensibilità al freddo delle Impostazioni (-4..+4 °C), riletta a ogni ricarica.
   int _sensitivity = 0;
@@ -940,10 +944,12 @@ class StylistScreenState extends State<StylistScreen> {
       liked: liked,
       reasons: reasons,
     );
+    final hint = await pairsHintDue(_services.votes.weeklyDislikeCount, saved);
     if (!mounted) return;
     setState(() {
       _vote = saved;
       _voteKey = key;
+      _pairsHint = hint;
     });
   }
 
@@ -1084,6 +1090,7 @@ class StylistScreenState extends State<StylistScreen> {
           _saveLookButton(outfit),
           StyleVoteBar(
             vote: _voteKey == _outfitKey(outfit) ? _vote : null,
+            showPairsHint: _voteKey == _outfitKey(outfit) && _pairsHint,
             onChanged: (liked, reasons) => _voteOutfit(outfit, liked, reasons),
           ),
         ],

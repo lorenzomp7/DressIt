@@ -10,13 +10,17 @@ import '../storage/local_style_votes_repository.dart';
 /// Il widget non salva niente: chiama [onChanged] e, se lancia, mostra l'errore in una SnackBar e lascia il
 /// voto com'era. Chi lo usa aggiorna [vote] solo quando il salvataggio è riuscito.
 class StyleVoteBar extends StatefulWidget {
-  const StyleVoteBar({super.key, required this.vote, required this.onChanged});
+  const StyleVoteBar({super.key, required this.vote, required this.onChanged, this.showPairsHint = false});
 
   /// Il voto attuale, null se non c'è ancora.
   final StyleVote? vote;
 
   /// Salva il voto: [liked] true per il pollice su (senza motivi), false per il pollice giù (con i motivi scelti).
   final Future<void> Function(bool liked, List<StyleReason> reasons) onChanged;
+
+  /// true: sotto i pulsanti c'è l'invito a controllare le coppie di capi che non si vogliono mai insieme
+  /// (solo testo, senza link né pulsanti).
+  final bool showPairsHint;
 
   @override
   State<StyleVoteBar> createState() => _StyleVoteBarState();
@@ -70,7 +74,7 @@ class _StyleVoteBarState extends State<StyleVoteBar> {
     final disliked = current != null && !current.liked;
     // Wrap e non Row: con schermo stretto e testo molto grande l'etichetta e i due pulsanti vanno a capo,
     // senza overflow; i pulsanti restano di almeno 48x48.
-    return Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, children: [
+    final buttons = Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, children: [
       Text('Ti piace?', style: TextStyle(color: muted)),
       IconButton(
         tooltip: 'Mi piace',
@@ -89,6 +93,21 @@ class _StyleVoteBarState extends State<StyleVoteBar> {
         constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
         onPressed: () => _guarded(_dislike),
       ),
+    ]);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      buttons,
+      if (widget.showPairsHint)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              'Questa settimana diversi abbinamenti non ti sono piaciuti: controlla se ci sono coppie di capi che non vuoi mai insieme.',
+              key: const ValueKey('invito-coppie-vietate'),
+              style: TextStyle(color: muted),
+            ),
+          ),
+        ),
     ]);
   }
 }

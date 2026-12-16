@@ -4,6 +4,8 @@ import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
 
 import '../ids.dart';
 import '../models.dart';
+import '../wear_day.dart';
+import '../weekly_dislikes.dart';
 import 'local_database.dart';
 
 /// Un voto non valido (troppi motivi, ripetuti, motivi con «Mi piace», niente capi): niente è stato scritto.
@@ -108,6 +110,33 @@ class LocalStyleVotesRepository {
     });
   }
 
+  /// Quante combinazioni di capi hanno un voto negativo negli ultimi 7 giorni (oggi e i 6 prima): la regola
+  /// è in [weeklyDislikes]. Solo lettura.
+  Future<int> weeklyDislikeCount() async {
+    final db = await database.instance;
+    final now = _now();
+    final rows = await db.query('style_votes',
+        columns: ['item_ids', 'liked', 'voted_on'],
+        where: 'voted_on >= ? AND voted_on <= ?',
+        whereArgs: [dayAfter(now, -6), localDay(now)],
+        orderBy: 'created_at ASC, rowid ASC');
+    return weeklyDislikes([
+      for (final row in rows)
+        (
+          itemIds: _decodeIds(row['item_ids']! as String),
+          liked: row['liked'] == 1,
+          votedOn: row['voted_on']! as String,
+        ),
+    ], now);
+  }
+
+  /// I capi di un voto da `item_ids`. Un JSON valido che non è una lista dà una lista vuota (il voto si
+  /// ignora nel conteggio); un JSON non valido lancia [FormatException].
+  static List<String> _decodeIds(String json) {
+    final decoded = jsonDecode(json);
+    return decoded is List ? [for (final entry in decoded) '$entry'] : const [];
+  }
+
   static Future<void> _writeReasons(DatabaseExecutor txn, String voteId, List<StyleReason> reasons) async {
     for (final reason in reasons) {
       await txn.insert('style_vote_reasons', {'vote_id': voteId, 'reason': reason.code});
@@ -119,11 +148,10 @@ class LocalStyleVotesRepository {
     if (rows.isEmpty) return null;
     final reasonRows = await txn.query('style_vote_reasons', where: 'vote_id = ?', whereArgs: [id]);
     final row = rows.first;
-    final decoded = jsonDecode(row['item_ids']! as String);
     return StyleVote(
       id: id,
       lookId: row['look_id'] as String?,
-      itemIds: decoded is List ? [for (final entry in decoded) '$entry'] : const [],
+      itemIds: _decodeIds(row['item_ids']! as String),
       liked: row['liked'] == 1,
       reasons: {
         for (final r in reasonRows)

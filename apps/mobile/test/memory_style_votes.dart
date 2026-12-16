@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dressit/models.dart';
 import 'package:dressit/storage/local_database.dart';
 import 'package:dressit/storage/local_style_votes_repository.dart';
+import 'package:dressit/weekly_dislikes.dart';
 
 /// Oggi come YYYY-MM-DD nell'ora del telefono, come lo scrive il repository vero.
 String _today() {
@@ -21,6 +22,9 @@ class MemoryStyleVotes implements LocalStyleVotesRepository {
 
   /// true: ogni scrittura lancia un errore (database che non risponde).
   bool failing = false;
+
+  /// true: weeklyDislikeCount lancia un errore (lettura non riuscita).
+  bool countFailing = false;
 
   /// Se impostato, recordVote aspetta che si completi (salvataggio lento).
   Completer<void>? recordGate;
@@ -98,5 +102,13 @@ class MemoryStyleVotes implements LocalStyleVotesRepository {
       if (vote.lookId == lookId) return vote;
     }
     return null;
+  }
+
+  @override
+  Future<int> weeklyDislikeCount() async {
+    if (countFailing) throw StateError('conteggio non riuscito');
+    return weeklyDislikes([
+      for (final v in votes) (itemIds: v.itemIds, liked: v.liked, votedOn: v.votedOn),
+    ], DateTime.now());
   }
 }

@@ -68,6 +68,9 @@ class _Upload {
 
   /// Foto scartata dall'utente: non si scrive nulla.
   bool discarded = false;
+
+  /// Il capo non c'è più nell'armadio (eliminato dalla sua scheda): la riga resta, ma non si apre.
+  bool removed = false;
 }
 
 /// Scegli le foto da caricare: la fotocamera o la galleria. Nei test si sostituisce.
@@ -629,6 +632,51 @@ class _AddScreenState extends State<AddScreen> {
     ];
   }
 
+  /// Rilegge il capo della riga [u] dall'armadio: dati nuovi se c'è ancora, «Eliminato» se non c'è più.
+  /// Se la lettura non riesce la riga resta com'era.
+  Future<void> _reread(_Upload u) async {
+    final item = u.item;
+    if (!mounted || item == null) return;
+    final repository = WardrobeScope.of(context);
+    final Item? fresh;
+    try {
+      fresh = await repository.getItem(item.id);
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      if (fresh == null) {
+        u.removed = true;
+      } else {
+        u.item = fresh;
+        u.removed = false;
+      }
+    });
+  }
+
+  /// Apre la scheda del capo di una riga di «Fatto!» e, tornando, aggiorna la riga o la segna eliminata.
+  Future<void> _openDone(_Upload u) async {
+    final item = u.item;
+    if (item == null) return;
+    final repository = WardrobeScope.of(context);
+    final deleted = await Navigator.of(context)
+        .push<DeletedItem>(MaterialPageRoute<DeletedItem>(builder: (_) => ItemScreen(itemId: item.id)));
+    if (!mounted) {
+      // Senza schermata non c'è «Annulla»: l'eliminazione diventa definitiva.
+      if (deleted != null) unawaited(repository.purgeDeleted(deleted));
+      return;
+    }
+    await _reread(u);
+    if (deleted == null) return;
+    if (mounted) {
+      showItemDeletedSnackBar(context, deleted, onRestored: () => _reread(u));
+    } else {
+      // La schermata è sparita durante la rilettura: niente «Annulla», l'eliminazione diventa definitiva.
+      unawaited(repository.purgeDeleted(deleted));
+    }
+  }
+
   List<Widget> _doneBody(ThemeData theme) {
     final done = _confirmed;
     final n = done.length;
@@ -648,7 +696,7 @@ class _AddScreenState extends State<AddScreen> {
         style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
       ),
       const SizedBox(height: 16),
-      _DoneList(uploads: done),
+      _DoneList(uploads: done, onOpen: _openDone),
     ];
   }
 
@@ -1029,19 +1077,21 @@ class _ActionFooter extends StatelessWidget {
 
 /// I capi tenuti in questo giro; un tocco apre la scheda del capo.
 class _DoneList extends StatelessWidget {
-  const _DoneList({required this.uploads});
+  const _DoneList({required this.uploads, required this.onOpen});
   final List<_Upload> uploads;
+  final void Function(_Upload) onOpen;
 
   @override
   Widget build(BuildContext context) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [for (final u in uploads) _UploadTile(u: u)],
+        children: [for (final u in uploads) _UploadTile(u: u, onOpen: onOpen)],
       );
 }
 
 class _UploadTile extends StatelessWidget {
-  const _UploadTile({required this.u});
+  const _UploadTile({required this.u, required this.onOpen});
   final _Upload u;
+  final void Function(_Upload) onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -1072,11 +1122,15 @@ class _UploadTile extends StatelessWidget {
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w500)),
               ),
             ]),
-            Text('${categoryLabel(item.category)} · ${item.colors.join(', ')}',
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: muted)),
+            if (u.removed)
+              Text('Eliminato dall\'armadio',
+                  maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: muted))
+            else
+              Text('${categoryLabel(item.category)} · ${item.colors.join(', ')}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: muted)),
             const SizedBox(height: 4),
             Wrap(spacing: 4, runSpacing: 4, children: [
-              for (final t in item.tags.take(4))
+              for (final t in u.removed ? const <String>[] : item.tags.take(4))
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
@@ -1093,20 +1147,7 @@ class _UploadTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: item == null
-            ? null
-            : () async {
-                final repository = WardrobeScope.of(context);
-                final deleted = await Navigator.of(context)
-                    .push<DeletedItem>(MaterialPageRoute<DeletedItem>(builder: (_) => ItemScreen(itemId: item.id)));
-                if (deleted == null) return;
-                if (context.mounted) {
-                  showItemDeletedSnackBar(context, deleted);
-                } else {
-                  // Senza schermata non c'è «Annulla»: l'eliminazione diventa definitiva.
-                  unawaited(repository.purgeDeleted(deleted));
-                }
-              },
+        onTap: item == null || u.removed ? null : () => onOpen(u),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(

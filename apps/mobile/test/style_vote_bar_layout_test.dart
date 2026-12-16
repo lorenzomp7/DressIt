@@ -15,18 +15,20 @@ StyleVote _vote({required bool liked}) => StyleVote(
       createdAt: '2026-12-11T09:00:00Z',
     );
 
-Future<void> _pump(WidgetTester tester, StyleVote? vote, double textScale) async {
+Future<void> _pump(WidgetTester tester, StyleVote? vote, double textScale, {bool showPairsHint = false}) async {
   tester.view.physicalSize = const Size(320, 640);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
+  final bar = Padding(
+    padding: const EdgeInsets.all(16),
+    child: StyleVoteBar(vote: vote, showPairsHint: showPairsHint, onChanged: (_, __) async {}),
+  );
   await tester.pumpWidget(MaterialApp(
     builder: (context, child) =>
         MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)), child: child!),
     home: Scaffold(
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: StyleVoteBar(vote: vote, onChanged: (_, __) async {}),
-      ),
+      // Con l'invito il testo a capo, a x2, supera i 640 px di altezza: le schermate vere scorrono.
+      body: showPairsHint ? SingleChildScrollView(child: bar) : bar,
     ),
   ));
   await tester.pumpAndSettle();
@@ -63,4 +65,22 @@ void main() {
     expect(find.text('Annulla'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('320 px, testo x$scale, con l\'invito delle coppie: nessun overflow, pulsanti da 48 px, testo in semantica',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await _pump(tester, _vote(liked: false), scale, showPairsHint: true);
+      expect(tester.takeException(), isNull);
+      for (final icon in [Icons.thumb_up_outlined, Icons.thumb_down]) {
+        final size = tester.getSize(find.widgetWithIcon(IconButton, icon));
+        expect(size.width, greaterThanOrEqualTo(48));
+        expect(size.height, greaterThanOrEqualTo(48));
+      }
+      expect(find.byKey(const ValueKey('invito-coppie-vietate')), findsOneWidget);
+      expect(
+          find.bySemanticsLabel(RegExp('coppie di capi che non vuoi mai insieme')), findsOneWidget);
+      semantics.dispose();
+    });
+  }
 }

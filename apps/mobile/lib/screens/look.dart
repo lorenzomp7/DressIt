@@ -7,6 +7,7 @@ import '../models.dart';
 import '../reduced_motion.dart';
 import '../storage/local_looks_repository.dart';
 import '../storage/local_style_votes_repository.dart';
+import '../weekly_dislikes.dart';
 import '../widgets/item_card.dart';
 import '../widgets/loading_skeleton.dart';
 import '../widgets/style_vote.dart';
@@ -103,6 +104,9 @@ class _LookScreenState extends State<LookScreen> {
 
   /// L'ultimo voto di stile dato a questo look, null se non ce n'è (o non si è potuto leggere).
   StyleVote? _vote;
+
+  /// true: subito dopo un voto negativo ci sono già 3 combinazioni con voto negativo questa settimana.
+  bool _pairsHint = false;
   Map<String, Item> _wardrobe = const {};
   bool _loading = true;
   String? _error;
@@ -192,8 +196,12 @@ class _LookScreenState extends State<LookScreen> {
       liked: liked,
       reasons: reasons,
     );
+    final hint = await pairsHintDue(_votes.weeklyDislikeCount, saved);
     if (!mounted) return;
-    setState(() => _vote = saved);
+    setState(() {
+      _vote = saved;
+      _pairsHint = hint;
+    });
   }
 
   Future<void> _rename() async {
@@ -269,7 +277,11 @@ class _LookScreenState extends State<LookScreen> {
           // Senza capi nell'armadio non c'è niente da votare.
           if (look.items.any((i) => !i.deleted)) ...[
             const SizedBox(height: 8),
-            StyleVoteBar(vote: _vote, onChanged: (liked, reasons) => _voteLook(look, liked, reasons)),
+            StyleVoteBar(
+              vote: _vote,
+              showPairsHint: _pairsHint && _vote != null && !_vote!.liked,
+              onChanged: (liked, reasons) => _voteLook(look, liked, reasons),
+            ),
           ],
           if (look.items.any((i) => i.deleted)) ...[
             const SizedBox(height: 8),
