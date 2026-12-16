@@ -7,9 +7,12 @@ import '../models.dart';
 
 /// Foto del capo con nome e colori, come ItemCard della versione web.
 class ItemCard extends StatelessWidget {
-  const ItemCard({super.key, required this.item, required this.onTap});
+  const ItemCard({super.key, required this.item, required this.onTap, this.usageNote});
   final Item item;
   final VoidCallback onTap;
+
+  /// Una riga sull'utilizzo («Mai indossato», «Non indossato da 60 giorni»); null = nessuna.
+  final String? usageNote;
 
   @override
   Widget build(BuildContext context) {
@@ -42,6 +45,13 @@ class ItemCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             fontSize: 12, fontWeight: FontWeight.w600, color: theme.colorScheme.primary)),
+                  if (usageNote != null)
+                    // Anche questo testo è letto da TalkBack insieme al resto della card.
+                    Text(usageNote!,
+                        key: const ValueKey('utilizzo-griglia'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant)),
                 ],
               ),
             ),

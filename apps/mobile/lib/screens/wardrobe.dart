@@ -85,7 +85,9 @@ class WardrobeScreenState extends State<WardrobeScreen> {
   void _setQuery(String query) => setState(() => _filter = _filter.copyWith(query: query));
 
   void _clearPanelFilters() =>
-      _filter = _filter.copyWith(statuses: {}, seasons: {}, warmthMin: 1, warmthMax: 5, orphansOnly: false);
+      _filter = _filter
+          .copyWith(statuses: {}, seasons: {}, warmthMin: 1, warmthMax: 5, orphansOnly: false, colors: {}, formalities: {})
+          .withIdleDays(null);
 
   // Le combinazioni per capo si calcolano solo con «Più versatili» o «Capi orfani» attivi e restano in
   // memoria finché non si rilegge l'armadio.
@@ -101,7 +103,8 @@ class WardrobeScreenState extends State<WardrobeScreen> {
     return _versatility;
   }
 
-  /// «Azzera filtri»: stato, stagione, calore e ricerca; la categoria resta.
+  /// «Azzera filtri»: stato, stagione, calore, colore, stile, non indossati da e ricerca; la categoria e
+  /// l'ordine restano.
   void _resetAll() {
     _searchController.clear();
     setState(() {
@@ -125,6 +128,8 @@ class WardrobeScreenState extends State<WardrobeScreen> {
 
           final theme = Theme.of(context);
           final archivedView = _filter.category == wardrobeFilterArchived;
+          final colorOptions = wardrobeColorOptions(_items ?? const <Item>[],
+              archived: archivedView, selected: _filter.colors);
           return SafeArea(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -172,6 +177,65 @@ class WardrobeScreenState extends State<WardrobeScreen> {
                         ),
                     ],
                   ),
+                  if (colorOptions.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text('Colore', style: theme.textTheme.titleSmall),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final c in colorOptions)
+                          FilterChip(
+                            label: Text(c),
+                            selected: _filter.colors.contains(c),
+                            onSelected: (on) => change(() {
+                              final next = {..._filter.colors};
+                              on ? next.add(c) : next.remove(c);
+                              _filter = _filter.copyWith(colors: next);
+                            }),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  Text('Stile', style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final e in formalityLabels.entries)
+                        FilterChip(
+                          label: Text(e.value),
+                          selected: _filter.formalities.contains(e.key),
+                          onSelected: (on) => change(() {
+                            final next = {..._filter.formalities};
+                            on ? next.add(e.key) : next.remove(e.key);
+                            _filter = _filter.copyWith(formalities: next);
+                          }),
+                        ),
+                    ],
+                  ),
+                  if (!archivedView) ...[
+                    const SizedBox(height: 16),
+                    Text('Non indossati da', style: theme.textTheme.titleSmall),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final days in wardrobeIdleDaysOptions)
+                          ChoiceChip(
+                            label: Text('$days giorni'),
+                            selected: _filter.idleDays == days,
+                            // Ritoccare la scelta attiva la toglie.
+                            onSelected: (_) =>
+                                change(() => _filter = _filter.withIdleDays(_filter.idleDays == days ? null : days)),
+                          ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   Text('Ordina per', style: theme.textTheme.titleSmall),
                   const SizedBox(height: 8),
@@ -193,6 +257,11 @@ class WardrobeScreenState extends State<WardrobeScreen> {
                         label: const Text('Più versatili'),
                         selected: _sort == WardrobeSort.versatili,
                         onSelected: (_) => change(() => _sort = WardrobeSort.versatili),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Non indossati da più tempo'),
+                        selected: _sort == WardrobeSort.ultimoUtilizzo,
+                        onSelected: (_) => change(() => _sort = WardrobeSort.ultimoUtilizzo),
                       ),
                     ],
                   ),
@@ -624,7 +693,8 @@ class WardrobeScreenState extends State<WardrobeScreen> {
     final active = all.where((i) => i.status != itemStatusArchiviato).toList();
     final categories = <String>{for (final i in active) i.category}.toList();
     final combinations = _combinationsFor(all);
-    final visible = sortWardrobe(filterWardrobe(all, _filter, combinations: combinations), _sort,
+    final now = (widget.now ?? DateTime.now)();
+    final visible = sortWardrobe(filterWardrobe(all, _filter, combinations: combinations, now: now), _sort,
         combinations: combinations);
 
     return SafeArea(
@@ -810,7 +880,11 @@ class WardrobeScreenState extends State<WardrobeScreen> {
                     childAspectRatio: 0.62,
                   ),
                   delegate: SliverChildBuilderDelegate(
-                    (context, i) => ItemCard(item: visible[i], onTap: () => _open(visible[i])),
+                    (context, i) => ItemCard(
+                      item: visible[i],
+                      onTap: () => _open(visible[i]),
+                      usageNote: wardrobeUsageBadge(visible[i], now),
+                    ),
                     childCount: visible.length,
                   ),
                 ),

@@ -144,6 +144,8 @@ void main() {
     final w = _wardrobe(price: 6000)..wear.addAll(_days(4));
     await tester.pumpWidget(_screen(w));
     await tester.pumpAndSettle();
+    // La riga «Date in cui l'hai indossato» spinge il costo più in basso: la lista lo costruisce solo scorrendo.
+    await tester.scrollUntilVisible(find.byKey(_cost), 200, scrollable: find.byType(Scrollable).first);
     expect(find.byKey(_cost), findsOneWidget);
     await tester.scrollUntilVisible(_field('gg/mm/aaaa'), 200, scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();

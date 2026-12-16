@@ -6,6 +6,7 @@ import '../app.dart';
 import '../cost_per_wear.dart';
 import '../item_description.dart';
 import '../models.dart';
+import '../reduced_motion.dart';
 import '../storage/local_wardrobe_repository.dart';
 import '../stylist/versatility.dart';
 import '../wardrobe_review.dart' show dayLabel;
@@ -328,6 +329,33 @@ class _ItemScreenState extends State<ItemScreen> {
     return last == null ? count : '$count · ultima volta $last';
   }
 
+  /// «Date in cui l'hai indossato»: i giorni dello storico dal più recente, gg/mm/aaaa, dentro un elenco
+  /// chiuso. Solo giorni nel formato giusto. null se non ce n'è nessuno (o se lo storico non si è letto).
+  Widget? _datesSection(ThemeData theme) {
+    final days = _wearWeather;
+    if (days == null) return null;
+    final valid = [
+      for (final d in days)
+        if (isDayString(d.day)) d.day,
+    ]..sort((a, b) => b.compareTo(a));
+    if (valid.isEmpty) return null;
+    final muted = TextStyle(color: theme.colorScheme.onSurfaceVariant);
+    return ExpansionTile(
+      key: const ValueKey('date-utilizzi'),
+      title: Text('Date in cui l\'hai indossato', style: muted.copyWith(fontWeight: FontWeight.w600)),
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: EdgeInsets.zero,
+      expandedAlignment: Alignment.centerLeft,
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      shape: const Border(),
+      collapsedShape: const Border(),
+      expansionAnimationStyle: reducedMotionStyle(context),
+      children: [
+        for (final day in valid) Text(dayLabel(day), style: muted),
+      ],
+    );
+  }
+
   /// «Con che tempo»: gli ultimi giorni indossati che hanno il meteo salvato. null se nessun utilizzo ce l'ha
   /// (anche se la lettura non è riuscita).
   Widget? _weatherSection(ThemeData theme) {
@@ -440,6 +468,7 @@ class _ItemScreenState extends State<ItemScreen> {
                   key: const ValueKey('utilizzi-capo'),
                   style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                 ),
+                if (_datesSection(theme) case final section?) section,
                 if (_weatherSection(theme) case final section?) section,
                 if (costPerWearLabel(item) != null) ...[
                   const SizedBox(height: 4),

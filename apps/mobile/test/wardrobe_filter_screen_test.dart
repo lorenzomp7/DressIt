@@ -107,6 +107,10 @@ void main() {
   });
 
   testWidgets('stato dal pannello: badge 1 e Azzera', (tester) async {
+    // Il pannello filtri ora è più lungo: schermo alto perché tutti i controlli siano visibili senza scorrere.
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await open(tester, wardrobe());
     expect(find.descendant(of: find.byType(Badge), matching: find.text('1')), findsNothing);
 
@@ -124,6 +128,10 @@ void main() {
   });
 
   testWidgets('stagione e calore dal pannello', (tester) async {
+    // Il pannello filtri ora è più lungo: schermo alto perché tutti i controlli siano visibili senza scorrere.
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await open(tester, wardrobe());
     await openFilters(tester);
     await tester.tap(find.widgetWithText(FilterChip, 'Estate'));
