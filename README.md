@@ -1,20 +1,45 @@
 # DressIt 👗✨
 
-## DressIt 2.x oggi (in sviluppo, 2.0.0-dev)
+**English** · [Italiano](README.it.md)
 
-Il server di prova è spento (7 dicembre 2026): le versioni 1.x dell'APK non funzionano più. La 2.x è l'app Flutter in `apps/mobile`, tutta sul telefono.
+Your wardrobe on your phone, with a stylist that sends your photos nowhere. DressIt is a free Android app: you photograph your clothes, organise them and get suggestions on what to wear based on weather, occasion, style and what you wore recently.
 
-- Senza account e senza server.
-- Capi in un database SQLite sul telefono.
-- Foto ridotte a 1600 px e senza EXIF/GPS.
-- Look salvati.
-- Stylist a regole, senza AI: porting di `outfitRules.ts` verificato contro l'oracolo (vedi `apps/mobile/tool/README_oracolo.md`).
-- Meteo da Open-Meteo con coordinate a due decimali, città dall'elenco o «Senza meteo»; il permesso di posizione si chiede solo al tocco.
-- Schermata Informazioni.
+> The app itself is in Italian. Italian screen labels are quoted below with an English gloss where it helps.
 
-Non ci sono ancora: ML Kit, Gemini Nano, backup cifrato e Google Drive, la conferma dei capi indossati e le regole «Non abbinare» nell'app.
+## DressIt 2.x today (in development, 2.0.0-dev)
 
-Verifica, da `apps/mobile`:
+The test server was shut down (7 December 2026): the 1.x APKs no longer work. 2.x is the Flutter app in `apps/mobile` (database schema version 13), fully on the phone: no account, no server, data in a SQLite database and photos in the app's own storage. The 2.x APK is not a released version yet: you download it from the "App Android" workflow (see *Publishing*).
+
+**Already in the app**
+
+- **Wardrobe:** items with photos (camera or the Android photo picker), reduced to 1600 px on the long side and stripped of EXIF/GPS; "Aggiungi" (add) in steps (photo, review, done); item status (available, in the wash, lent out, archived) and "Non propormelo per ora" (don't suggest it for now); search and filters (including colour, style and "not worn for" 30/60/90 days) and sorting, including by last wear; price and purchase date with cost per wear; item versatility and "Capi orfani" (orphan items); "Annulla" (undo) snackbars instead of "Sei sicuro?" (are you sure?) dialogs.
+- **Looks and calendar:** saved looks, style votes with reasons, the week plan (today plus 6 days, confirmed with "Confermo" on the day) and "Pronti per oggi" (saved looks that suit today's weather).
+- **Rule-based stylist, no AI:** a port of `outfitRules.ts` checked against the oracle (see `apps/mobile/tool/README_oracolo.md`); personal temperature limits per item; the last 20 proposals ("Ultime proposte", with the weather numbers used but never the place), from which you can tap "L'ho indossata oggi" (I wore it today) or "Salva come look" (save as look); a wish list of the categories the stylist said were missing.
+- **Worn items:** "Oggi ho indossato" (today I wore) from the home screen, "L'ho indossata oggi" from a proposal, "Confermo" on a look planned for today. Each item shows how many times it was worn and the last time, with the list of dates and that day's weather (whole degrees and rain only, never the place).
+- **Wardrobe care:** statistics, a review of forgotten items ("Tienilo" keep it, "In magazzino" in storage until a date, "Dona o vendi" donate or sell), capsules and "Valigia" (suitcase) trips (city from a built-in list, 1 to 14 days, one look per day, packing checklist).
+- **Weather:** Open-Meteo with coordinates rounded to two decimals; a city from the list or "Senza meteo" (no weather); the location permission is asked only when you tap "Usa la mia posizione" (use my location). Cold/heat sensitivity and hand-set weather presets in Settings.
+- **Accessibility and settings:** TalkBack descriptions, respect for reduced motion, micro-confirmations that can be switched off in "Animazioni e vibrazione" (no permission needed), loading skeletons everywhere.
+- **About screen:** version, credits, website, privacy policy and contact.
+
+**Not there yet**
+
+- ML Kit and Gemini Nano (on-device AI).
+- Encrypted backup and Google Drive.
+- "Non abbinare" (don't pair) rules: they cannot be created or saved in the app yet.
+- Logging worn items for past days.
+
+Android permissions: camera, photo picker, approximate location (optional, weather only) and Internet. Android automatic backup is turned off. Details in the [privacy policy](https://lorenzomp7.github.io/DressIt/privacy/).
+
+**Getting started (2.x)**
+
+1. Download the APK from the "App Android" workflow (latest successful run → artifact `DressIt-apk`; GitHub sign-in required); Android 8.0 or later is needed.
+2. Add photos of your clothes and fill in the details (category, colours, season).
+3. Choose the weather source: your approximate location, a city from the list, or "Senza meteo".
+4. Open the stylist, describe the occasion and, when you pick a proposal, tap "L'ho indossata oggi".
+
+DressIt is Android only: there is no iPhone version and the old web version is no longer published. In 1.x, account, wardrobe and AI all needed the Internet; 2.x uses the Internet only for the weather.
+
+Checks, from `apps/mobile`:
 
 ```bash
 flutter pub get
@@ -22,222 +47,226 @@ flutter analyze --no-fatal-infos
 flutter test
 ```
 
-Da qui in giù il README descrive la versione 1.x (`apps/api`, `apps/web`), tenuta come riferimento.
+> **From here on, the README describes version 1.x** (`apps/api`, `apps/web`), kept as a reference: the server is off and the code is no longer developed.
 
-Fotografa i tuoi vestiti, l'AI li cataloga e ti suggerisce outfit in base a meteo, occasione, stile e capi indossati nei giorni precedenti.
+## DressIt 1.x: how it was
 
-## Funzionalità
+Photograph your clothes, the AI catalogues them and suggests outfits based on weather, occasion, style and the items you wore in the previous days.
 
-- **Accesso anche senza account:** «Continua come ospite» come in FreeWay; l'ospite può creare un account in qualsiasi momento senza perdere l'armadio.
-- **Guardaroba digitale:** foto da fotocamera o galleria, catalogazione AI, filtri e modifica manuale dei capi.
-- **Stylist in chat:** fino a tre proposte con immagini e spiegazioni, usando i capi del tuo account.
-- **Meteo facoltativo:** la posizione permette di adattare i consigli alle condizioni locali.
-- **Memoria degli utilizzi:** conferma «Indosso questo oggi» per aiutare lo stylist a variare capi e combinazioni.
-- **Regole «Non abbinare»:** due capi precisi (dalla pagina del capo) o due tipi di capo (es. sandali e cappotto, dalla pagina «Non abbinare») che lo stylist non propone mai insieme.
-- **App Android:** si installa dall'APK compilato dal workflow «App Android» (vedi *Pubblicazione*); la vecchia versione web (PWA) non si pubblica più.
-- **Pannello amministratore:** statistiche, utenti, capi e monitoraggio delle chiamate AI.
+## 1.x features
 
-## Primi passi
+- **Sign in, or not:** "Continua come ospite" (continue as guest) as in FreeWay; a guest can create an account at any time without losing the wardrobe.
+- **Digital wardrobe:** photos from camera or gallery, AI cataloguing, filters and manual editing of items.
+- **Stylist chat:** up to three proposals with images and explanations, using the items in your account.
+- **Optional weather:** location lets advice adapt to local conditions.
+- **Wear memory:** confirm "Indosso questo oggi" (I'm wearing this today) so the stylist can vary items and combinations.
+- **"Non abbinare" rules:** two specific items (from the item page) or two item types (e.g. sandals and coat, from the "Non abbinare" page) that the stylist never proposes together.
+- **Android app:** installed from the APK built by the "App Android" workflow (see *Publishing*); the old web version (PWA) is no longer published.
+- **Admin panel:** statistics, users, items and monitoring of AI calls.
 
-1. Per la 2.x vedi «DressIt 2.x oggi»: i passi qui sotto sono della 1.x.
-2. Aggiungi le foto dei tuoi capi e controlla i tag riconosciuti dall'AI.
-3. Apri la chat e descrivi l'occasione, ad esempio «Un outfit casual per l'ufficio».
-4. Consenti la posizione se vuoi consigli basati sul meteo.
-5. Quando scegli una proposta, premi **Indosso questo oggi** per registrarla.
+## 1.x getting started
 
-DressIt è un'app solo per Android: non c'è una versione per iPhone e la vecchia versione web non si pubblica più.
-Nella 1.x account, guardaroba e AI richiedevano Internet; la 2.x usa Internet solo per il meteo.
+1. Add photos of your clothes and check the tags recognised by the AI.
+2. Open the chat and describe the occasion, for example "A casual outfit for the office".
+3. Allow location if you want weather-based advice.
+4. When you pick a proposal, press **Indosso questo oggi** to record it.
 
-## Memoria dei capi indossati
+## Worn-items memory (1.x)
 
-Con «Indosso questo oggi» DressIt registra i capi e il giorno nel database del tuo account,
-anche tra sessioni e dispositivi diversi. Lo stylist riceve gli ultimi 30 giorni registrati
-e, per ogni capo, il giorno dell’ultimo utilizzo e gli utilizzi negli ultimi 30 e 90 giorni:
-preferisce i capi usati poco e non messi da tempo e varia le combinazioni, rispettando meteo,
-occasione e richieste esplicite.
-I suggerimenti non confermati e i look solo pianificati non entrano nella memoria. Conferme
-ripetute nello stesso giorno non duplicano gli utilizzi; il giorno segue il fuso orario del
-dispositivo. Una conferma si annulla per qualche secondo con «Annulla», e da «I miei look» si
-registrano anche i giorni passati (fino a 30). Più look nello stesso giorno (giorno, sera) sono
-eventi distinti, ma un capo conta una volta al giorno. L'ultimo utilizzo di un capo (`lastWornAt`,
-`YYYY-MM-DD`) si calcola sempre dallo storico.
-Per un'occasione di un altro giorno (meteo dell'occasione con un giorno diverso da oggi) la card dello
-stylist propone «Pianifica per domani» (o il giorno) invece di «Indosso questo oggi»: salva il look, se
-non lo è già, e lo mette nel calendario di quel giorno (sera dalle 17). Se prende il posto di un altro
-look pianificato per lo stesso momento lo dice («Sostituisce «Cena» per domani sera») e «Annulla» rimette
-quel look; se nel frattempo il piano è cambiato (per esempio da un'altra scheda) «Annulla» non tocca nulla.
-La migrazione conserva l’ultimo utilizzo già noto; non ricostruisce lo storico precedente.
-La varietà è controllata anche nel codice, dopo la risposta del modello (capi sopra, sotto e abiti):
-- un capo indossato ieri, se c’è un’alternativa adatta della stessa categoria (non di ieri, di stile
-  simile, cioè formalità entro un livello, e senza coppie vietate col resto), viene segnalato con
-  l’alternativa di calore più vicino e, a parità, meno usata di recente; se nessun outfit completo è
-  senza capi di ieri, lo stylist chiede
-  una volta al modello di sostituirlo;
-- senza alternative il capo resta, con la spiegazione («è l’unico capo «Sotto» adatto a oggi», «anche
-  gli altri li hai messi ieri», «hanno uno stile troppo diverso»);
-- una combinazione già indossata negli ultimi 14 giorni viene solo segnalata, con la data; nei giorni con
-  look registrati il confronto è con ciascun look intero (un look di giorno e uno di sera non formano una
-  combinazione mista), negli altri con tutti i capi del giorno.
-Per un’occasione futura (selettore «Quando» o ora nel messaggio) i giorni contano da quella: per domani
-il capo «di ieri» è quello messo oggi.
-Non è un divieto assoluto: sono avvisi sull’outfit e una richiesta esplicita dell’utente ha priorità.
+With "Indosso questo oggi", DressIt records the items and the day in your account's database,
+across sessions and devices. The stylist receives the last 30 recorded days and, for each item,
+the day of its last wear and its wears in the last 30 and 90 days: it prefers items worn little
+or not worn for a while and varies combinations, while respecting weather, occasion and explicit
+requests.
+Unconfirmed suggestions and merely planned looks do not enter the memory. Repeated confirmations
+on the same day do not duplicate wears; the day follows the device's time zone. A confirmation can
+be undone for a few seconds with "Annulla", and from "I miei look" (my looks) past days can be
+recorded too (up to 30). Several looks on the same day (day, evening) are distinct events, but an
+item counts once per day. An item's last wear (`lastWornAt`, `YYYY-MM-DD`) is always computed from
+the history.
+For an occasion on another day (the occasion's weather has a day other than today) the stylist card
+offers "Pianifica per domani" (plan for tomorrow, or the day) instead of "Indosso questo oggi": it
+saves the look, if it isn't already, and puts it in that day's calendar (evening from 17:00). If it
+replaces another look planned for the same moment it says so ("Sostituisce «Cena» per domani sera",
+i.e. it replaces "Dinner" for tomorrow evening) and "Annulla" puts that look back; if the plan has
+changed in the meantime (for example from another tab) "Annulla" touches nothing.
+The migration keeps the last wear already known; it does not rebuild the earlier history.
+Variety is also checked in code, after the model's answer (tops, bottoms and dresses):
+- an item worn yesterday, if there is a suitable alternative in the same category (not worn
+  yesterday, of a similar style, meaning formality within one level, and with no forbidden pairs
+  with the rest), is flagged with the alternative of the closest warmth and, if tied, the least
+  recently used; if no complete outfit is free of yesterday's items, the stylist asks the model
+  once to replace it;
+- without alternatives the item stays, with an explanation ("it's the only "Bottom" suitable for
+  today", "you wore the others yesterday too", "their style is too different");
+- a combination already worn in the last 14 days is only flagged, with the date; on days with
+  recorded looks the comparison is with each whole look (a day look and an evening look do not
+  form a mixed combination), otherwise with all of that day's items.
+For a future occasion ("Quando" selector or a time in the message) the days count from that
+occasion: for tomorrow, the "yesterday" item is the one worn today.
+It is not an absolute ban: these are warnings on the outfit, and an explicit user request takes
+priority.
 
-## Regole «Non abbinare»
+## "Non abbinare" rules (1.x)
 
-Dalla pagina di un capo («Non abbinare con…») si vietano coppie di capi precisi; dalla pagina
-«Non abbinare» (icona nell'armadio) coppie di tipi di capo: una categoria con un tipo
-(es. Scarpe · sandali + Capispalla · cappotto) o tutta la categoria. Le regole valgono nel codice,
-non solo nel prompt: un outfit con una coppia vietata provoca il secondo tentativo e, se resta,
-viene scartato; l'outfit composto senza Gemini le rispetta. Se con il meteo e le regole non resta
-nessuna combinazione possibile lo stylist non chiama Gemini e invita a ricontrollare le regole
-(link «Controlla le regole» nella chat). Se invece il modello propone solo coppie vietate ma le regole
-lasciano combinazioni possibili, l’outfit lo compone il codice, senza altre chiamate. Massimo 100 regole
-per account; eliminare un capo elimina le sue regole.
+From an item's page ("Non abbinare con…", don't pair with…) you forbid pairs of specific items;
+from the "Non abbinare" page (icon in the wardrobe) pairs of item types: a category with a type
+(e.g. Shoes · sandals + Outerwear · coat) or a whole category. The rules apply in code, not only
+in the prompt: an outfit with a forbidden pair triggers the second attempt and, if it remains, is
+discarded; the outfit composed without Gemini respects them. If, given the weather and the rules,
+no combination is left, the stylist does not call Gemini and invites you to review the rules
+("Controlla le regole" link in the chat). If instead the model proposes only forbidden pairs but
+the rules leave possible combinations, the code composes the outfit, with no further calls.
+Maximum 100 rules per account; deleting an item deletes its rules.
 
-## Dati e servizi esterni
+## Data and external services (1.x)
 
-Account e guardaroba sono salvati sul server in PostgreSQL. Le immagini vengono
-inviate all'API e a Gemini per l'analisi; con Cloudinary configurato vengono conservate
-su quel servizio. Lo stylist riceve guardaroba, richiesta, conversazione recente e
-storico degli utilizzi. Se autorizzi la posizione, l'API la usa per interrogare
-Open-Meteo.
+Account and wardrobe are stored on the server in PostgreSQL. Images are sent to the API and to
+Gemini for analysis; with Cloudinary configured they are kept on that service. The stylist
+receives the wardrobe, the request, the recent conversation and the wear history. If you allow
+location, the API uses it to query Open-Meteo.
 
-## Architettura
+## Architecture (1.x)
 
-| Componente | Ruolo | Collegamenti |
+| Component | Role | Connections |
 |---|---|---|
-| PWA Next.js | Interfaccia, foto, chat | API via HTTPS e JWT |
-| API Fastify | Autenticazione, guardaroba, suggerimenti | PostgreSQL, Gemini, Cloudinary, Open-Meteo |
-| PostgreSQL | Account, capi, utilizzi e monitoraggio AI | Accesso dal backend |
+| Next.js PWA | Interface, photos, chat | API over HTTPS and JWT |
+| Fastify API | Authentication, wardrobe, suggestions | PostgreSQL, Gemini, Cloudinary, Open-Meteo |
+| PostgreSQL | Accounts, items, wears and AI monitoring | Accessed by the backend |
 
-**Flusso "aggiungi capo":** foto dal browser (ridimensionata lato client) → `POST /items` → `sharp` ruota (EXIF), toglie i metadati GPS e ridimensiona a 1024px → **in parallelo** Gemini estrae dalla foto gli attributi in JSON strutturato e l'immagine va su Cloudinary → riga salvata in Postgres.
+**"Add item" flow:** photo from the browser (resized client-side) → `POST /items` → `sharp` rotates (EXIF), strips the GPS metadata and resizes to 1024px → **in parallel** Gemini extracts the attributes from the photo as structured JSON and the image goes to Cloudinary → row saved in Postgres.
 
-**Flusso "cosa mi metto?":** la chat invia messaggio, storico e posizione (facoltativa) → l'API carica il guardaroba, legge il meteo da Open-Meteo e **applica nel codice le regole di calore e capospalla** (`services/outfitRules.ts`, sul meteo dell'occasione: fascia di calore dalla finestra dell'occasione, capospalla obbligatorio se tra uscita e rientro si scende sotto 10 °C o piove, escluso solo se anche la minima è sopra 25 °C, uno strato da togliere con un'escursione di almeno 8 gradi) (se nessuna scarpa è adatta resta la più vicina; se serve un capospalla e nessuno è adatto resta il più vicino solo se fuori di un livello di calore, altrimenti diventa facoltativo; sempre con un avviso) → se restano meno di 2 top o 2 bottom (e nessun abito) non chiama Gemini: con almeno un capo sopra e uno sotto compone nel codice una combinazione con i capi usati meno di recente (che rispetta le regole «Non abbinare»), altrimenti indica cosa aggiungere; se sono le regole «Non abbinare» a non lasciare nessuna combinazione, invita a ricontrollarle → altrimenti chiede a Gemini uno o più outfit in JSON strutturato → **ogni outfit è controllato nel codice** (solo ID dell'utente, abito oppure top + bottom, un capo per categoria, scarpe e capospalla quando servono, nessuna coppia vietata dalle regole «Non abbinare»): se qualcuno non passa, o se nessun outfit completo evita i capi di ieri che hanno un'alternativa, c'è **un solo secondo tentativo** con errori e capi di ieri spiegati al modello (vince la risposta con più outfit validi, poi senza capi di ieri), poi l'outfit arriva marcato «incompleto» e senza «Indosso questo oggi»; gli outfit con una coppia vietata vengono scartati e capi di ieri e combinazioni recenti diventano avvisi sull'outfit.
+**"What do I wear?" flow:** the chat sends the message, history and location (optional) → the API loads the wardrobe, reads the weather from Open-Meteo and **applies the warmth and outerwear rules in code** (`services/outfitRules.ts`, on the occasion's weather: warmth band from the occasion window, outerwear mandatory if between leaving and returning it drops below 10 °C or rains, excluded only if even the minimum is above 25 °C, a layer to take off with a swing of at least 8 degrees) (if no shoes are suitable the closest stays; if outerwear is needed and none is suitable the closest stays only if it is off by one warmth level, otherwise it becomes optional; always with a warning) → if fewer than 2 tops or 2 bottoms remain (and no dress) it does not call Gemini: with at least one top and one bottom it composes a combination in code from the least recently used items (respecting the "Non abbinare" rules), otherwise it says what to add; if the "Non abbinare" rules leave no combination, it invites you to review them → otherwise it asks Gemini for one or more outfits as structured JSON → **every outfit is checked in code** (only the user's IDs, a dress or top + bottom, one item per category, shoes and outerwear when needed, no pair forbidden by the "Non abbinare" rules): if any fails, or if no complete outfit avoids yesterday's items that have an alternative, there is **a single second attempt** with the errors and yesterday's items explained to the model (the answer with more valid outfits wins, then the one without yesterday's items), then the outfit arrives marked "incompleto" (incomplete) and without "Indosso questo oggi"; outfits with a forbidden pair are discarded, and yesterday's items and recent combinations become warnings on the outfit.
 
-## Stack del progetto
+## Project stack
 
-| Livello | Scelta | Motivo |
+| Layer | Choice | Why |
 |---|---|---|
-| App | **Flutter** (`apps/mobile`), APK per Android dal workflow «App Android» | firmata sempre con la stessa chiave: ogni versione si installa sopra la precedente |
-| Frontend | **Next.js 16 (App Router, export statico) + React 19 + Tailwind CSS 4** (`apps/web`), vecchia versione web non più pubblicata | PWA (manifest + service worker), `<input capture>` per la fotocamera nativa, tema chiaro/scuro |
-| Backend | **Node 22 + Fastify 5 + TypeScript** | veloce, multipart nativo, rate limiting e JWT come plugin ufficiali |
-| AI | **Google Gemini (`gemini-3.8-flash`) via `@google/genai`** | un solo modello multimodale per vision e ragionamento, veloce ed economico; **output JSON vincolato** da schema (`responseJsonSchema`) e rivalidato con Zod |
-| Database | **PostgreSQL 16** + `pg` + migration SQL | array nativi (`TEXT[]`) per colori/tag/stagioni |
-| Immagini | **Disco locale** o **Cloudinary** | Cloudinary aggiunge CDN e ridimensionamento |
-| Meteo | **Open-Meteo** | gratuito, senza API key |
-| Pubblicazione | **GitHub Pages** (sito statico) e **APK** firmato da GitHub Actions | 0 €/mese, tutto dai workflow GitHub Actions |
+| App (2.x) | **Flutter** (`apps/mobile`), Android APK from the "App Android" workflow | always signed with the same key: each version installs over the previous one |
+| Data on the phone (2.x) | **SQLite** (`sqflite`, schema version 13) and photos in the app's own storage | no account or server; photos stripped of EXIF/GPS with the `image` package |
+| Frontend (1.x) | **Next.js 16 (App Router, static export) + React 19 + Tailwind CSS 4** (`apps/web`), old web version no longer published | PWA (manifest + service worker), `<input capture>` for the native camera, light/dark theme |
+| Backend (1.x) | **Node 22 + Fastify 5 + TypeScript** | fast, native multipart, rate limiting and JWT as official plugins |
+| AI (1.x) | **Google Gemini (`gemini-3.8-flash`) via `@google/genai`** | a single multimodal model for vision and reasoning, fast and cheap; **JSON output constrained** by a schema (`responseJsonSchema`) and revalidated with Zod |
+| Database (1.x) | **PostgreSQL 16** + `pg` + SQL migrations | native arrays (`TEXT[]`) for colours/tags/seasons |
+| Images (1.x) | **Local disk** or **Cloudinary** | Cloudinary adds a CDN and resizing |
+| Weather | **Open-Meteo** | free, no API key; in 2.x the request starts from the phone |
+| Publishing | **GitHub Pages** (static site) and **APK** signed by GitHub Actions | €0/month, all from GitHub Actions workflows |
 
-> Il modello è configurabile con `GEMINI_MODEL` (default `gemini-3.8-flash`). Se Gemini blocca una richiesta per i filtri di sicurezza o la risposta non rispetta lo schema, l'API restituisce un errore chiaro invece di salvare dati sbagliati.
+> For 1.x: the model is configurable with `GEMINI_MODEL` (default `gemini-3.8-flash`). If Gemini blocks a request with its safety filters or the response does not match the schema, the API returns a clear error instead of saving wrong data.
 
-## Struttura delle cartelle
+## Folder structure
 
 ```
 DressIt/
-├── .github/workflows/ci.yml     # CI: typecheck + build di api e web su ogni PR
-├── .github/workflows/pages.yml  # controlli e pubblicazione del sito (site/) su GitHub Pages
-├── .github/workflows/mobile.yml # App Android: analisi, test, APK firmato
-├── site/                        # sito su GitHub Pages: home e informativa sulla privacy
-├── docker-compose.yml           # Postgres per lo sviluppo locale
+├── .github/workflows/ci.yml     # CI: typecheck + build of api and web on every PR
+├── .github/workflows/pages.yml  # checks and publishing of the site (site/) on GitHub Pages
+├── .github/workflows/mobile.yml # App Android: analysis, tests, signed APK
+├── .github/workflows/agent-tools.yml # checks of the agent tools
+├── site/                        # GitHub Pages site: home and privacy policy
+├── docker-compose.yml           # Postgres for local development (1.x)
+├── docs/                        # agent tools and cards on the competitor apps analysed
 ├── apps/
-│   ├── mobile/                  # App Flutter 2.x, tutto sul telefono
-│   ├── api/                     # Backend Fastify
+│   ├── mobile/                  # Flutter 2.x app, all on the phone
+│   │   ├── lib/                 # app.dart, screens/, storage/ (SQLite), stylist/ (rules), widgets/
+│   │   ├── test/                # app tests and stylist oracles
+│   │   └── tool/                # scripts for APK, signing and oracles
+│   ├── api/                     # Fastify backend
 │   │   ├── migrations/001_init.sql
-│   │   ├── Dockerfile           # alternativa al runtime Node nativo
+│   │   ├── Dockerfile           # alternative to the native Node runtime
 │   │   └── src/
 │   │       ├── server.ts        # bootstrap + graceful shutdown
-│   │       ├── app.ts           # plugin (CORS, rate limit, multipart, JWT, static)
-│   │       ├── config.ts        # validazione ENV con Zod
-│   │       ├── domain.ts        # schema del capo (condiviso da AI e API)
-│   │       ├── db/              # pool pg + migration runner
-│   │       ├── plugins/auth.ts  # JWT + decorator `authenticate`
-│   │       ├── repositories/    # query SQL (users, items)
+│   │       ├── app.ts           # plugins (CORS, rate limit, multipart, JWT, static)
+│   │       ├── config.ts        # ENV validation with Zod
+│   │       ├── domain.ts        # item schema (shared by AI and API)
+│   │       ├── db/              # pg pool + migration runner
+│   │       ├── plugins/auth.ts  # JWT + `authenticate` decorator
+│   │       ├── repositories/    # SQL queries (users, items)
 │   │       ├── routes/          # auth, items, outfits, health
 │   │       └── services/
-│   │           ├── ai.ts        # ⭐ integrazione Gemini (tagging + stylist)
-│   │           ├── image.ts     # normalizzazione con sharp
-│   │           ├── storage.ts   # Cloudinary | disco locale
+│   │           ├── ai.ts        # ⭐ Gemini integration (tagging + stylist)
+│   │           ├── image.ts     # normalisation with sharp
+│   │           ├── storage.ts   # Cloudinary | local disk
 │   │           └── weather.ts   # Open-Meteo
-│   └── web/                     # Frontend Next.js PWA
+│   └── web/                     # Next.js PWA frontend
 │       ├── public/sw.js         # service worker
-│       ├── public/icons/        # icone PWA (generate da scripts/generate-icons.mjs)
+│       ├── public/icons/        # PWA icons (generated by scripts/generate-icons.mjs)
 │       └── src/
 │           ├── app/
-│           │   ├── page.tsx           # armadio (griglia + filtri)
-│           │   ├── add/page.tsx       # fotocamera/galleria + coda di analisi AI
-│           │   ├── item/page.tsx      # dettaglio e modifica capo
-│           │   ├── assistant/page.tsx # chat stylist
+│           │   ├── page.tsx           # wardrobe (grid + filters)
+│           │   ├── add/page.tsx       # camera/gallery + AI analysis queue
+│           │   ├── item/page.tsx      # item detail and editing
+│           │   ├── assistant/page.tsx # stylist chat
 │           │   ├── login/page.tsx
 │           │   └── manifest.ts        # web app manifest
 │           ├── components/      # AuthProvider, BottomNav, OutfitCard, ItemCard…
-│           └── lib/             # client API, tipi, resize immagini, geolocalizzazione
+│           └── lib/             # API client, types, image resizing, geolocation
 ```
 
-## API
+## API (1.x)
 
-| Metodo | Path | Descrizione |
+| Method | Path | Description |
 |---|---|---|
-| `POST` | `/auth/register` · `/auth/login` | restituisce `{ token, user }` |
-| `POST` | `/auth/guest` | «Continua come ospite»: crea un utente senza email, `{ token, user }` con `isGuest: true` (massimo 5 l'ora per indirizzo) |
-| `POST` | `/auth/upgrade` | l'ospite crea un account `{ email, password, displayName? }`: stesso utente, stesso armadio |
-| `GET` | `/auth/me` | utente corrente; per gli ospiti anche un `token` rinnovato |
-| `GET` | `/items` · `/items/:id` | guardaroba; `lastWornAt` è il giorno `YYYY-MM-DD` dell'ultimo utilizzo, calcolato dallo storico (prima era un timestamp ISO) |
-| `POST` | `/items` | multipart `image` → tagging AI + salvataggio |
-| `PATCH` · `DELETE` | `/items/:id` | modifica manuale / eliminazione (anche dell'immagine) |
-| `POST` | `/items/wear` | `{ itemIds, timezone?, date? }` → registra i capi indossati oggi o in un giorno degli ultimi 30; `{ updated, date, inserted }` |
-| `DELETE` | `/items/wear?date&itemIds=a,b` | annulla le conferme dirette di quel giorno (senza `itemIds`: tutte) → `{ removed }` |
-| `GET` · `POST` | `/outfits` | look salvati · `{ title, itemIds, source?, favourite?, fromEntryId? }` (201, o 200 se la card AI è già salvata) |
-| `GET` · `PATCH` · `DELETE` | `/outfits/:id` | un look: rinomina, preferito, capi (`itemIds` nel nuovo ordine) |
-| `GET` · `POST` | `/outfits/calendar` | `?from&to&timezone` (massimo 62 giorni) → `{ entries }` · `{ outfitId, plannedOn, slot?, timezone? }` pianifica → `{ entry, replaced }` (`replaced`: `{ outfitId, title }` del piano aperto sostituito nello stesso giorno e momento, o `null`) |
-| `POST` · `DELETE` | `/outfits/calendar/:id/wear` | conferma un look pianificato come indossato (`{ date?, timezone? }`) · annulla la conferma |
-| `DELETE` | `/outfits/calendar/:id` | toglie una voce del calendario (e i suoi utilizzi) |
-| `POST` | `/outfits/wear` | `{ outfitId }` oppure `{ itemIds, title? }`, più `date?`, `slot?` (giorno, sera, altro), `timezone?` → `{ entry, outcome }` |
-| `GET` | `/weather?lat&lon` | meteo attuale |
-| `POST` | `/outfits/suggest` | `{ message, history, location?, timezone }` → `{ reply, outfits[] (con complete, problems), weather, missingCategories, rulesBlocked }` |
-| `GET` | `/mismatch-rules` | regole «Non abbinare» `{ rules, limit }`, con nome e foto dei capi |
-| `POST` | `/mismatch-rules` | `{ kind: "capo", itemIds: [a, b] }` o `{ kind: "categoria", a: { category, subcategory? }, b }` → `{ rule, created }`: 201 nuova, 200 già presente, 404 capo non tuo, 409 oltre 100 |
-| `DELETE` | `/mismatch-rules/:id` | elimina una regola |
-| `POST` | `/mcp` | server MCP (Streamable HTTP, senza sessioni) con `list_items`, `suggest_outfit`, `log_wear`: vedi sotto |
+| `POST` | `/auth/register` · `/auth/login` | returns `{ token, user }` |
+| `POST` | `/auth/guest` | "Continua come ospite": creates a user without email, `{ token, user }` with `isGuest: true` (maximum 5 per hour per address) |
+| `POST` | `/auth/upgrade` | the guest creates an account `{ email, password, displayName? }`: same user, same wardrobe |
+| `GET` | `/auth/me` | current user; for guests also a renewed `token` |
+| `GET` | `/items` · `/items/:id` | wardrobe; `lastWornAt` is the `YYYY-MM-DD` day of the last wear, computed from the history (it used to be an ISO timestamp) |
+| `POST` | `/items` | multipart `image` → AI tagging + saving |
+| `PATCH` · `DELETE` | `/items/:id` | manual edit / deletion (including the image) |
+| `POST` | `/items/wear` | `{ itemIds, timezone?, date? }` → records the items worn today or on a day within the last 30; `{ updated, date, inserted }` |
+| `DELETE` | `/items/wear?date&itemIds=a,b` | undoes that day's direct confirmations (without `itemIds`: all) → `{ removed }` |
+| `GET` · `POST` | `/outfits` | saved looks · `{ title, itemIds, source?, favourite?, fromEntryId? }` (201, or 200 if the AI card is already saved) |
+| `GET` · `PATCH` · `DELETE` | `/outfits/:id` | one look: rename, favourite, items (`itemIds` in the new order) |
+| `GET` · `POST` | `/outfits/calendar` | `?from&to&timezone` (maximum 62 days) → `{ entries }` · `{ outfitId, plannedOn, slot?, timezone? }` plans → `{ entry, replaced }` (`replaced`: `{ outfitId, title }` of the open plan replaced on the same day and moment, or `null`) |
+| `POST` · `DELETE` | `/outfits/calendar/:id/wear` | confirms a planned look as worn (`{ date?, timezone? }`) · undoes the confirmation |
+| `DELETE` | `/outfits/calendar/:id` | removes a calendar entry (and its wears) |
+| `POST` | `/outfits/wear` | `{ outfitId }` or `{ itemIds, title? }`, plus `date?`, `slot?` (day, evening, other), `timezone?` → `{ entry, outcome }` |
+| `GET` | `/weather?lat&lon` | current weather |
+| `POST` | `/outfits/suggest` | `{ message, history, location?, timezone }` → `{ reply, outfits[] (with complete, problems), weather, missingCategories, rulesBlocked }` |
+| `GET` | `/mismatch-rules` | "Non abbinare" rules `{ rules, limit }`, with the items' names and photos |
+| `POST` | `/mismatch-rules` | `{ kind: "capo", itemIds: [a, b] }` or `{ kind: "categoria", a: { category, subcategory? }, b }` → `{ rule, created }`: 201 new, 200 already present, 404 item not yours, 409 over 100 |
+| `DELETE` | `/mismatch-rules/:id` | deletes a rule |
+| `POST` | `/mcp` | MCP server (Streamable HTTP, sessionless) with `list_items`, `suggest_outfit`, `log_wear`: see below |
 | `GET` | `/health` | health check |
-| `GET` | `/admin/stats` · `/admin/users` · `/admin/items` | **solo admin**: statistiche, utenti, ultimi capi analizzati |
-| `DELETE` | `/admin/users/:id` | **solo admin**: elimina un account con tutti i suoi capi e immagini |
+| `GET` | `/admin/stats` · `/admin/users` · `/admin/items` | **admin only**: statistics, users, latest analysed items |
+| `DELETE` | `/admin/users/:id` | **admin only**: deletes an account with all its items and images |
 
-### Usare l'armadio da Claude (MCP)
+### Using the wardrobe from Claude (MCP)
 
-`POST /mcp` è un server [MCP](https://modelcontextprotocol.io). Con lui Claude o un altro assistente
-usa il tuo armadio senza aprire la PWA: «cosa mi metto stasera?», «segna che oggi ho messo la
-giacca blu». È fatto con l'SDK ufficiale `@modelcontextprotocol/sdk` (MIT) e ha tre strumenti:
+`POST /mcp` is an [MCP](https://modelcontextprotocol.io) server. With it, Claude or another assistant
+uses your wardrobe without opening the PWA: "what do I wear tonight?", "log that I wore the blue
+jacket today". It is built with the official `@modelcontextprotocol/sdk` (MIT) and has three tools:
 
-| Strumento | Cosa fa |
+| Tool | What it does |
 |---|---|
-| `list_items` | i tuoi capi, filtrabili per `category`, `season`, `formality` e testo (`search`), fino a `limit` (di base 50); `lastWornAt` è un giorno `YYYY-MM-DD` |
-| `suggest_outfit` | lo stesso stylist della chat: fino a 3 outfit per `occasion`, con il meteo se passi `location` e solo con i tuoi capi; massimo 15 chiamate al minuto per utente |
-| `log_wear` | segna come indossati gli `item_ids` di un look, oggi o in un giorno (`date`) degli ultimi 30; tutto o niente, senza doppioni |
+| `list_items` | your items, filterable by `category`, `season`, `formality` and text (`search`), up to `limit` (default 50); `lastWornAt` is a `YYYY-MM-DD` day |
+| `suggest_outfit` | the same stylist as the chat: up to 3 outfits for an `occasion`, with the weather if you pass `location` and only with your items; maximum 15 calls per minute per user |
+| `log_wear` | records the `item_ids` of a look as worn, today or on a day (`date`) within the last 30; all or nothing, no duplicates |
 
-L'accesso usa lo stesso token delle API, che vale 30 giorni e dà accesso a tutto il tuo armadio:
-trattalo come una password. Ogni strumento vede solo i capi dell'utente del token. Il limite è di
-30 richieste al minuto su `/mcp`. Le chiamate a Gemini contano come quelle della chat, quindi
-nessun costo in più.
+Access uses the same token as the API, which is valid for 30 days and gives access to your whole
+wardrobe: treat it like a password. Each tool sees only the items of the token's user. The limit is
+30 requests per minute on `/mcp`. Calls to Gemini count like those of the chat, so no extra cost.
 
 ```bash
-API=http://localhost:4000                     # l'API in locale (vedi Sviluppo locale)
+API=http://localhost:4000                     # the API locally (see Local development)
 TOKEN=$(curl -s "$API/auth/login" -H 'content-type: application/json' \
-  -d '{"email":"tu@esempio.it","password":"…"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
+  -d '{"email":"you@example.com","password":"…"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
 claude mcp add --transport http dressit "$API/mcp" --header "Authorization: Bearer $TOKEN"   # Claude Code
 ```
 
-Con Claude Desktop o un altro client vanno indicati lo stesso indirizzo `…/mcp` e l'header
-`Authorization: Bearer <token>`. Ai connettori personalizzati di claude.ai serve invece OAuth,
-che qui non c'è ancora.
+With Claude Desktop or another client, give the same address `…/mcp` and the header
+`Authorization: Bearer <token>`. Custom connectors on claude.ai need OAuth instead,
+which is not available here yet.
 
-## Sviluppo locale
+## Local development (1.x)
 
-Richiede Node.js 22+, npm e Docker per il database. Esegui i comandi dalla radice del repository.
+Requires Node.js 22+, npm and Docker for the database. Run the commands from the repository root.
 
 ```bash
-docker compose up -d                          # Postgres su :5432
+docker compose up -d                          # Postgres on :5432
 
 cd apps/api
-cp .env.example .env                          # compila le variabili obbligatorie del file
+cp .env.example .env                          # fill in the required variables of the file
 npm ci
 npm run build
 node --env-file=.env dist/db/migrate.js
@@ -249,122 +278,124 @@ npm ci
 npm run dev                                   # http://localhost:3000
 ```
 
-Per verificare typecheck e build di entrambe le app, dalla radice:
+To check typecheck and build of both apps, from the root:
 
 ```bash
 npm ci
 npm run check
 ```
 
-I test dell'API (`cd apps/api && npm test`) girano senza database. Quelli del server MCP su un
-database vero partono se `TEST_DATABASE_URL` punta a un database usa e getta con "test" nel nome,
-perché lo svuotano. Con il Postgres di `docker compose`:
+The API tests (`cd apps/api && npm test`) run without a database. The MCP server tests on a real
+database start if `TEST_DATABASE_URL` points to a throwaway database with "test" in its name,
+because they empty it. With the Postgres from `docker compose`:
 
 ```bash
 docker compose exec db createdb -U dressit dressit_test
 TEST_DATABASE_URL=postgres://dressit:dressit@127.0.0.1:5432/dressit_test npm test
 ```
 
-Per provare la fotocamera da telefono in locale serve HTTPS (es. `npx next dev --experimental-https` o un tunnel tipo ngrok).
+To try the camera from a phone locally you need HTTPS (e.g. `npx next dev --experimental-https` or a tunnel such as ngrok).
 
-## Pubblicazione (gratuita: GitHub Pages e APK)
+## Publishing (free: GitHub Pages and APK)
 
-- **Sito** → GitHub Pages, <https://lorenzomp7.github.io/DressIt/>: home e [informativa sulla privacy](https://lorenzomp7.github.io/DressIt/privacy/), file statici di `site/` (workflow `pages.yml`, a ogni push su `main` che tocca `site/`). La vecchia PWA di `apps/web` non si pubblica più.
-- **App Android** → l'APK lo compila e lo firma il workflow `mobile.yml` a ogni push su `main` o `main_claude` che tocca `apps/mobile`.
+- **Site** → GitHub Pages, <https://lorenzomp7.github.io/DressIt/>: home and [privacy policy](https://lorenzomp7.github.io/DressIt/privacy/), static files from `site/` (workflow `pages.yml`, on every push to `main` that touches `site/`). The old PWA in `apps/web` is no longer published.
+- **Android app** → the APK is built and signed by the `mobile.yml` workflow on every push to `main` or `main_claude` that touches `apps/mobile`.
 
-La VM e la riserva su Render non ci sono più: `apps/api` e `apps/web` restano nella repo come riferimento e si avviano
-in locale (vedi *Sviluppo locale*; le variabili d'ambiente dell'API sono descritte in `apps/api/.env.example`).
+The VM and the Render fallback are gone: `apps/api` and `apps/web` stay in the repo as a reference and run
+locally (see *Local development*; the API's environment variables are described in `apps/api/.env.example`).
 
-1. In **Settings → Secrets and variables → Actions** del repo servono solo i secret della firma dell'APK:
+1. In **Settings → Secrets and variables → Actions** of the repo only the APK signing secrets are needed:
 
-   | Tipo | Nome | Valore |
+   | Type | Name | Value |
    |---|---|---|
-   | Secret | `ANDROID_KEYSTORE_BASE64` | chiave fissa dell'APK (workflow `mobile.yml`): il file `.p12` (PKCS12) in base64, su una riga (Linux: `base64 -w0 chiave.p12`; Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes('chiave.p12'))`); senza, la build dell'APK si ferma (nelle pull request senza questi secret usa la chiave di debug) |
-   | Secret | `ANDROID_KEYSTORE_PASSWORD` | password del `.p12`, uguale per file e chiave |
-   | Secret | `ANDROID_KEY_ALIAS` | alias della chiave nel `.p12`: `dressit` |
+   | Secret | `ANDROID_KEYSTORE_BASE64` | fixed APK key (workflow `mobile.yml`): the `.p12` (PKCS12) file in base64, on one line (Linux: `base64 -w0 key.p12`; Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes('chiave.p12'))`); without it the APK build stops (in pull requests without these secrets it uses the debug key) |
+   | Secret | `ANDROID_KEYSTORE_PASSWORD` | password of the `.p12`, the same for file and key |
+   | Secret | `ANDROID_KEY_ALIAS` | alias of the key in the `.p12`: `dressit` |
 
 2. **Settings → Pages → Source: GitHub Actions**.
-3. L'app si installa dall'APK: workflow *App Android* → ultima esecuzione riuscita → allegato `DressIt-apk` (serve l'accesso a GitHub). Il sito <https://lorenzomp7.github.io/DressIt/> ha la home e l'informativa sulla privacy.
+3. The app is installed from the APK: "App Android" workflow → latest successful run → artifact `DressIt-apk` (GitHub access required). The site <https://lorenzomp7.github.io/DressIt/> has the home and the privacy policy.
 
-### Accesso admin
+### Admin access (1.x)
 
-1. Imposta `ADMIN_EMAILS` nell'`.env` dell'API con la tua email (più email separate da virgola) e riavvia l'API.
-2. Nell'app **registrati** (o accedi) con quella email: in alto a destra nell'armadio compare l'icona 🛡️ che apre `/admin`.
-3. Il pannello mostra:
-   - **Panoramica:** utenti e capi totali/ultimi 7 giorni, chiamate AI con tasso d'errore e latenza media/p95 (analisi foto e stylist separati), capi per categoria, ultimi errori AI.
-   - **Utenti:** elenco con numero di capi e chiamate AI; puoi vederne i capi o eliminare l'account.
-   - **Capi:** gli ultimi capi caricati con foto e tag generati dall'AI, per valutarne la qualità.
+1. Set `ADMIN_EMAILS` in the API's `.env` to your email (several emails separated by commas) and restart the API.
+2. In the app **register** (or sign in) with that email: the 🛡️ icon appears at the top right of the wardrobe and opens `/admin`.
+3. The panel shows:
+   - **Overview:** total users and items and those of the last 7 days, AI calls with error rate and mean/p95 latency (photo analysis and stylist separately), items per category, latest AI errors.
+   - **Users:** list with the number of items and AI calls; you can view their items or delete the account.
+   - **Items:** the latest uploaded items with photos and AI-generated tags, to judge their quality.
 
-Il ruolo è verificato a ogni richiesta dal backend: togliendo un'email da `ADMIN_EMAILS` l'accesso viene revocato al riavvio successivo. Nessuna password admin è scritta nel codice.
+The role is verified on every request by the backend: removing an email from `ADMIN_EMAILS` revokes access at the next restart. No admin password is written in the code.
 
-### Note sull'API
+### API notes
 
-- **Sicurezza:** password con bcrypt (cost 12), JWT a 30 giorni (ospiti: 90 giorni dall'ultimo uso, rinnovati all'apertura dell'app), rate limit globale e più stretto su login e AI, metadati EXIF/GPS rimossi dalle foto, ID restituiti dall'AI verificati contro il DB, ENV validate all'avvio.
-- **Costi AI:** il tagging usa `thinkingLevel: LOW` su immagini da 1024px; lo stylist usa `thinkingLevel: MEDIUM` e mette istruzioni + guardaroba (che cambiano di rado) all'inizio del prompt, così la cache implicita di Gemini li riutilizza.
+- **Security:** passwords with bcrypt (cost 12), 30-day JWT (guests: 90 days from last use, renewed when the app opens), global rate limit and a stricter one on login and AI, EXIF/GPS metadata removed from photos, IDs returned by the AI verified against the DB, ENV validated at startup.
+- **AI costs:** tagging uses `thinkingLevel: LOW` on 1024px images; the stylist uses `thinkingLevel: MEDIUM` and puts instructions + wardrobe (which rarely change) at the start of the prompt, so Gemini's implicit cache reuses them.
 
-## Strumenti per lo sviluppo con agenti
+## Tools for agent-based development
 
-Il repository integra agent-skills, Playwriter, Vibetest, configurazione
-MCP per container-use e Gemini CLI. Sono strumenti di sviluppo, separati dalle
-dipendenze dell'app. Istruzioni e prerequisiti in
-[development-tools.md](docs/agents/development-tools.md), scenari DressIt in
+The repository integrates agent-skills, Playwriter, Vibetest, MCP configuration
+for container-use and Gemini CLI. They are development tools, separate from the app's
+dependencies. Instructions and prerequisites in
+[development-tools.md](docs/agents/development-tools.md), DressIt scenarios in
 [qa.md](docs/agents/qa.md).
 
-Gli strumenti si eseguono sul computer dello sviluppatore, su un host dell'agente
-o nei workflow GitHub Actions configurati. La presenza nel repository non li
-abilita automaticamente in ChatGPT o Claude Code: il client deve caricare la
-configurazione e l'host deve avere i prerequisiti.
+The tools run on the developer's computer, on an agent host or in the configured
+GitHub Actions workflows. Being in the repository does not enable them
+automatically in ChatGPT or Claude Code: the client must load the configuration and
+the host must have the prerequisites.
 
-Dalla radice, esegui `npm run check` per i controlli del progetto e `npm run agent:test:browser` dopo la build del frontend per la verifica locale del browser.
+From the root, run `npm run check` for the project checks and `npm run agent:test:browser` after building the frontend for the local browser check.
 
-| Strumento | Utilizzo |
+| Tool | Use |
 |---|---|
-| agent-skills | Procedure per sviluppo e revisione |
-| Playwriter | Controllo e verifiche del browser collegato |
-| Vibetest | Esplorazione e test browser con modello configurato |
-| container-use | Ambienti isolati su un host con Docker |
-| Gemini CLI | Assistente da terminale con autenticazione propria |
-| REA (server MCP `rea` in `.mcp.json`, attivo anche nel cloud; skill `rea`) e `scripts/apk/analizza_apk.py` | Analisi delle app di guardaroba concorrenti dai loro APK: schede in [docs/app-analizzate](docs/app-analizzate/README.md) |
+| agent-skills | Procedures for development and review |
+| Playwriter | Control and checks of the connected browser |
+| Vibetest | Browser exploration and tests with a configured model |
+| container-use | Isolated environments on a host with Docker |
+| Gemini CLI | Terminal assistant with its own authentication |
+| REA (MCP server `rea` in `.mcp.json`, also active in the cloud; skill `rea`) and `scripts/apk/analizza_apk.py` | Analysis of competing wardrobe apps from their APKs: cards in [docs/app-analizzate](docs/app-analizzate/README.md) |
 
-Le verifiche browser in CI usano risposte API simulate; non attestano il
-funzionamento del deploy, delle credenziali Google o delle chiamate AI reali.
+Browser checks in CI use simulated API responses; they do not attest that the
+deploy, the Google credentials or the real AI calls work.
 
-## Stato delle verifiche
+## Verification status (1.x)
 
-Verifiche concluse il **17 novembre 2026** sul commit di merge
+For 2.x, the "App Android" workflow runs analysis, tests and APK checks on every push to `main` or `main_claude` that touches `apps/mobile`; the checks below concern 1.x only.
+
+Checks completed on **17 November 2026** on the merge commit
 [`d733cbf`](https://github.com/lorenzomp7/DressIt/commit/d733cbf24c76013bffa0335c229cfc0350e72c06)
-della [PR #3](https://github.com/lorenzomp7/DressIt/pull/3), integrata in `main`.
+of [PR #3](https://github.com/lorenzomp7/DressIt/pull/3), merged into `main`.
 
-| Verifica | Risultato | Esecuzione |
+| Check | Result | Run |
 |---|---|---|
-| API: typecheck e build | Superata | [CI](https://github.com/lorenzomp7/DressIt/actions/runs/44152288645) |
-| Web: typecheck e build | Superata | [CI](https://github.com/lorenzomp7/DressIt/actions/runs/44152288645) |
-| Inizializzazione protocollo MCP | Superata, senza chiamate API ai modelli | [Agent tools](https://github.com/lorenzomp7/DressIt/actions/runs/44152288525) |
-| Runtime browser | Superata: frontend con risposte API simulate e ciclo di avvio/chiusura browser Vibetest | [Agent tools](https://github.com/lorenzomp7/DressIt/actions/runs/44152288525) |
-| Runtime container-use | Superata: ambiente isolato e comando eseguito nel container | [Agent tools](https://github.com/lorenzomp7/DressIt/actions/runs/44152288525) |
+| API: typecheck and build | Passed | [CI](https://github.com/lorenzomp7/DressIt/actions/runs/44152288645) |
+| Web: typecheck and build | Passed | [CI](https://github.com/lorenzomp7/DressIt/actions/runs/44152288645) |
+| MCP protocol initialisation | Passed, with no model API calls | [Agent tools](https://github.com/lorenzomp7/DressIt/actions/runs/44152288525) |
+| Browser runtime | Passed: frontend with simulated API responses and Vibetest browser start/stop cycle | [Agent tools](https://github.com/lorenzomp7/DressIt/actions/runs/44152288525) |
+| container-use runtime | Passed: isolated environment and command run in the container | [Agent tools](https://github.com/lorenzomp7/DressIt/actions/runs/44152288525) |
 
-Questi risultati riguardano il commit indicato. Non verificano le chiamate reali a
-Gemini, l'autenticazione Google, la qualità dei suggerimenti AI, le migrazioni su
-un database di produzione o il deploy. Le esecuzioni precedenti fallite
-degli strumenti sono state seguite dalle esecuzioni riuscite riportate sopra.
+These results concern the indicated commit. They do not verify real calls to
+Gemini, Google authentication, the quality of AI suggestions, migrations on a
+production database or the deploy. The earlier failed runs of the tools were
+followed by the successful runs reported above.
 
-## Risultati CI — 17 novembre 2026
+## CI results — 17 November 2026
 
-Verifiche della [PR #3](https://github.com/lorenzomp7/DressIt/pull/3), head
-`08df07c35827b8078a3c6d08307728086dd1bcb4` e merge
-`d733cbf24c76013bffa0335c229cfc0350e72c06`: tutte terminate con esito positivo;
-nessun fallimento nelle esecuzioni controllate.
+Checks of [PR #3](https://github.com/lorenzomp7/DressIt/pull/3), head
+`08df07c35827b8078a3c6d08307728086dd1bcb4` and merge
+`d733cbf24c76013bffa0335c229cfc0350e72c06`: all finished successfully;
+no failures in the runs checked.
 
-| Ambito | Risultato effettivo |
+| Scope | Actual result |
 |---|---|
-| Typecheck e build | API e web superati: [CI PR](https://github.com/lorenzomp7/DressIt/actions/runs/44152217746), [CI merge](https://github.com/lorenzomp7/DressIt/actions/runs/44152288645). |
-| Browser con fixture | Job Runtime · browser superato con risposte API simulate; non verifica il deploy o servizi esterni reali. |
-| Runtime container | Job Runtime · container superato senza credenziali del modello. |
-| Protocollo MCP | Inizializzazione superata senza chiamate API. |
-| AI reale | Non testata: nessuna attestazione sul funzionamento delle credenziali Google, sul tagging o sui suggerimenti Gemini reali. |
+| Typecheck and build | API and web passed: [PR CI](https://github.com/lorenzomp7/DressIt/actions/runs/44152217746), [merge CI](https://github.com/lorenzomp7/DressIt/actions/runs/44152288645). |
+| Browser with fixtures | Runtime · browser job passed with simulated API responses; it does not verify the deploy or real external services. |
+| Container runtime | Runtime · container job passed without model credentials. |
+| MCP protocol | Initialisation passed without API calls. |
+| Real AI | Not tested: no attestation about the Google credentials, the tagging or real Gemini suggestions. |
 
-Esecuzioni Agent tools: [head push](https://github.com/lorenzomp7/DressIt/actions/runs/44152038770),
+Agent tools runs: [head push](https://github.com/lorenzomp7/DressIt/actions/runs/44152038770),
 [PR](https://github.com/lorenzomp7/DressIt/actions/runs/44152217838),
 [merge](https://github.com/lorenzomp7/DressIt/actions/runs/44152288525).
-Gli step di preparazione browser/container saltati nella matrice sono condizionali:
-non costituiscono prove eseguite.
+The browser/container preparation steps skipped in the matrix are conditional:
+they are not evidence of tests run.
