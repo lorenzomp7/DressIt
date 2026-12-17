@@ -106,4 +106,57 @@ void main() {
       expect(lastWornLabel('ieri', now), isNull);
     });
   });
+
+  group('isLoggableWearDay', () {
+    final now = DateTime(2026, 12, 11, 9, 30);
+
+    test('oggi e i giorni passati sì, domani no', () {
+      expect(isLoggableWearDay('2026-12-11', now), isTrue);
+      expect(isLoggableWearDay('2026-12-10', now), isTrue);
+      expect(isLoggableWearDay('2025-12-11', now), isTrue);
+      expect(isLoggableWearDay('2026-12-12', now), isFalse);
+      expect(isLoggableWearDay('2027-01-01', now), isFalse);
+    });
+
+    test('alle 23:59 di oggi domani resta futuro', () {
+      final late = DateTime(2026, 12, 11, 23, 59);
+      expect(isLoggableWearDay('2026-12-11', late), isTrue);
+      expect(isLoggableWearDay('2026-12-12', late), isFalse);
+    });
+
+    test('un testo che non è un giorno YYYY-MM-DD non è registrabile', () {
+      expect(isLoggableWearDay('2026-12-1', now), isFalse);
+      expect(isLoggableWearDay('', now), isFalse);
+      expect(isLoggableWearDay('ieri', now), isFalse);
+    });
+  });
+
+  group('relativeDayLabel', () {
+    final now = DateTime(2026, 12, 11, 9, 30);
+
+    test('oggi, ieri, altrimenti giorno della settimana e data', () {
+      expect(relativeDayLabel('2026-12-11', now), 'oggi');
+      expect(relativeDayLabel('2026-12-10', now), 'ieri');
+      expect(relativeDayLabel('2026-12-08', now), 'mar 08/12');
+    });
+
+    test('ieri a cavallo del 1 gennaio e del cambio d\'ora', () {
+      expect(relativeDayLabel('2026-12-31', DateTime(2027, 1, 1, 0, 10)), 'ieri');
+      expect(relativeDayLabel('2026-03-29', DateTime(2026, 3, 30, 0, 30)), 'ieri');
+      expect(relativeDayLabel('2026-10-25', DateTime(2026, 10, 26, 0, 30)), 'ieri');
+      expect(relativeDayLabel('2026-10-24', DateTime(2026, 10, 26, 0, 30)), 'sab 24/10');
+    });
+  });
+
+  group('earliestWearDay', () {
+    test('un anno indietro sul calendario', () {
+      expect(earliestWearDay(DateTime(2026, 12, 11, 9, 30)), '2025-12-11');
+      expect(earliestWearDay(DateTime(2027, 1, 1)), '2026-01-01');
+    });
+
+    test('dal 29 febbraio si torna al 28 febbraio, non al 1 marzo', () {
+      expect(earliestWearDay(DateTime(2028, 2, 29)), '2027-02-28');
+      expect(earliestWearDay(DateTime(2029, 2, 28)), '2028-02-28');
+    });
+  });
 }

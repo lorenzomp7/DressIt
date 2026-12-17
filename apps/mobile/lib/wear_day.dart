@@ -57,3 +57,23 @@ bool isDayString(String? day) => day != null && _dayPattern.hasMatch(day);
 /// nel futuro (un giorno futuro conta come usato). Si confrontano giorni di calendario locali.
 bool wornBeforeWindow(String? lastWornAt, DateTime now, int days) =>
     isDayString(lastWornAt) && lastWornAt!.compareTo(dayAfter(now, -(days - 1))) < 0;
+
+/// true se [day] è un giorno in cui si può segnare cosa si è indossato: nel formato YYYY-MM-DD e non dopo
+/// il giorno di [now] (oggi e i giorni passati sì, il futuro no). Si confrontano giorni di calendario locali.
+bool isLoggableWearDay(String day, DateTime now) => isDayString(day) && day.compareTo(localDay(now)) <= 0;
+
+/// «oggi», «ieri» o «gio 10/12» per il giorno [day] (YYYY-MM-DD) rispetto a [now]. «Ieri» è il giorno di
+/// calendario prima, non 24 ore prima: il cambio d'ora darebbe giorni di 23 o 25 ore.
+String relativeDayLabel(String day, DateTime now) {
+  if (day == localDay(now)) return 'oggi';
+  if (day == dayAfter(now, -1)) return 'ieri';
+  return shortDayLabel(day);
+}
+
+/// Il giorno più lontano nel passato in cui si può segnare un capo come indossato: lo stesso giorno di un
+/// anno prima di [now] (YYYY-MM-DD). Dal 29 febbraio si va al 28 febbraio dell'anno prima.
+String earliestWearDay(DateTime now) {
+  final year = now.year - 1;
+  final lastOfMonth = DateTime(year, now.month + 1, 0).day;
+  return localDay(DateTime(year, now.month, now.day > lastOfMonth ? lastOfMonth : now.day));
+}
