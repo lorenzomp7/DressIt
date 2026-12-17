@@ -14,9 +14,9 @@ import '../storage/photo_files.dart' as photo_files;
 import '../storage/local_wardrobe_repository.dart' show DeletedItem;
 import '../stylist/warmth_defaults.dart';
 import 'add/action_footer.dart';
+import 'add/add_bodies.dart';
 import 'add/add_flow_progress.dart';
 import 'add/add_upload.dart';
-import 'add/done_list.dart';
 import 'add/photo_picking.dart';
 import 'add/review_form.dart';
 import 'item.dart';
@@ -387,9 +387,9 @@ class _AddScreenState extends State<AddScreen> {
     final theme = Theme.of(context);
     final error = _step == AddStep.review ? _error : null;
     final body = switch (_step) {
-      AddStep.photo => _photoBody(theme),
+      AddStep.photo => addPhotoBody(theme, wardrobeCount: _wardrobeCount),
       AddStep.review => _reviewBody(theme),
-      AddStep.done => _doneBody(theme),
+      AddStep.done => addDoneBody(theme, _confirmed, _openDone),
     };
     return SafeArea(
       child: Column(
@@ -419,41 +419,6 @@ class _AddScreenState extends State<AddScreen> {
         ],
       ),
     );
-  }
-
-  List<Widget> _photoBody(ThemeData theme) {
-    final muted = theme.colorScheme.onSurfaceVariant;
-    return [
-      Text(
-        'Fotografa un capo alla volta su uno sfondo semplice. '
-        'Poi compili i dati del capo prima di finire.',
-        style: TextStyle(color: muted),
-      ),
-      if ((_wardrobeCount ?? 0) < 10) ...[
-        const SizedBox(height: 12),
-        Card(
-          margin: EdgeInsets.zero,
-          color: theme.colorScheme.surfaceContainerHighest,
-          child: const Padding(
-            padding: EdgeInsets.all(12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Consigli per una buona foto', style: TextStyle(fontWeight: FontWeight.w600)),
-              SizedBox(height: 4),
-              Text('Usa luce naturale, tieni il capo a fuoco e ben visibile, riempi buona parte dell\'inquadratura e scegli uno sfondo semplice.'),
-            ]),
-          ),
-        ),
-      ],
-      const SizedBox(height: 16),
-      Container(
-        height: 200,
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Center(child: Icon(Icons.checkroom_outlined, size: 56, color: muted)),
-      ),
-    ];
   }
 
   List<Widget> _reviewBody(ThemeData theme) {
@@ -572,29 +537,6 @@ class _AddScreenState extends State<AddScreen> {
       // La schermata è sparita durante la rilettura: niente «Annulla», l'eliminazione diventa definitiva.
       unawaited(repository.purgeDeleted(deleted));
     }
-  }
-
-  List<Widget> _doneBody(ThemeData theme) {
-    final done = _confirmed;
-    final n = done.length;
-    return [
-      const SizedBox(height: 8),
-      Icon(Icons.check_circle, size: 56, color: theme.colorScheme.primary),
-      const SizedBox(height: 8),
-      Text(
-        'Fatto!',
-        textAlign: TextAlign.center,
-        style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
-      ),
-      const SizedBox(height: 4),
-      Text(
-        n == 1 ? '1 capo aggiunto all\'armadio' : '$n capi aggiunti all\'armadio',
-        textAlign: TextAlign.center,
-        style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-      ),
-      const SizedBox(height: 16),
-      AddDoneList(uploads: done, onOpen: _openDone),
-    ];
   }
 
   AddActionFooter _footer() => switch (_step) {
