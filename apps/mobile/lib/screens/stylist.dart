@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../app.dart';
-import '../item_description.dart';
 import '../models.dart';
 import '../reduced_motion.dart';
 import '../recent_proposals.dart';
@@ -19,12 +18,12 @@ import '../weather/location.dart';
 import '../wear_day.dart';
 import '../wear_weather.dart';
 import '../weekly_dislikes.dart';
-import '../widgets/item_card.dart';
 import '../widgets/loading_skeleton.dart';
 import '../widgets/stylist_thinking.dart';
 import '../widgets/style_vote.dart';
 
 import 'stylist/city_picker.dart';
+import 'stylist/outfit_row.dart';
 
 export 'stylist/city_picker.dart' show CityPicker;
 
@@ -1086,7 +1085,7 @@ class StylistScreenState extends State<StylistScreen> {
       if (outfit.isNotEmpty) ...[
         Text('Ti propongo questi capi, tra quelli che metti da più tempo.', style: TextStyle(color: muted)),
         const SizedBox(height: 8),
-        for (final item in outfit) _OutfitRow(item: item),
+        for (final item in outfit) StylistOutfitRow(item: item),
         if (planDay != null)
           _planButton(outfit, planDay)
         else ...[
@@ -1134,34 +1133,5 @@ class StylistScreenState extends State<StylistScreen> {
       ],
       ..._similarDays(theme, items, effective),
     ];
-  }
-}
-
-/// Un capo della proposta: foto, nome e categoria.
-class _OutfitRow extends StatelessWidget {
-  const _OutfitRow({required this.item});
-  final Item item;
-
-  @override
-  Widget build(BuildContext context) {
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      clipBehavior: Clip.antiAlias,
-      child: Row(children: [
-        SizedBox(
-          width: 72,
-          height: 72,
-          child: ItemImage(url: item.imageUrl, label: itemPhotoDescription(item), dominantColor: item.dominantColor),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w500)),
-            Text(categoryLabel(item.category), style: TextStyle(fontSize: 12, color: muted)),
-          ]),
-        ),
-      ]),
-    );
   }
 }
