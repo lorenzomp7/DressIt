@@ -22,6 +22,7 @@ import '../widgets/loading_skeleton.dart';
 import '../widgets/stylist_thinking.dart';
 import '../widgets/style_vote.dart';
 
+import 'stylist/capsule_chip.dart';
 import 'stylist/city_picker.dart';
 import 'stylist/manual_weather_section.dart';
 import 'stylist/outfit_row.dart';
@@ -234,50 +235,11 @@ class StylistScreenState extends State<StylistScreen> {
       context: context,
       sheetAnimationStyle: reducedMotionStyle(context),
       showDragHandle: true,
-      builder: (sheet) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            ListTile(
-              title: const Text('Tutto l\'armadio'),
-              trailing: _capsuleId == null ? const Icon(Icons.check) : null,
-              onTap: () => Navigator.of(sheet).pop((id: null)),
-            ),
-            for (final capsule in _capsules)
-              ListTile(
-                title: Text(capsule.name),
-                subtitle: Text([
-                  capsule.itemIds.length == 1 ? '1 capo' : '${capsule.itemIds.length} capi',
-                  if (capsule.hasDates) capsuleDatesText(capsule),
-                ].join(' · ')),
-                trailing: _capsuleId == capsule.id ? const Icon(Icons.check) : null,
-                onTap: () => Navigator.of(sheet).pop((id: capsule.id)),
-              ),
-          ]),
-        ),
-      ),
+      builder: (sheet) => CapsuleChoiceSheet(capsules: _capsules, selectedId: _capsuleId),
     );
     if (choice == null || !mounted) return;
     setState(() => _capsuleId = choice.id);
     await _remember(() => _services.settings.setStylistCapsuleId(choice.id));
-  }
-
-  /// «Capsula: Ufficio» (o «Capsula: tutto l'armadio»): apre la scelta della capsula. Compare solo se ci sono
-  /// capsule da scegliere.
-  Widget _capsuleChip() {
-    if (_capsules.isEmpty) return const SizedBox.shrink();
-    final capsule = _activeCapsule;
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: ActionChip(
-          key: const ValueKey('capsula-scelta'),
-          avatar: const Icon(Icons.workspaces_outline, size: 18),
-          label: Text(capsule == null ? 'Capsula: tutto l\'armadio' : 'Capsula: ${capsule.name}'),
-          onPressed: _chooseCapsule,
-        ),
-      ),
-    );
   }
 
   /// «Usa tutto l'armadio»: toglie la capsula dalla scelta.
@@ -636,7 +598,7 @@ class StylistScreenState extends State<StylistScreen> {
       ];
     } else {
       body = [
-        _capsuleChip(),
+        StylistCapsuleChip(capsules: _capsules, active: _activeCapsule, onPressed: _chooseCapsule),
         StylistWeatherCard(
           weather: _weather,
           source: _source,
