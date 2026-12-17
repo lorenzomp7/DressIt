@@ -7,6 +7,8 @@ import 'wear_day.dart';
 /// giorno in cui è stato letto: la home non chiede mai il meteo da sé. Solo quando l'utente segna cosa ha
 /// indossato («Oggi ho indossato», «Confermo») se ne copiano quattro numeri (percepita, minima, massima,
 /// pioggia) nel database, vedi `WearWeather`.
+/// Per un giorno passato scelto in «Oggi ho indossato» il meteo si salva solo se lo Stylist lo ha letto
+/// quello stesso giorno (di solito è null: nessuna rete, mai il luogo).
 class TodayWeather extends ChangeNotifier {
   WeatherSummary? _summary;
   String? _day;

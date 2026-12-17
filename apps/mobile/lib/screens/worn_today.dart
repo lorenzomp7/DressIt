@@ -10,9 +10,11 @@ import '../wear_weather.dart';
 import '../widgets/item_card.dart';
 import '../widgets/loading_skeleton.dart';
 
-/// «Oggi ho indossato»: l'elenco dei capi non archiviati con una spunta per quelli indossati oggi.
+/// «Oggi ho indossato»: l'elenco dei capi non archiviati con una spunta per quelli indossati nel giorno scelto.
+/// Si parte da oggi; «Ieri» e «Altro giorno…» (mai il futuro, fino a 1 anno indietro) segnano un giorno passato.
 /// I capi già segnati partono spuntati; «Salva» scrive solo la differenza (aggiunte e rimozioni).
-/// Il giorno si calcola una volta sola all'apertura, così lettura e salvataggio usano lo stesso giorno
+/// Cambiando giorno le spunte non salvate si perdono: si riparte da ciò che è salvato per il nuovo giorno.
+/// «Oggi» si calcola una volta sola all'apertura, così lettura e salvataggio usano gli stessi giorni
 /// anche se la schermata resta aperta oltre la mezzanotte.
 class WornTodayScreen extends StatefulWidget {
   /// [now] serve ai test per fissare l'orologio. [todayWeather] è il meteo che lo Stylist ha già letto oggi:
@@ -32,13 +34,23 @@ class _WornTodayScreenState extends State<WornTodayScreen> {
   static const _loadErrorText = 'Non riesco a leggere l\'armadio.';
 
   late final DateTime _opened = (widget.now ?? DateTime.now)();
-  late final String _day = localDay(_opened);
+  late final String _today = localDay(_opened);
+  late final String _yesterday = dayAfter(_opened, -1);
+
+  /// Il giorno che si sta segnando (YYYY-MM-DD): oggi, ieri o un altro giorno passato.
+  late String _day = _today;
 
   List<Item>? _items;
   Set<String> _initial = {};
   Set<String> _selected = {};
   bool _loading = false;
   bool _saving = false;
+
+  /// Si sta rileggendo cosa è segnato per il giorno appena scelto.
+  bool _dayLoading = false;
+
+  /// La lettura del giorno scelto è fallita: si mostra «Riprova» al posto dell'elenco.
+  bool _dayError = false;
   String? _error;
 
   @override
@@ -67,6 +79,57 @@ class _WornTodayScreenState extends State<WornTodayScreen> {
     }
   }
 
+  /// Dopo aver scelto un altro giorno: si rilegge solo cosa è segnato per quel giorno e le spunte ripartono da lì.
+  Future<void> _loadDay() async {
+    final day = _day;
+    final repository = WardrobeScope.of(context);
+    setState(() {
+      _dayLoading = true;
+      _dayError = false;
+      _error = null;
+    });
+    try {
+      final worn = await repository.wornOn(day);
+      if (!mounted || day != _day) return;
+      final ids = {for (final i in _items ?? const <Item>[]) i.id};
+      setState(() {
+        _initial = worn.intersection(ids);
+        _selected = {..._initial};
+        _dayLoading = false;
+      });
+    } catch (_) {
+      if (mounted && day == _day) {
+        setState(() {
+          _dayLoading = false;
+          _dayError = true;
+          _error = _loadErrorText;
+        });
+      }
+    }
+  }
+
+  /// Passa al giorno [day]: solo se è un giorno passato (o oggi) entro il limite di 1 anno.
+  Future<void> _changeDay(String day) async {
+    if (day == _day || _saving || _dayLoading || _items == null) return;
+    if (!isLoggableWearDay(day, _opened) || day.compareTo(earliestWearDay(_opened)) < 0) return;
+    setState(() => _day = day);
+    await _loadDay();
+  }
+
+  Future<void> _pickOtherDay() async {
+    final last = DateTime(_opened.year, _opened.month, _opened.day);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime.parse(_day),
+      firstDate: DateTime.parse(earliestWearDay(_opened)),
+      lastDate: last,
+      currentDate: last,
+      helpText: 'Scegli il giorno',
+    );
+    if (picked == null || !mounted) return;
+    await _changeDay(localDay(picked));
+  }
+
   bool get _changed => _selected.length != _initial.length || !_selected.containsAll(_initial);
 
   Future<void> _save() async {
@@ -87,9 +150,10 @@ class _WornTodayScreenState extends State<WornTodayScreen> {
       showSuccessCheck(context);
       lightHaptic(context);
       navigator.pop();
+      final when = relativeDayLabel(_day, _opened);
       final message = result.added > 0
-          ? (result.added == 1 ? 'Segnato 1 capo per oggi' : 'Segnati ${result.added} capi per oggi')
-          : (result.removed > 0 ? 'Segnature di oggi aggiornate' : null);
+          ? (result.added == 1 ? 'Segnato 1 capo per $when' : 'Segnati ${result.added} capi per $when')
+          : (result.removed > 0 ? 'Segnature di $when aggiornate' : null);
       if (message != null) messenger.showSnackBar(SnackBar(content: Text(message)));
     } catch (_) {
       if (mounted) {
@@ -102,6 +166,10 @@ class _WornTodayScreenState extends State<WornTodayScreen> {
   }
 
   void _retryLoad() {
+    if (_items != null) {
+      _loadDay();
+      return;
+    }
     setState(() => _error = null);
     _load();
   }
@@ -120,19 +188,35 @@ class _WornTodayScreenState extends State<WornTodayScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final items = _items;
-    final dd = _opened.day.toString().padLeft(2, '0');
-    final mm = _opened.month.toString().padLeft(2, '0');
-    final canSave = items != null && _changed && !_saving;
+    // Il giorno scelto è sempre YYYY-MM-DD: giorno e mese per il titolo.
+    final dayMonth = '${_day.substring(8, 10)}/${_day.substring(5, 7)}';
+    final title = _day == _today
+        ? 'Oggi, $dayMonth'
+        : (_day == _yesterday ? 'Ieri, $dayMonth' : shortDayLabel(_day));
+    final when = relativeDayLabel(_day, _opened);
+    final canSave = items != null && _changed && !_saving && !_dayLoading && !_dayError;
+    final canChangeDay = items != null && !_saving && !_dayLoading;
 
     final Widget content;
-    if (items != null) {
+    if (_dayError || (items == null && _error != null)) {
+      content = Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+            const SizedBox(height: 8),
+            TextButton(onPressed: _retryLoad, child: const Text('Riprova')),
+          ],
+        ),
+      );
+    } else if (items != null && !_dayLoading) {
       content = ListView.builder(
         itemCount: items.length + 1,
         itemBuilder: (context, index) {
           if (index == 0) {
             return Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: Text('Spunta i capi che hai indossato oggi.',
+              child: Text('Spunta i capi che hai indossato ${_day == _today || _day == _yesterday ? when : 'il $when'}.',
                   style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
             );
           }
@@ -155,17 +239,6 @@ class _WornTodayScreenState extends State<WornTodayScreen> {
           );
         },
       );
-    } else if (_error != null) {
-      content = Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
-            const SizedBox(height: 8),
-            TextButton(onPressed: _retryLoad, child: const Text('Riprova')),
-          ],
-        ),
-      );
     } else {
       content = const WornTodayLoadingSkeleton();
     }
@@ -173,11 +246,33 @@ class _WornTodayScreenState extends State<WornTodayScreen> {
     return PopScope(
       canPop: !_saving,
       child: Scaffold(
-        appBar: AppBar(title: Text('Oggi, $dd/$mm')),
+        appBar: AppBar(title: Text(title)),
         body: SafeArea(
           child: Column(
             children: [
-              if (_error != null && items != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(spacing: 8, runSpacing: 4, children: [
+                    ChoiceChip(
+                      label: const Text('Oggi'),
+                      selected: _day == _today,
+                      onSelected: canChangeDay ? (_) => _changeDay(_today) : null,
+                    ),
+                    ChoiceChip(
+                      label: const Text('Ieri'),
+                      selected: _day == _yesterday,
+                      onSelected: canChangeDay ? (_) => _changeDay(_yesterday) : null,
+                    ),
+                    ActionChip(
+                      label: const Text('Altro giorno…'),
+                      onPressed: canChangeDay ? _pickOtherDay : null,
+                    ),
+                  ]),
+                ),
+              ),
+              if (_error != null && items != null && !_dayError)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                   child: Align(
