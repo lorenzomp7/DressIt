@@ -25,7 +25,7 @@ import '../widgets/style_vote.dart';
 import 'stylist/capsule_chip.dart';
 import 'stylist/city_picker.dart';
 import 'stylist/manual_weather_section.dart';
-import 'stylist/outfit_row.dart';
+import 'stylist/proposal_view.dart';
 import 'stylist/weather_card.dart';
 
 export 'stylist/city_picker.dart' show CityPicker;
@@ -259,43 +259,6 @@ class StylistScreenState extends State<StylistScreen> {
     }
     if (!mounted) return;
     setState(() => _weatherDays = days);
-  }
-
-  /// La sezione con i giorni passati più simili al meteo della proposta e i capi indossati quel giorno.
-  /// Vuota senza meteo, senza giorni simili o se i capi di quei giorni non ci sono più.
-  List<Widget> _similarDays(ThemeData theme, List<Item> items, WeatherSummary? effective) {
-    if (effective == null) return const [];
-    final reference = WearWeather.fromSummary(effective);
-    final byId = {for (final item in items) item.id: item};
-    final known = [
-      for (final d in _weatherDays)
-        WornWeatherDay(day: d.day, weather: d.weather, itemIds: [
-          for (final id in d.itemIds)
-            if (byId.containsKey(id)) id,
-        ]),
-    ];
-    final similar = similarWeatherDays(reference: reference, days: known, today: localDay(DateTime.now()));
-    if (similar.isEmpty) return const [];
-    final muted = theme.colorScheme.onSurfaceVariant;
-    return [
-      const SizedBox(height: 16),
-      Column(
-        key: const ValueKey('stessi-giorni'),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Semantics(
-            header: true,
-            child: Text('Cosa hai messo con questo tempo',
-                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-          ),
-          for (final d in similar) ...[
-            const SizedBox(height: 8),
-            Text(wornWeatherLine(d.day, d.weather), style: TextStyle(color: muted)),
-            Text([for (final id in d.itemIds) byId[id]!.name].join(', ')),
-          ],
-        ],
-      ),
-    ];
   }
 
   /// Se il look salvato non esiste più (cancellato dalla scheda Look) si può salvare di nuovo la proposta.
@@ -822,24 +785,12 @@ class StylistScreenState extends State<StylistScreen> {
     });
   }
 
-  List<Widget> _proposal(ThemeData theme, List<Item> items) {
-    final muted = theme.colorScheme.onSurfaceVariant;
+  /// I calcoli della proposta, con i loro effetti (le «Ultime proposte» e la lista dei desideri). Null se
+  /// nessun capo è disponibile. Si chiama dalla costruzione della schermata, nello stesso punto di sempre.
+  ProposalData? _computeProposal(List<Item> items) {
     final day = widget.planDay ?? localDay(DateTime.now());
     final allAvailable = availableForStylist(items, today: day);
-    if (allAvailable.isEmpty) {
-      // Ci sono capi, ma nessuno disponibile: messaggio dedicato, non il «non ne hai» della copertura.
-      final anyPaused = items.any((item) => item.pausedForStylist);
-      return [
-        Text('La proposta di oggi', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
-        Semantics(
-          liveRegion: true,
-          child: Text(anyPaused
-              ? 'Oggi nessun capo è disponibile: cambia lo stato di qualche capo o togli «Non propormelo per ora» dalla sua scheda.'
-              : 'Oggi nessun capo è disponibile: cambia lo stato di qualche capo dalla sua scheda.'),
-        ),
-      ];
-    }
+    if (allAvailable.isEmpty) return null;
     // La capsula limita i capi PRIMA delle regole: così nemmeno il «ripescaggio» di selectEligible può
     // riportare capi che non ne fanno parte. Fuori dalle sue date non vale e si dice.
     final capsule = _activeCapsule;
@@ -862,89 +813,46 @@ class StylistScreenState extends State<StylistScreen> {
     if (planDay == null && _shown && !weatherAwaited && !capsuleOn && cov.missing.isNotEmpty) {
       _recordMissing(cov.missing, effective);
     }
+    return ProposalData(
+      capsule: capsule,
+      capsuleOn: capsuleOn,
+      effective: effective,
+      coverage: cov,
+      outfit: outfit,
+    );
+  }
+
+  /// I pulsanti sotto il capo proposto: «Pianifica per …» come pagina di un giorno, altrimenti «Salva come look» e il voto.
+  List<Widget> _outfitActions(List<Item> outfit) {
+    final planDay = widget.planDay;
+    if (planDay != null) return [_planButton(outfit, planDay)];
     return [
-      Text(planDay == null ? 'La proposta di oggi' : 'La proposta per ${shortDayLabel(planDay)}',
-          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-      const SizedBox(height: 8),
-      Text(
-        usedWeatherText(
-          manual: _manual,
-          weather: _weather,
-          place: _placeText,
-          rules: cov.rules,
-          sensitivityC: _sensitivity,
-        ),
-        key: const ValueKey('meteo-usato'),
-        style: TextStyle(color: muted),
+      _saveLookButton(outfit),
+      StyleVoteBar(
+        vote: _voteKey == _outfitKey(outfit) ? _vote : null,
+        showPairsHint: _voteKey == _outfitKey(outfit) && _pairsHint,
+        onChanged: (liked, reasons) => _voteOutfit(outfit, liked, reasons),
       ),
-      if (capsule != null && !capsuleOn) ...[
-        const SizedBox(height: 8),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            'La capsula «${capsule.name}» vale ${capsuleDatesText(capsule)}: propongo da tutto l\'armadio.',
-            key: const ValueKey('capsula-fuori-date'),
-            style: TextStyle(color: muted),
-          ),
-        ),
-      ],
-      if (capsuleOn)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text('Solo capi della capsula «${capsule.name}».',
-              key: const ValueKey('capsula-attiva'), style: TextStyle(color: muted)),
-        ),
-      const SizedBox(height: 8),
-      if (outfit.isNotEmpty) ...[
-        Text('Ti propongo questi capi, tra quelli che metti da più tempo.', style: TextStyle(color: muted)),
-        const SizedBox(height: 8),
-        for (final item in outfit) StylistOutfitRow(item: item),
-        if (planDay != null)
-          _planButton(outfit, planDay)
-        else ...[
-          _saveLookButton(outfit),
-          StyleVoteBar(
-            vote: _voteKey == _outfitKey(outfit) ? _vote : null,
-            showPairsHint: _voteKey == _outfitKey(outfit) && _pairsHint,
-            onChanged: (liked, reasons) => _voteOutfit(outfit, liked, reasons),
-          ),
-        ],
-      ],
-      if (cov.message != null) ...[
-        const SizedBox(height: 8),
-        Semantics(liveRegion: true, child: Text(cov.message!)),
-      ],
-      if (outfit.isEmpty) ...[
-        const SizedBox(height: 12),
-        if (capsuleOn) ...[
-          Semantics(
-            liveRegion: true,
-            child: Text('Nella capsula «${capsule.name}» non ci sono capi adatti per un outfit: '
-                'aggiungine dalle capsule oppure usa tutto l\'armadio.'),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: _useWholeWardrobe,
-            icon: const Icon(Icons.checkroom_outlined),
-            label: const Text('Usa tutto l\'armadio'),
-          ),
-          const SizedBox(height: 8),
-        ],
-        OutlinedButton.icon(
-          onPressed: widget.onAddItems,
-          icon: const Icon(Icons.add),
-          label: const Text('Aggiungi un capo'),
-        ),
-      ],
-      for (final warning in cov.warnings) ...[
-        const SizedBox(height: 8),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(Icons.info_outline, size: 18, color: muted),
-          const SizedBox(width: 8),
-          Expanded(child: Text(warning, style: TextStyle(color: muted))),
-        ]),
-      ],
-      ..._similarDays(theme, items, effective),
+    ];
+  }
+
+  List<Widget> _proposal(ThemeData theme, List<Item> items) {
+    final data = _computeProposal(items);
+    return [
+      ...proposalChildren(
+        theme: theme,
+        items: items,
+        data: data,
+        planDay: widget.planDay,
+        manual: _manual,
+        weather: _weather,
+        placeText: _placeText,
+        sensitivityC: _sensitivity,
+        outfitActions: _outfitActions,
+        onUseWholeWardrobe: _useWholeWardrobe,
+        onAddItems: widget.onAddItems,
+      ),
+      if (data != null) ...similarDaysChildren(theme, items, data.effective, _weatherDays),
     ];
   }
 }
