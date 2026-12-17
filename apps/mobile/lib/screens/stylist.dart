@@ -23,6 +23,7 @@ import '../widgets/stylist_thinking.dart';
 import '../widgets/style_vote.dart';
 
 import 'stylist/city_picker.dart';
+import 'stylist/manual_weather_section.dart';
 import 'stylist/outfit_row.dart';
 import 'stylist/weather_card.dart';
 
@@ -517,18 +518,15 @@ class StylistScreenState extends State<StylistScreen> {
 
   /// Legge i campi del pannello; null (con l'errore mostrato) se non sono validi.
   ManualWeather? _readManualFields({String? name, bool preset = false}) {
-    final min = int.tryParse(_manualMin.text.trim().replaceAll('−', '-'));
-    final max = int.tryParse(_manualMax.text.trim().replaceAll('−', '-'));
-    String? error;
-    ManualWeather? weather;
-    if (min == null || max == null) {
-      error = 'Scrivi la minima e la massima in gradi';
-    } else {
-      weather = ManualWeather(name: name, minC: min, maxC: max, rain: _manualRain);
-      error = weather.validate(preset: preset);
-    }
-    setState(() => _manualError = error);
-    return error == null ? weather : null;
+    final read = readManualWeather(
+      minText: _manualMin.text,
+      maxText: _manualMax.text,
+      rain: _manualRain,
+      name: name,
+      preset: preset,
+    );
+    setState(() => _manualError = read.error);
+    return read.weather;
   }
 
   void _useManual() {
@@ -599,92 +597,6 @@ class StylistScreenState extends State<StylistScreen> {
     });
   }
 
-  /// Il pulsante per impostare il meteo a mano, il pannello e «Torna al meteo reale».
-  Widget _manualSection(ThemeData theme) {
-    final muted = theme.colorScheme.onSurfaceVariant;
-    if (_fetching && _manual == null) return const SizedBox.shrink();
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const SizedBox(height: 8),
-      if (!_manualOpen)
-        Wrap(spacing: 8, children: [
-          OutlinedButton.icon(
-            onPressed: _openManualPanel,
-            icon: const Icon(Icons.tune),
-            label: Text(_manual == null ? 'Imposta il meteo a mano' : 'Cambia il meteo a mano'),
-          ),
-          if (_manual != null) TextButton(onPressed: _backToRealWeather, child: const Text('Torna al meteo reale')),
-        ]),
-      if (_manualOpen)
-        Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              const Text('Meteo a mano', style: TextStyle(fontWeight: FontWeight.w600)),
-              const SizedBox(height: 4),
-              Text('Vale solo per questa proposta, a meno che tu lo salvi come preset.', style: TextStyle(color: muted)),
-              if (_presets.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  for (final preset in _presets)
-                    ChoiceChip(
-                      label: Text(preset.name ?? ''),
-                      selected: _manualName == preset.name,
-                      onSelected: (_) => _choosePreset(preset),
-                    ),
-                ]),
-              ],
-              const SizedBox(height: 8),
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(
-                  child: TextField(
-                    key: const ValueKey('meteo-min'),
-                    controller: _manualMin,
-                    keyboardType: const TextInputType.numberWithOptions(signed: true),
-                    decoration: const InputDecoration(labelText: 'Minima percepita °C'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    key: const ValueKey('meteo-max'),
-                    controller: _manualMax,
-                    keyboardType: const TextInputType.numberWithOptions(signed: true),
-                    decoration: const InputDecoration(labelText: 'Massima percepita °C'),
-                  ),
-                ),
-              ]),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Pioggia'),
-                value: _manualRain,
-                onChanged: (on) => setState(() => _manualRain = on),
-              ),
-              TextField(
-                key: const ValueKey('meteo-nome'),
-                controller: _presetName,
-                maxLength: maxPresetNameLength,
-                decoration: const InputDecoration(labelText: 'Nome del preset (per salvarlo)'),
-              ),
-              if (_manualError != null)
-                Semantics(
-                  liveRegion: true,
-                  child: Text(_manualError!, style: TextStyle(color: theme.colorScheme.error)),
-                ),
-              const SizedBox(height: 8),
-              FilledButton(onPressed: _useManual, child: const Text('Usa per questa proposta')),
-              const SizedBox(height: 8),
-              OutlinedButton(onPressed: _savePreset, child: const Text('Salva come preset')),
-              TextButton(
-                onPressed: () => setState(() => _manualOpen = false),
-                child: const Text('Chiudi'),
-              ),
-            ]),
-          ),
-        ),
-    ]);
-  }
-
   /// Dove si trova il meteo reale, per la riga «Meteo usato».
   String? get _placeText => _source == WeatherSource.posizione
       ? 'dalla posizione del telefono'
@@ -738,7 +650,25 @@ class StylistScreenState extends State<StylistScreen> {
           onWithoutWeather: _withoutWeather,
           onChange: () => setState(() => _changing = true),
         ),
-        _manualSection(theme),
+        ManualWeatherSection(
+          fetching: _fetching,
+          manual: _manual,
+          open: _manualOpen,
+          presets: _presets,
+          chosenName: _manualName,
+          rain: _manualRain,
+          error: _manualError,
+          minController: _manualMin,
+          maxController: _manualMax,
+          nameController: _presetName,
+          onOpen: _openManualPanel,
+          onBackToReal: _backToRealWeather,
+          onChoosePreset: _choosePreset,
+          onRainChanged: (on) => setState(() => _manualRain = on),
+          onUse: _useManual,
+          onSavePreset: _savePreset,
+          onClose: () => setState(() => _manualOpen = false),
+        ),
         const SizedBox(height: 16),
         // Mentre si cerca il meteo non si mostra una proposta calcolata senza (col meteo a mano non serve).
         if (_manual != null || !(_fetching && _source != WeatherSource.nessuna))
