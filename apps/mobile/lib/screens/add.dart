@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../feedback.dart';
-import '../ids.dart';
 import '../item_description.dart';
 import '../models.dart';
 import '../photo_metadata.dart';
@@ -15,6 +14,7 @@ import '../reduced_motion.dart';
 import '../storage/photo_files.dart' as photo_files;
 import '../storage/local_wardrobe_repository.dart' show DeletedItem;
 import '../stylist/warmth_defaults.dart';
+import 'add/add_upload.dart';
 import 'add/photo_picking.dart';
 import 'item.dart';
 import 'undo_snackbar.dart';
@@ -22,57 +22,10 @@ import 'undo_snackbar.dart';
 export 'add/photo_picking.dart'
     show PhotoSource, PhotoQualityCheck, PhotoSaver, enableAndroidPhotoPicker, pickPhotos, cleanPickedFiles;
 
-/// I tre passi di «Aggiungi capi»: scegli le foto, compila i dati, fatto.
-enum _Step { photo, review, done }
-
-enum _Status { queued, analyzing, done }
-
 enum _PhotoDecision { retry, discard, useAnyway }
 
 /// Una foto scelta e il suo colore segnaposto calcolato sul telefono (null se non decodificabile).
 typedef _Photo = ({Uint8List bytes, int? dominantColor});
-
-List<String> _splitList(String v) => v.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
-
-/// Il capo vuoto da compilare, solo in memoria: finisce nel database quando l'utente preme «Salva».
-Item _blankItem({int? dominantColor}) => Item(
-      id: newId(),
-      imageUrl: '',
-      name: '',
-      category: 'top',
-      subcategory: '',
-      colors: const [],
-      pattern: '',
-      material: '',
-      seasons: const [],
-      formality: 'casual',
-      warmth: 3,
-      tags: const [],
-      description: '',
-      lastWornAt: null,
-      createdAt: DateTime.now().toUtc().toIso8601String(),
-      dominantColor: dominantColor,
-    );
-
-class _Upload {
-  _Upload(this.key, this.bytes, this.dominantColor);
-  final int key;
-  final Uint8List bytes;
-
-  /// Il colore segnaposto della foto: passa al capo.
-  final int? dominantColor;
-  _Status status = _Status.queued;
-  Item? item;
-
-  /// Il capo è stato salvato nell'armadio.
-  bool confirmed = false;
-
-  /// Foto scartata dall'utente: non si scrive nulla.
-  bool discarded = false;
-
-  /// Il capo non c'è più nell'armadio (eliminato dalla sua scheda): la riga resta, ma non si apre.
-  bool removed = false;
-}
 
 /// «Aggiungi capi» in tre passi: Foto, Controlla (un capo alla volta), Fatto. Il capo entra nell'armadio
 /// solo con «Salva»: la foto va nella cartella delle foto e i dati nel database del telefono.
@@ -99,15 +52,15 @@ class AddScreen extends StatefulWidget {
 
 class _AddScreenState extends State<AddScreen> {
   /// Le foto accettate in questo giro, nell'ordine in cui si controllano.
-  final List<_Upload> _batch = [];
-  final List<_Upload> _queue = [];
+  final List<AddUpload> _batch = [];
+  final List<AddUpload> _queue = [];
   bool _running = false;
   bool _picking = false;
   bool _loadingWardrobeCount = false;
   int? _wardrobeCount;
   int _next = 0;
 
-  _Step _step = _Step.photo;
+  AddStep _step = AddStep.photo;
 
   /// Indice in [_batch] del capo che si sta controllando.
   int _current = 0;
@@ -154,9 +107,9 @@ class _AddScreenState extends State<AddScreen> {
     }
   }
 
-  _Upload? get _currentUpload => _step == _Step.review && _current < _batch.length ? _batch[_current] : null;
+  AddUpload? get _currentUpload => _step == AddStep.review && _current < _batch.length ? _batch[_current] : null;
 
-  List<_Upload> get _confirmed => [for (final u in _batch) if (u.confirmed && !u.discarded) u];
+  List<AddUpload> get _confirmed => [for (final u in _batch) if (u.confirmed && !u.discarded) u];
 
   /// Riempie l'editor con i dati del capo. Mai dentro build.
   void _fill(Item i) {
@@ -190,11 +143,11 @@ class _AddScreenState extends State<AddScreen> {
       _current = next;
       final u = _batch[next];
       final item = u.item;
-      if (u.status == _Status.done && item != null) _fill(item);
+      if (u.status == UploadStatus.done && item != null) _fill(item);
       return;
     }
     if (_confirmed.isNotEmpty) {
-      _step = _Step.done;
+      _step = AddStep.done;
     } else {
       _reset();
     }
@@ -205,7 +158,7 @@ class _AddScreenState extends State<AddScreen> {
     _batch.clear();
     _queue.clear();
     _current = 0;
-    _step = _Step.photo;
+    _step = AddStep.photo;
     _draft = null;
     _error = null;
   }
@@ -236,11 +189,11 @@ class _AddScreenState extends State<AddScreen> {
         if (reviewed != null) accepted.add(reviewed);
       }
       if (accepted.isEmpty) return;
-      final added = [for (final p in accepted) _Upload(_next++, p.bytes, p.dominantColor)];
+      final added = [for (final p in accepted) AddUpload(_next++, p.bytes, p.dominantColor)];
       setState(() {
         _current = _batch.length;
         _batch.addAll(added);
-        _step = _Step.review;
+        _step = AddStep.review;
         _error = null;
       });
       _queue.addAll(added);
@@ -327,15 +280,15 @@ class _AddScreenState extends State<AddScreen> {
     while (_queue.isNotEmpty) {
       if (!mounted) break;
       final u = _queue.removeAt(0);
-      setState(() => u.status = _Status.analyzing);
+      setState(() => u.status = UploadStatus.analyzing);
       u
-        ..item = _blankItem(dominantColor: u.dominantColor)
-        ..status = _Status.done;
+        ..item = blankItem(dominantColor: u.dominantColor)
+        ..status = UploadStatus.done;
       if (!mounted) break;
       setState(() {
         // Il capo che l'utente sta guardando è pronto: l'editor si riempie.
         final item = u.item;
-        if (u.status == _Status.done && item != null && identical(u, _currentUpload)) _fill(item);
+        if (u.status == UploadStatus.done && item != null && identical(u, _currentUpload)) _fill(item);
       });
     }
     _running = false;
@@ -353,7 +306,7 @@ class _AddScreenState extends State<AddScreen> {
     final edited = draft.copyWith(
       name: _name.text.trim(),
       subcategory: _subcategory.text.trim(),
-      colors: _splitList(_colors.text),
+      colors: splitList(_colors.text),
       material: _material.text.trim(),
     );
     setState(() {
@@ -428,11 +381,11 @@ class _AddScreenState extends State<AddScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final error = _step == _Step.review ? _error : null;
+    final error = _step == AddStep.review ? _error : null;
     final body = switch (_step) {
-      _Step.photo => _photoBody(theme),
-      _Step.review => _reviewBody(theme),
-      _Step.done => _doneBody(theme),
+      AddStep.photo => _photoBody(theme),
+      AddStep.review => _reviewBody(theme),
+      AddStep.done => _doneBody(theme),
     };
     return SafeArea(
       child: Column(
@@ -532,14 +485,14 @@ class _AddScreenState extends State<AddScreen> {
       Align(
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
-          onPressed: u.status == _Status.done && !_busy ? _discard : null,
+          onPressed: u.status == UploadStatus.done && !_busy ? _discard : null,
           icon: const Icon(Icons.delete_outline),
           label: const Text('Scarta capo'),
         ),
       ),
       const SizedBox(height: 8),
       switch (u.status) {
-        _Status.queued => Semantics(
+        UploadStatus.queued => Semantics(
             liveRegion: true,
             child: Row(children: [
               Icon(Icons.hourglass_empty, size: 16, color: muted),
@@ -547,7 +500,7 @@ class _AddScreenState extends State<AddScreen> {
               Flexible(child: Text('In attesa…', style: TextStyle(color: muted))),
             ]),
           ),
-        _Status.analyzing => Semantics(
+        UploadStatus.analyzing => Semantics(
             liveRegion: true,
             child: const Row(children: [
               SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
@@ -555,7 +508,7 @@ class _AddScreenState extends State<AddScreen> {
               Flexible(child: Text('Sto preparando la foto…')),
             ]),
           ),
-        _Status.done => draft != null && item != null && draft.id == item.id
+        UploadStatus.done => draft != null && item != null && draft.id == item.id
             ? _ReviewForm(
                 key: ValueKey(u.key),
                 draft: draft,
@@ -574,7 +527,7 @@ class _AddScreenState extends State<AddScreen> {
 
   /// Rilegge il capo della riga [u] dall'armadio: dati nuovi se c'è ancora, «Eliminato» se non c'è più.
   /// Se la lettura non riesce la riga resta com'era.
-  Future<void> _reread(_Upload u) async {
+  Future<void> _reread(AddUpload u) async {
     final item = u.item;
     if (!mounted || item == null) return;
     final repository = WardrobeScope.of(context);
@@ -596,7 +549,7 @@ class _AddScreenState extends State<AddScreen> {
   }
 
   /// Apre la scheda del capo di una riga di «Fatto!» e, tornando, aggiorna la riga o la segna eliminata.
-  Future<void> _openDone(_Upload u) async {
+  Future<void> _openDone(AddUpload u) async {
     final item = u.item;
     if (item == null) return;
     final repository = WardrobeScope.of(context);
@@ -641,7 +594,7 @@ class _AddScreenState extends State<AddScreen> {
   }
 
   _ActionFooter _footer() => switch (_step) {
-        _Step.photo => _ActionFooter(
+        AddStep.photo => _ActionFooter(
             primaryLabel: 'Scatta foto',
             primaryIcon: Icons.photo_camera,
             onPrimary: _picking ? null : () => _pick(camera: true),
@@ -650,8 +603,8 @@ class _AddScreenState extends State<AddScreen> {
             onSecondary: _picking ? null : () => _pick(camera: false),
             busy: false,
           ),
-        _Step.review => _reviewFooter(),
-        _Step.done => _ActionFooter(
+        AddStep.review => _reviewFooter(),
+        AddStep.done => _ActionFooter(
             primaryLabel: 'Aggiungi altri capi',
             primaryIcon: Icons.add,
             onPrimary: () => setState(_reset),
@@ -665,8 +618,8 @@ class _AddScreenState extends State<AddScreen> {
   /// Finché il capo è in coda o si prepara le azioni sono disattivate.
   _ActionFooter _reviewFooter() {
     final saveLabel = _current >= _batch.length - 1 ? 'Salva' : 'Salva e continua';
-    return switch (_currentUpload?.status ?? _Status.queued) {
-      _Status.queued || _Status.analyzing => _ActionFooter(
+    return switch (_currentUpload?.status ?? UploadStatus.queued) {
+      UploadStatus.queued || UploadStatus.analyzing => _ActionFooter(
           primaryLabel: saveLabel,
           primaryIcon: null,
           onPrimary: null,
@@ -675,7 +628,7 @@ class _AddScreenState extends State<AddScreen> {
           onSecondary: _back,
           busy: false,
         ),
-      _Status.done => _ActionFooter(
+      UploadStatus.done => _ActionFooter(
           primaryLabel: saveLabel,
           primaryIcon: null,
           onPrimary: _name.text.trim().isEmpty ? null : _save,
@@ -756,7 +709,7 @@ class AddFlowProgress extends StatelessWidget {
 
 class _StepHeader extends StatelessWidget {
   const _StepHeader({required this.step});
-  final _Step step;
+  final AddStep step;
 
   @override
   Widget build(BuildContext context) {
@@ -1018,20 +971,20 @@ class _ActionFooter extends StatelessWidget {
 /// I capi tenuti in questo giro; un tocco apre la scheda del capo.
 class _DoneList extends StatelessWidget {
   const _DoneList({required this.uploads, required this.onOpen});
-  final List<_Upload> uploads;
-  final void Function(_Upload) onOpen;
+  final List<AddUpload> uploads;
+  final void Function(AddUpload) onOpen;
 
   @override
   Widget build(BuildContext context) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [for (final u in uploads) _UploadTile(u: u, onOpen: onOpen)],
+        children: [for (final u in uploads) AddUploadTile(u: u, onOpen: onOpen)],
       );
 }
 
-class _UploadTile extends StatelessWidget {
-  const _UploadTile({required this.u, required this.onOpen});
-  final _Upload u;
-  final void Function(_Upload) onOpen;
+class AddUploadTile extends StatelessWidget {
+  const AddUploadTile({required this.u, required this.onOpen});
+  final AddUpload u;
+  final void Function(AddUpload) onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -1042,15 +995,15 @@ class _UploadTile extends StatelessWidget {
     final argb = item != null ? item.dominantColor : u.dominantColor;
     Widget body;
     switch (u.status) {
-      case _Status.queued:
+      case UploadStatus.queued:
         body = Text('In coda…', style: TextStyle(color: muted));
-      case _Status.analyzing:
+      case UploadStatus.analyzing:
         body = const Row(children: [
           SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
           SizedBox(width: 8),
           Flexible(child: Text('Sto preparando la foto…')),
         ]);
-      case _Status.done:
+      case UploadStatus.done:
         body = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
