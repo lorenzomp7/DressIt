@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../feedback.dart';
-import '../item_description.dart';
 import '../models.dart';
 import '../photo_metadata.dart';
 import '../photo_quality.dart';
@@ -14,8 +13,10 @@ import '../reduced_motion.dart';
 import '../storage/photo_files.dart' as photo_files;
 import '../storage/local_wardrobe_repository.dart' show DeletedItem;
 import '../stylist/warmth_defaults.dart';
+import 'add/action_footer.dart';
 import 'add/add_flow_progress.dart';
 import 'add/add_upload.dart';
+import 'add/done_list.dart';
 import 'add/photo_picking.dart';
 import 'add/review_form.dart';
 import 'item.dart';
@@ -592,12 +593,12 @@ class _AddScreenState extends State<AddScreen> {
         style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
       ),
       const SizedBox(height: 16),
-      _DoneList(uploads: done, onOpen: _openDone),
+      AddDoneList(uploads: done, onOpen: _openDone),
     ];
   }
 
-  _ActionFooter _footer() => switch (_step) {
-        AddStep.photo => _ActionFooter(
+  AddActionFooter _footer() => switch (_step) {
+        AddStep.photo => AddActionFooter(
             primaryLabel: 'Scatta foto',
             primaryIcon: Icons.photo_camera,
             onPrimary: _picking ? null : () => _pick(camera: true),
@@ -607,7 +608,7 @@ class _AddScreenState extends State<AddScreen> {
             busy: false,
           ),
         AddStep.review => _reviewFooter(),
-        AddStep.done => _ActionFooter(
+        AddStep.done => AddActionFooter(
             primaryLabel: 'Aggiungi altri capi',
             primaryIcon: Icons.add,
             onPrimary: () => setState(_reset),
@@ -619,10 +620,10 @@ class _AddScreenState extends State<AddScreen> {
       };
 
   /// Finché il capo è in coda o si prepara le azioni sono disattivate.
-  _ActionFooter _reviewFooter() {
+  AddActionFooter _reviewFooter() {
     final saveLabel = _current >= _batch.length - 1 ? 'Salva' : 'Salva e continua';
     return switch (_currentUpload?.status ?? UploadStatus.queued) {
-      UploadStatus.queued || UploadStatus.analyzing => _ActionFooter(
+      UploadStatus.queued || UploadStatus.analyzing => AddActionFooter(
           primaryLabel: saveLabel,
           primaryIcon: null,
           onPrimary: null,
@@ -631,7 +632,7 @@ class _AddScreenState extends State<AddScreen> {
           onSecondary: _back,
           busy: false,
         ),
-      UploadStatus.done => _ActionFooter(
+      UploadStatus.done => AddActionFooter(
           primaryLabel: saveLabel,
           primaryIcon: null,
           onPrimary: _name.text.trim().isEmpty ? null : _save,
@@ -662,178 +663,5 @@ class _AddScreenState extends State<AddScreen> {
     );
     if (ok != true || !mounted) return;
     setState(_reset);
-  }
-}
-
-/// Pulsanti fissi in fondo alla schermata, sopra la tastiera: l'azione principale a destra.
-class _ActionFooter extends StatelessWidget {
-  const _ActionFooter({
-    required this.primaryLabel,
-    required this.primaryIcon,
-    required this.onPrimary,
-    required this.secondaryLabel,
-    required this.secondaryIcon,
-    required this.onSecondary,
-    required this.busy,
-  });
-  final String primaryLabel;
-  final IconData? primaryIcon;
-
-  /// null: pulsante disattivato.
-  final VoidCallback? onPrimary;
-
-  /// null: un solo pulsante.
-  final String? secondaryLabel;
-  final IconData? secondaryIcon;
-  final VoidCallback? onSecondary;
-
-  /// Operazione in corso: pulsanti disattivati e rotellina al posto del testo principale.
-  final bool busy;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final secondary = secondaryLabel;
-    final Widget primary = busy
-        ? const FilledButton(
-            onPressed: null,
-            child: SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2, semanticsLabel: 'Attendi'),
-            ),
-          )
-        : FilledButton.icon(
-            onPressed: onPrimary,
-            icon: primaryIcon == null ? null : Icon(primaryIcon),
-            label: Text(primaryLabel),
-          );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        border: Border(top: BorderSide(color: scheme.outline)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        child: Row(children: [
-          if (secondary != null) ...[
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: busy ? null : onSecondary,
-                icon: secondaryIcon == null ? null : Icon(secondaryIcon),
-                label: Text(secondary),
-              ),
-            ),
-            const SizedBox(width: 12),
-          ],
-          Expanded(child: primary),
-        ]),
-      ),
-    );
-  }
-}
-
-/// I capi tenuti in questo giro; un tocco apre la scheda del capo.
-class _DoneList extends StatelessWidget {
-  const _DoneList({required this.uploads, required this.onOpen});
-  final List<AddUpload> uploads;
-  final void Function(AddUpload) onOpen;
-
-  @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [for (final u in uploads) AddUploadTile(u: u, onOpen: onOpen)],
-      );
-}
-
-class AddUploadTile extends StatelessWidget {
-  const AddUploadTile({required this.u, required this.onOpen});
-  final AddUpload u;
-  final void Function(AddUpload) onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
-    final item = u.item;
-    // Il colore segnaposto del capo (rimesso dopo ogni salvataggio); prima del caricamento quello della foto.
-    final argb = item != null ? item.dominantColor : u.dominantColor;
-    Widget body;
-    switch (u.status) {
-      case UploadStatus.queued:
-        body = Text('In coda…', style: TextStyle(color: muted));
-      case UploadStatus.analyzing:
-        body = const Row(children: [
-          SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-          SizedBox(width: 8),
-          Flexible(child: Text('Sto preparando la foto…')),
-        ]);
-      case UploadStatus.done:
-        body = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              Icon(Icons.check_circle, size: 16, color: theme.colorScheme.primary),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(item!.name,
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w500)),
-              ),
-            ]),
-            if (u.removed)
-              Text('Eliminato dall\'armadio',
-                  maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: muted))
-            else
-              Text('${categoryLabel(item.category)} · ${item.colors.join(', ')}',
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: muted)),
-            const SizedBox(height: 4),
-            Wrap(spacing: 4, runSpacing: 4, children: [
-              for (final t in u.removed ? const <String>[] : item.tags.take(4))
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                  child: Text(t, style: const TextStyle(fontSize: 11)),
-                ),
-            ]),
-          ],
-        );
-    }
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: item == null || u.removed ? null : () => onOpen(u),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: ColoredBox(
-                  color: argb == null ? theme.colorScheme.surfaceContainerHighest : Color(argb),
-                  child: Image.memory(
-                    u.bytes,
-                    width: 80,
-                    height: 80,
-                    fit: BoxFit.cover,
-                    semanticLabel: item == null ? 'Foto del capo' : 'Foto: ${itemPhotoDescription(item)}',
-                    errorBuilder: (_, _, _) => const SizedBox(
-                      width: 80,
-                      height: 80,
-                      child: Icon(Icons.broken_image_outlined),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(child: body),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }
