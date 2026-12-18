@@ -81,7 +81,7 @@ void main() {
     expect(withoutV12Columns(await db.query('items')), rawItems);
     expect(await db.query('wear_history', orderBy: 'worn_on'), rawHistory);
     expect(await db.query('wear_weather'), isEmpty);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 13);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
   });
 
   test('una seconda apertura non cambia niente', () async {
@@ -101,7 +101,7 @@ void main() {
     ]);
     expect((await again.query('items')).length, 1);
     expect((await again.query('wear_history')).length, 2);
-    expect(Sqflite.firstIntValue(await again.rawQuery('PRAGMA user_version')), 13);
+    expect(Sqflite.firstIntValue(await again.rawQuery('PRAGMA user_version')), 14);
   });
 
   test('un\'installazione nuova ha lo stesso schema di un file 8 aggiornato', () async {

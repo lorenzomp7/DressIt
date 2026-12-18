@@ -193,7 +193,7 @@ void main() {
 
     expect(await snapshot(db), before);
     expect(await db.query('wishlist'), isEmpty);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 13);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
     expect(await db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
     expect(await db.rawQuery('PRAGMA integrity_check'), [
       {'integrity_check': 'ok'}

@@ -194,8 +194,8 @@ void main() {
     expect([item.priceCents, item.currency, item.purchasedOn], [5990, 'USD', '2026-03-01']);
   });
 
-  test('schema: versione 13', () {
-    expect(LocalDatabase.version, 13);
+  test('schema: versione 14', () {
+    expect(LocalDatabase.version, 14);
   });
 
   test('removeItem + restoreItem conservano «Non propormelo per ora»', () async {

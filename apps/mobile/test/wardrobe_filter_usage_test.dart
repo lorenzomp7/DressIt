@@ -254,8 +254,8 @@ void main() {
       expect(wardrobeUsageBadge(items.firstWhere((i) => i.id == 'b'), _now), isNull);
     });
 
-    test('lo schema non cambia: versione 13', () {
-      expect(LocalDatabase.version, 13);
+    test('lo schema non cambia: versione 14', () {
+      expect(LocalDatabase.version, 14);
     });
   });
 }

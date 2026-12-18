@@ -101,7 +101,7 @@ void main() {
     for (final table in newTables) {
       expect(await db.query(table), isEmpty, reason: table);
     }
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 13);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
   });
 
   test('una seconda apertura non cambia niente e non perde le righe nuove', () async {
@@ -127,7 +127,7 @@ void main() {
     expect((await again.query('capsules')).single['name'], 'Ufficio');
     expect((await again.query('capsule_items')).length, 1);
     expect((await again.query('items')).length, 1);
-    expect(Sqflite.firstIntValue(await again.rawQuery('PRAGMA user_version')), 13);
+    expect(Sqflite.firstIntValue(await again.rawQuery('PRAGMA user_version')), 14);
   });
 
   test('un\'installazione nuova ha lo stesso schema delle tabelle nuove di un file 12 aggiornato', () async {

@@ -31,8 +31,9 @@ class LocalDatabase {
   /// 10 = tabelle `stylist_proposals` e `stylist_proposal_items` (le ultime 20 proposte dello stylist);
   /// 11 = tabella `wishlist` (la lista dei desideri: le categorie che lo stylist ha detto mancare);
   /// 12 = colonne `items.love` («Quanto lo ami», 1-3) e `items.stored_until` (in magazzino fino a un giorno);
-  /// 13 = tabelle `capsules`, `capsule_items`, `trips` e `trip_packed` (capsule e valigia dei viaggi).
-  static const version = 13;
+  /// 13 = tabelle `capsules`, `capsule_items`, `trips` e `trip_packed` (capsule e valigia dei viaggi);
+  /// 14 = tabella `mismatch_rules` (coppie di capi o di tipi di capo da non abbinare).
+  static const version = 14;
 
   /// Le query devono funzionare con la SQLite di sistema del telefono più vecchio supportato:
   /// il minSdk dell'APK è 26 (tool/min_sdk.py, controllato dal workflow «App Android»): Android 8.0

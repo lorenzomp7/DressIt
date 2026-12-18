@@ -31,6 +31,7 @@ final List<Migration> migrations = [
   Migration(11, "wishlist (lista dei desideri)", _v11),
   Migration(12, "love e stored_until", _v12),
   Migration(13, "capsule e viaggi (valigia)", _v13),
+  Migration(14, "mismatch_rules (coppie da non abbinare)", _v14),
 ];
 
 /// Applica in ordine i passi da `from + 1` a `to`. [list] serve solo ai test.
@@ -326,6 +327,44 @@ Future<void> _v13(Database db) async {
           PRIMARY KEY (trip_id, item_id)
         )
       ''');
+}
+
+Future<void> _v14(Database db) async {
+  // Solo una tabella e indici nuovi, vuoti: nessun dato esistente cambia. Una regola dice che due capi
+  // (kind 'capo') o due tipi di capo (kind 'categoria': categoria + tipo, '' = tutta la categoria) non vanno
+  // abbinati. L'app salva sempre i lati in ordine (capo con id minore a sinistra; a sinistra la chiave
+  // «categoria:tipo» minore), così A+B e B+A sono la stessa regola e basta un indice unico. Se un capo viene
+  // cancellato le sue regole spariscono (ON DELETE CASCADE). Niente UPSERT né RETURNING (SQLite 3.18).
+  const categories = "('top','bottom','dress','outerwear','shoes','accessory','bag')";
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS mismatch_rules (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK (kind IN ('capo','categoria')),
+      item_a TEXT REFERENCES items(id) ON DELETE CASCADE,
+      item_b TEXT REFERENCES items(id) ON DELETE CASCADE,
+      category_a TEXT CHECK (category_a IS NULL OR category_a IN $categories),
+      subcategory_a TEXT NOT NULL DEFAULT '' CHECK (length(subcategory_a) <= 40),
+      category_b TEXT CHECK (category_b IS NULL OR category_b IN $categories),
+      subcategory_b TEXT NOT NULL DEFAULT '' CHECK (length(subcategory_b) <= 40),
+      created_at TEXT NOT NULL,
+      CHECK (
+        (kind = 'capo' AND item_a IS NOT NULL AND item_b IS NOT NULL AND item_a < item_b
+          AND category_a IS NULL AND category_b IS NULL AND subcategory_a = '' AND subcategory_b = '')
+        OR
+        (kind = 'categoria' AND item_a IS NULL AND item_b IS NULL
+          AND category_a IS NOT NULL AND category_b IS NOT NULL
+          AND (category_a || ':' || subcategory_a) < (category_b || ':' || subcategory_b))
+      )
+    )
+  ''');
+  await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS mismatch_rules_capo_idx '
+      "ON mismatch_rules (item_a, item_b) WHERE kind = 'capo'");
+  await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS mismatch_rules_categoria_idx '
+      'ON mismatch_rules (category_a, subcategory_a, category_b, subcategory_b) '
+      "WHERE kind = 'categoria'");
+  // Per la cancellazione a cascata dei capi (gli indici parziali non servono a «WHERE item_a = ?»).
+  await db.execute('CREATE INDEX IF NOT EXISTS mismatch_rules_item_a_idx ON mismatch_rules (item_a)');
+  await db.execute('CREATE INDEX IF NOT EXISTS mismatch_rules_item_b_idx ON mismatch_rules (item_b)');
 }
 
 /// Il database sul telefono è stato scritto da una versione di DressIt più recente di questa
