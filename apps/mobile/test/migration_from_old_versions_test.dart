@@ -1,5 +1,5 @@
 // Prova indipendente (QA): un file di una versione vecchia dello schema, costruito con le migrazioni vere
-// fino alla versione di partenza e riempito di dati sintetici, arriva alla 14 senza perdere nessuna riga
+// fino alla versione di partenza e riempito di dati sintetici, arriva alla 15 senza perdere nessuna riga
 // né colonna; la copia di sicurezza esiste, è una sola e contiene i dati vecchi.
 import 'dart:io';
 
@@ -144,7 +144,7 @@ void main() {
   Future<Database> readOnly(String file) =>
       databaseFactoryFfi.openDatabase(file, options: OpenDatabaseOptions(readOnly: true));
 
-  for (final from in [1, 2, 5, 9, 11, 12, 13]) {
+  for (final from in [1, 2, 5, 9, 11, 12, 13, 14]) {
     test('dalla versione $from alla ${LocalDatabase.version}: nessuna riga né colonna persa, copia sola e vecchia', () async {
       await writeVersion(from);
       final old = await readOnly(path);
@@ -169,18 +169,23 @@ void main() {
         {'integrity_check': 'ok'}
       ]);
 
-      // La copia c'è, è una sola, ed è il file com'era (versione e dati vecchi, niente tabella 14).
+      // La copia c'è, è una sola, ed è il file com'era (versione e dati vecchi, niente tabella 14 né colonne 15).
       final files = dir.listSync().map((e) => p.basename(e.path)).toSet();
       expect(files, {'dressit.db', preMigrationCopyName});
       final copy = await readOnly(copyPath());
       addTearDown(copy.close);
       expect(Sqflite.firstIntValue(await copy.rawQuery('PRAGMA user_version')), from);
       expect(await snapshot(copy), before);
-      expect(await hasTable(copy, 'mismatch_rules'), isFalse);
+      if (from < 14) expect(await hasTable(copy, 'mismatch_rules'), isFalse);
+      final copyColumns = [for (final c in await copy.rawQuery('PRAGMA table_info(items)')) c['name']];
+      expect(copyColumns, isNot(contains('ai_attributes')));
+      final newColumns = [for (final c in await db.rawQuery('PRAGMA table_info(items)')) c['name']];
+      expect(newColumns, containsAll(['brand', 'size', 'notes', 'care', 'ai_attributes', 'edited_fields']));
+      expect(await db.rawQuery("SELECT id FROM items WHERE edited_fields != '[]' OR ai_attributes IS NOT NULL OR brand IS NOT NULL"), isEmpty);
     });
   }
 
-  test('una nuova migrazione sostituisce la copia: dopo 12→14 e poi 13→14 resta solo quella più recente', () async {
+  test('una nuova migrazione sostituisce la copia: dopo 12→15 e poi 13→15 resta solo quella più recente', () async {
     await writeVersion(12);
     var database = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
     await (await database.instance).insert('settings', {'key': 'dopo', 'value': 'si'});
@@ -240,13 +245,13 @@ void main() {
   test('database nuovo di una versione: rifiutato, file identico byte per byte, nessuna copia, nuova apertura rifiuta ancora', () async {
     await writeVersion(13);
     final raw = await databaseFactoryFfi.openDatabase(path);
-    await raw.execute('PRAGMA user_version = 15');
+    await raw.execute('PRAGMA user_version = 16');
     await raw.close();
     final bytes = File(path).readAsBytesSync();
     for (var i = 0; i < 2; i++) {
       final database = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
       await expectLater(
-          database.instance, throwsA(isA<DatabaseTooNewException>().having((e) => e.found, 'found', 15)));
+          database.instance, throwsA(isA<DatabaseTooNewException>().having((e) => e.found, 'found', 16)));
       await database.close();
     }
     expect(File(path).readAsBytesSync(), bytes);

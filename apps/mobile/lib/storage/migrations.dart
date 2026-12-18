@@ -32,6 +32,7 @@ final List<Migration> migrations = [
   Migration(12, "love e stored_until", _v12),
   Migration(13, "capsule e viaggi (valigia)", _v13),
   Migration(14, "mismatch_rules (coppie da non abbinare)", _v14),
+  Migration(15, "marca, taglia, note, cura e provenienza AI", _v15),
 ];
 
 /// Applica in ordine i passi da `from + 1` a `to`. [list] serve solo ai test.
@@ -365,6 +366,26 @@ Future<void> _v14(Database db) async {
   // Per la cancellazione a cascata dei capi (gli indici parziali non servono a «WHERE item_a = ?»).
   await db.execute('CREATE INDEX IF NOT EXISTS mismatch_rules_item_a_idx ON mismatch_rules (item_a)');
   await db.execute('CREATE INDEX IF NOT EXISTS mismatch_rules_item_b_idx ON mismatch_rules (item_b)');
+}
+
+Future<void> _v15(Database db) async {
+  // Sei colonne nuove su items, solo ALTER TABLE ADD COLUMN (niente DROP, UPSERT, RETURNING né JSON1): i capi
+  // già salvati restano com'erano, con NULL (e '[]' per edited_fields). brand, size, notes e care sono i
+  // dettagli facoltativi del capo. ai_attributes è la proposta fatta dalla foto in «Aggiungi» (JSON), scritta
+  // una volta sola alla creazione del capo; edited_fields è l'elenco dei campi che l'utente ha poi corretto.
+  // Si controlla quali colonne esistono già, così ripetere il passo non fa danni.
+  final cols = await db.rawQuery('PRAGMA table_info(items)');
+  final names = {for (final c in cols) c['name']};
+  Future<void> add(String name, String definition) async {
+    if (!names.contains(name)) await db.execute('ALTER TABLE items ADD COLUMN $name $definition');
+  }
+
+  await add('brand', 'TEXT CHECK (brand IS NULL OR length(brand) <= 60)');
+  await add('size', 'TEXT CHECK (size IS NULL OR length(size) <= 20)');
+  await add('notes', 'TEXT CHECK (notes IS NULL OR length(notes) <= 500)');
+  await add('care', 'TEXT CHECK (care IS NULL OR length(care) <= 200)');
+  await add('ai_attributes', 'TEXT CHECK (ai_attributes IS NULL OR length(ai_attributes) <= 4000)');
+  await add('edited_fields', "TEXT NOT NULL DEFAULT '[]'");
 }
 
 /// Il database sul telefono è stato scritto da una versione di DressIt più recente di questa

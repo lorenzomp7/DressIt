@@ -1,3 +1,4 @@
+import '../ai/garment_labeler.dart' show GarmentSuggestion;
 import '../models.dart';
 import '../wear_weather.dart';
 
@@ -55,7 +56,9 @@ abstract class WardrobeRepository {
 
   /// Crea il capo o ne aggiorna gli attributi. Un capo già presente conserva created_at e lo storico.
   /// La foto ([imagePath], o [Item.imageUrl] se manca) si salva come nome del file se sta nella cartella delle foto.
-  Future<void> saveItem(Item item, {String? imagePath});
+  /// [suggestion] è la proposta dell'AI dalla foto: si scrive solo quando il capo viene creato, mai su un capo
+  /// già presente. A ogni salvataggio si aggiornano i campi che l'utente ha corretto rispetto a quella proposta.
+  Future<void> saveItem(Item item, {String? imagePath, GarmentSuggestion? suggestion});
 
   /// Cancella il capo, il suo storico (a cascata) e la sua foto se è nella cartella delle foto.
   /// false se il capo non esiste.
@@ -119,4 +122,23 @@ abstract class WardrobeRepository {
 
   /// Cancella la coppia con quell'id. true se c'era.
   Future<bool> deleteMismatchRule(String id);
+
+  /// Per ogni campo proposto dall'AI (categoria, tipo, colore): quante proposte ci sono state e quante
+  /// l'utente ha corretto. Solo i capi ancora nell'armadio che hanno una proposta; vuoto se nessuno.
+  Future<List<AiFieldCorrection>> aiCorrections();
+}
+
+/// Quante volte un campo proposto dall'AI è stato corretto: [field] è `category`, `subcategory` o `colour`.
+class AiFieldCorrection {
+  const AiFieldCorrection({required this.field, required this.proposed, required this.corrected});
+  final String field;
+
+  /// I capi per cui l'AI ha proposto questo campo.
+  final int proposed;
+
+  /// Quelli in cui l'utente poi l'ha cambiato.
+  final int corrected;
+
+  /// La quota corretta, in percentuale intera (0-100).
+  int get percent => proposed == 0 ? 0 : (corrected * 100 / proposed).round();
 }

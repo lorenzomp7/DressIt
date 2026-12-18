@@ -99,6 +99,22 @@ int? _tempLimit(Object? v) =>
   return (min, max);
 }
 
+/// Lunghezze massime di marca, taglia, note e cura del capo (anche nei vincoli del database).
+const maxBrandLength = 60;
+const maxSizeLength = 20;
+const maxNotesLength = 500;
+const maxCareLength = 200;
+
+/// Un dettaglio facoltativo del capo (marca, taglia, note, cura): testo senza spazi ai lati, null se vuoto o
+/// se non è testo, tagliato a [max] caratteri.
+String? normalizeDetail(Object? v, int max) {
+  if (v is! String) return null;
+  var t = v.trim();
+  if (t.isEmpty) return null;
+  if (t.length > max) t = t.substring(0, max).trimRight();
+  return t;
+}
+
 String categoryLabel(String c) => categoryLabels[c] ?? c;
 
 List<String> _strings(Object? v) => v is List ? v.map((e) => '$e').toList() : const [];
@@ -163,6 +179,10 @@ class Item {
     this.maxTempC,
     this.love,
     this.storedUntil,
+    this.brand,
+    this.size,
+    this.notes,
+    this.care,
   });
 
   final String id;
@@ -218,6 +238,13 @@ class Item {
   /// dello stylist; dopo rientra da solo. null = non è in magazzino.
   final String? storedUntil;
 
+  /// Marca, taglia, note e cura del capo: facoltativi (vuoto = null, testo senza spazi ai lati; al più
+  /// [maxBrandLength], [maxSizeLength], [maxNotesLength], [maxCareLength] caratteri). Restano sul telefono.
+  final String? brand;
+  final String? size;
+  final String? notes;
+  final String? care;
+
   /// true se il giorno [day] (YYYY-MM-DD) il capo è ancora in magazzino.
   bool storedOn(String day) {
     final until = storedUntil;
@@ -264,6 +291,10 @@ class Item {
         maxTempC: maxTempC,
         love: normalizeLove(j['love']),
         storedUntil: normalizeStoredUntil(j['storedUntil']),
+        brand: normalizeDetail(j['brand'], maxBrandLength),
+        size: normalizeDetail(j['size'], maxSizeLength),
+        notes: normalizeDetail(j['notes'], maxNotesLength),
+        care: normalizeDetail(j['care'], maxCareLength),
       );
 
   Item copyWith({
@@ -309,6 +340,10 @@ class Item {
         maxTempC: maxTempC,
         love: love,
         storedUntil: storedUntil,
+        brand: brand,
+        size: size,
+        notes: notes,
+        care: care,
       );
 
   /// Sostituisce «Quanto lo ami» (anche con null: [copyWith] non può azzerare). Fuori da 1-3 diventa null.
@@ -339,6 +374,10 @@ class Item {
         maxTempC: maxTempC,
         love: normalizeLove(value),
         storedUntil: storedUntil,
+        brand: brand,
+        size: size,
+        notes: notes,
+        care: care,
       );
 
   /// Sostituisce il giorno fino a cui il capo è in magazzino (anche con null per rimetterlo nell'armadio).
@@ -370,6 +409,10 @@ class Item {
         maxTempC: maxTempC,
         love: love,
         storedUntil: normalizeStoredUntil(day),
+        brand: brand,
+        size: size,
+        notes: notes,
+        care: care,
       );
 
   /// Lo stesso capo con un altro ultimo giorno indossato (in memoria, non si salva): lo usa la valigia per
@@ -401,6 +444,10 @@ class Item {
         maxTempC: maxTempC,
         love: love,
         storedUntil: storedUntil,
+        brand: brand,
+        size: size,
+        notes: notes,
+        care: care,
       );
 
   /// Sostituisce i limiti di temperatura (anche con null: [copyWith] non può azzerare). Valori fuori
@@ -434,6 +481,10 @@ class Item {
       maxTempC: max,
       love: love,
       storedUntil: storedUntil,
+      brand: brand,
+      size: size,
+      notes: notes,
+      care: care,
     );
   }
 
@@ -465,6 +516,44 @@ class Item {
         maxTempC: maxTempC,
         love: love,
         storedUntil: storedUntil,
+        brand: brand,
+        size: size,
+        notes: notes,
+        care: care,
+      );
+
+  /// Sostituisce marca, taglia, note e cura (anche con null o vuoto: [copyWith] non può azzerare).
+  Item withDetails({String? brand, String? size, String? notes, String? care}) => Item(
+        id: id,
+        imageUrl: imageUrl,
+        name: name,
+        category: category,
+        subcategory: subcategory,
+        colors: colors,
+        pattern: pattern,
+        material: material,
+        seasons: seasons,
+        formality: formality,
+        warmth: warmth,
+        tags: tags,
+        description: description,
+        lastWornAt: lastWornAt,
+        createdAt: createdAt,
+        dominantColor: dominantColor,
+        status: status,
+        wearCount: wearCount,
+        priceCents: priceCents,
+        currency: currency,
+        purchasedOn: purchasedOn,
+        pausedForStylist: pausedForStylist,
+        minTempC: minTempC,
+        maxTempC: maxTempC,
+        love: love,
+        storedUntil: storedUntil,
+        brand: normalizeDetail(brand, maxBrandLength),
+        size: normalizeDetail(size, maxSizeLength),
+        notes: normalizeDetail(notes, maxNotesLength),
+        care: normalizeDetail(care, maxCareLength),
       );
 
   /// Campi modificabili, come li manda «Salva modifiche» della scheda del capo.

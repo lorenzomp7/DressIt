@@ -98,7 +98,8 @@ GarmentSuggestion suggestFromLabels(List<ImageLabel> labels, {int? dominantColor
   final winner = clothingLabels[best.first.text]!;
   return GarmentSuggestion(
     category: winner.category,
-    subcategory: winner.subcategory,
+    // «Outerwear» non dice il tipo: senza tipo non c'è nessuna proposta da correggere.
+    subcategory: winner.subcategory.isEmpty ? null : winner.subcategory,
     colour: colour,
     labels: sortedLabels,
   );

@@ -1,8 +1,6 @@
 // Il lato Dart del plugin locale `packages/dressit_ai` (Kotlin, solo Android): etichette ML Kit delle foto e
 // Gemini Nano. Qui non c'è logica di vestiti, solo il canale; ogni errore diventa «nessun risultato», così
 // l'app funziona come prima (a mano e con le regole) anche senza il plugin o senza il servizio.
-import 'dart:typed_data';
-
 import 'package:flutter/services.dart';
 
 /// Un'etichetta riconosciuta da ML Kit sulla foto, con la sua confidenza (0-1).

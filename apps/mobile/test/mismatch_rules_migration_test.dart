@@ -168,7 +168,7 @@ void main() {
     final db = await database.instance;
     expect(await snapshot(db), expected);
     expect(await db.query('mismatch_rules'), isEmpty);
-    expect(await userVersion(db), 14);
+    expect(await userVersion(db), 15);
   });
 
   test('un file 12 arriva alla 14 (13 e 14 in fila): dati uguali, capsule e regole vuote', () async {
@@ -195,7 +195,7 @@ void main() {
     for (final table in ['capsules', 'capsule_items', 'trips', 'trip_packed', 'mismatch_rules']) {
       expect(await db.query(table), isEmpty, reason: table);
     }
-    expect(await userVersion(db), 14);
+    expect(await userVersion(db), 15);
   });
 
   test('un file 1 scritto a mano arriva alla 14: capi e storico uguali, tutte le tabelle nuove ci sono', () async {
@@ -215,7 +215,7 @@ void main() {
     ]);
     expect(await tableNames(db), containsAll(['settings', 'looks', 'look_plans', 'capsules', 'trips', 'mismatch_rules']));
     expect(await db.query('mismatch_rules'), isEmpty);
-    expect(await userVersion(db), 14);
+    expect(await userVersion(db), 15);
   });
 
   test('installazione nuova: stesso testo SQL di mismatch_rules e dei suoi indici di un file 13 aggiornato', () async {
@@ -250,7 +250,7 @@ void main() {
     final again = await second.instance;
     expect(await schemaOf(again), schema);
     expect((await again.query('mismatch_rules')).single['id'], 'r1');
-    expect(await userVersion(again), 14);
+    expect(await userVersion(again), 15);
   });
 
   group('vincoli di mismatch_rules', () {

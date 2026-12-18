@@ -6,13 +6,15 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
 
+import '../ai/edited_fields.dart';
+import '../ai/garment_labeler.dart' show GarmentSuggestion;
 import '../ids.dart';
 import '../models.dart';
 import '../wear_weather.dart';
 import 'local_database.dart';
 import 'wardrobe_repository.dart';
 
-export 'wardrobe_repository.dart' show DeletedItem, WardrobeRepository;
+export 'wardrobe_repository.dart' show AiFieldCorrection, DeletedItem, WardrobeRepository;
 
 class _ItemSnapshot {
   _ItemSnapshot(this.row, this.wearDays, this.lookLinks, this.capsuleIds, this.packedTripIds, this.mismatchRules);
@@ -96,7 +98,7 @@ class LocalWardrobeRepository implements WardrobeRepository {
   /// niente INSERT OR REPLACE, che cancellerebbe la riga e con lei (a cascata) i giorni indossati.
   /// La foto ([imagePath], o [Item.imageUrl] se manca) si salva come nome del file se sta nella cartella delle foto.
   @override
-  Future<void> saveItem(Item item, {String? imagePath}) async {
+  Future<void> saveItem(Item item, {String? imagePath, GarmentSuggestion? suggestion}) async {
     final stored = await _storedPhoto(imagePath ?? item.imageUrl);
     final db = await database.instance;
     final row = _toRow(item, imagePath: stored);
@@ -105,8 +107,60 @@ class LocalWardrobeRepository implements WardrobeRepository {
       ..remove('created_at');
     await db.transaction<void>((txn) async {
       final updated = await txn.update('items', changes, where: 'id = ?', whereArgs: [item.id]);
-      if (updated == 0) await txn.insert('items', row);
+      if (updated == 0) {
+        // La proposta dell'AI si scrive solo qui, alla creazione: un capo già presente non la riceve mai.
+        await txn.insert('items', {
+          ...row,
+          if (suggestion != null) 'ai_attributes': jsonEncode(suggestion.toAiAttributes()),
+        });
+      }
+      // I campi corretti si ricalcolano a ogni salvataggio rispetto alla proposta originale (che non cambia).
+      final rows = await txn.query('items', columns: ['ai_attributes'], where: 'id = ?', whereArgs: [item.id], limit: 1);
+      final ai = _decodeAi(rows.isEmpty ? null : rows.first['ai_attributes']);
+      if (ai != null) {
+        await txn.update('items', {'edited_fields': jsonEncode(editedFieldsFor(ai, item))},
+            where: 'id = ?', whereArgs: [item.id]);
+      }
     });
+  }
+
+  static Map<String, Object?>? _decodeAi(Object? raw) {
+    if (raw is! String || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map ? Map<String, Object?>.from(decoded) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<List<AiFieldCorrection>> aiCorrections() async {
+    final db = await database.instance;
+    final rows = await db.query('items',
+        columns: ['ai_attributes', 'edited_fields'], where: 'ai_attributes IS NOT NULL');
+    const fields = ['category', 'subcategory', 'colour'];
+    final proposed = {for (final f in fields) f: 0};
+    final corrected = {for (final f in fields) f: 0};
+    for (final row in rows) {
+      final ai = _decodeAi(row['ai_attributes']);
+      if (ai == null) continue;
+      List<String> edited;
+      try {
+        edited = _list(row['edited_fields']);
+      } catch (_) {
+        edited = const [];
+      }
+      for (final f in fields) {
+        if (ai[f] is! String) continue;
+        proposed[f] = proposed[f]! + 1;
+        if (edited.contains(f)) corrected[f] = corrected[f]! + 1;
+      }
+    }
+    return [
+      for (final f in fields)
+        if (proposed[f]! > 0) AiFieldCorrection(field: f, proposed: proposed[f]!, corrected: corrected[f]!),
+    ];
   }
 
   /// Cancella il capo, il suo storico (a cascata) e la sua foto se è nella cartella delle foto.
@@ -651,6 +705,10 @@ class LocalWardrobeRepository implements WardrobeRepository {
         'max_temp_c': item.maxTempC,
         'love': normalizeLove(item.love),
         'stored_until': normalizeStoredUntil(item.storedUntil),
+        'brand': normalizeDetail(item.brand, maxBrandLength),
+        'size': normalizeDetail(item.size, maxSizeLength),
+        'notes': normalizeDetail(item.notes, maxNotesLength),
+        'care': normalizeDetail(item.care, maxCareLength),
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       };
 
@@ -687,6 +745,10 @@ class LocalWardrobeRepository implements WardrobeRepository {
         maxTempC: maxTempC,
         love: normalizeLove(row['love']),
         storedUntil: normalizeStoredUntil(row['stored_until']),
+        brand: normalizeDetail(row['brand'], maxBrandLength),
+        size: normalizeDetail(row['size'], maxSizeLength),
+        notes: normalizeDetail(row['notes'], maxNotesLength),
+        care: normalizeDetail(row['care'], maxCareLength),
       );
 
   static List<String> _list(Object? value) {

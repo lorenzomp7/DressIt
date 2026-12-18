@@ -88,10 +88,10 @@ void main() {
     expect(await weatherRows(), isEmpty);
   });
 
-  test('lo schema resta alla versione 14', () async {
+  test('lo schema è alla versione 15', () async {
     final db = await database.instance;
     final rows = await db.rawQuery('PRAGMA user_version');
-    expect(rows.single.values.single, 14);
-    expect(LocalDatabase.version, 14);
+    expect(rows.single.values.single, 15);
+    expect(LocalDatabase.version, 15);
   });
 }

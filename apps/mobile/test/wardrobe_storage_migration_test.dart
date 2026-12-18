@@ -106,7 +106,7 @@ void main() {
     final database = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
     addTearDown(database.close);
     final db = await database.instance;
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 15);
     expect(await db.query('wear_history'), expectedWear);
 
     final rows = await db.query('items');
@@ -114,6 +114,11 @@ void main() {
     final row = Map<String, Object?>.of(rows.single);
     expect(row.remove('love'), isNull);
     expect(row.remove('stored_until'), isNull);
+    // Le colonne della 15 (ai_fields_migration_test.dart) partono vuote.
+    for (final c in ['brand', 'size', 'notes', 'care', 'ai_attributes']) {
+      expect(row.remove(c), isNull, reason: c);
+    }
+    expect(row.remove('edited_fields'), '[]');
     expect(row, expectedItems.single);
 
     // L'app legge il capo come prima, senza valori nuovi.
@@ -155,7 +160,7 @@ void main() {
     final database = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
     addTearDown(database.close);
     final db = await database.instance;
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 15);
     expect((await db.query('items')).single['love'], 2);
   });
 

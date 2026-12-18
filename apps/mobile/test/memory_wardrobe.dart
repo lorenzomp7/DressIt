@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:dressit/ai/edited_fields.dart';
+import 'package:dressit/ai/garment_labeler.dart';
 import 'package:dressit/models.dart';
 import 'package:dressit/storage/wardrobe_repository.dart';
 import 'package:dressit/wear_weather.dart';
@@ -81,6 +83,10 @@ class MemoryWardrobe implements WardrobeRepository {
       maxTempC: item.maxTempC,
       love: item.love,
       storedUntil: item.storedUntil,
+      brand: item.brand,
+      size: item.size,
+      notes: item.notes,
+      care: item.care,
     );
   }
 
@@ -92,13 +98,42 @@ class MemoryWardrobe implements WardrobeRepository {
   }
 
   @override
-  Future<void> saveItem(Item item, {String? imagePath}) async {
+  Future<void> saveItem(Item item, {String? imagePath, GarmentSuggestion? suggestion}) async {
     saveCalls++;
     final gate = saveGate;
     if (gate != null) await gate.future;
     if (failSave) throw StateError('salvataggio non riuscito');
     savedImagePaths.add(imagePath);
+    // Come il database: la proposta dell'AI si scrive solo alla creazione; i campi corretti si ricalcolano sempre.
+    final isNew = !items.containsKey(item.id);
+    if (isNew && suggestion != null) aiAttributes[item.id] = suggestion.toAiAttributes();
+    suggestions.add(suggestion);
+    final ai = aiAttributes[item.id];
+    if (ai != null) editedFields[item.id] = editedFieldsFor(ai, item);
     items[item.id] = item.copyWith(imageUrl: imagePath ?? item.imageUrl);
+  }
+
+  /// La proposta dell'AI salvata per capo (come la colonna ai_attributes) e i campi corretti (edited_fields).
+  final Map<String, Map<String, Object?>> aiAttributes = {};
+  final Map<String, List<String>> editedFields = {};
+
+  /// La proposta passata a ogni saveItem riuscito, nell'ordine (null se non c'era).
+  final List<GarmentSuggestion?> suggestions = [];
+
+  @override
+  Future<List<AiFieldCorrection>> aiCorrections() async {
+    const fields = ['category', 'subcategory', 'colour'];
+    final result = <AiFieldCorrection>[];
+    for (final f in fields) {
+      var proposed = 0, corrected = 0;
+      for (final entry in aiAttributes.entries) {
+        if (!items.containsKey(entry.key) || entry.value[f] is! String) continue;
+        proposed++;
+        if ((editedFields[entry.key] ?? const []).contains(f)) corrected++;
+      }
+      if (proposed > 0) result.add(AiFieldCorrection(field: f, proposed: proposed, corrected: corrected));
+    }
+    return result;
   }
 
   @override

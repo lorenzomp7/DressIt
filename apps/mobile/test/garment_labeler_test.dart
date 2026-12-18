@@ -41,6 +41,13 @@ void main() {
     expect([for (final l in s.labels) l.text], ['Jeans']);
   });
 
+  test('Outerwear dà la categoria ma nessun tipo', () {
+    final s = suggestFromLabels(_l({'Outerwear': 0.8}));
+    expect(s.category, 'outerwear');
+    expect(s.subcategory, isNull);
+    expect(s.toAiAttributes().containsKey('subcategory'), isFalse);
+  });
+
   test('Sneakers e Shoe: vince la più specifica anche con confidenza minore', () {
     final s = suggestFromLabels(_l({'Shoe': 0.97, 'Sneakers': 0.6}));
     expect(s.category, 'shoes');

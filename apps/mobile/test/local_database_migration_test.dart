@@ -45,10 +45,15 @@ String collapse(String sql) => sql.replaceAll(RegExp(r'\s+'), ' ').trim();
 /// Tutti gli oggetti dello schema (tabelle e indici), con il testo SQL.
 /// Le righe di `items` senza le colonne della versione 12 (`love`, `stored_until`) quando sono NULL: i test
 /// delle migrazioni vecchie confrontano i capi com'erano, e la versione 12 li lascia senza quei valori
-/// (lo controlla wardrobe_storage_migration_test.dart).
+/// (lo controlla wardrobe_storage_migration_test.dart). Lo stesso per le colonne della versione 15 (`brand`,
+/// `size`, `notes`, `care`, `ai_attributes` NULL ed `edited_fields` '[]': lo controlla ai_fields_migration_test.dart).
 List<Map<String, Object?>> withoutV12Columns(List<Map<String, Object?>> rows) => [
       for (final row in rows)
-        {...row}..removeWhere((key, value) => (key == 'love' || key == 'stored_until') && value == null),
+        {...row}..removeWhere((key, value) =>
+            ((key == 'love' || key == 'stored_until' || key == 'brand' || key == 'size' || key == 'notes' ||
+                    key == 'care' || key == 'ai_attributes') &&
+                value == null) ||
+            (key == 'edited_fields' && value == '[]')),
     ];
 
 Future<List<String>> schemaOf(Database db) async {
@@ -224,7 +229,7 @@ void main() {
     final db = await database.instance;
     expect(await snapshot(db), expected);
     expect((await db.query('items')).single['status'], 'prestato');
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 15);
   });
 
   test('i vincoli di prezzo, valuta e data d\'acquisto', () async {
@@ -254,7 +259,7 @@ void main() {
     var db = await database.instance;
     var row = (await db.query('items')).single;
     expect([row['price_cents'], row['currency'], row['purchased_on']], [4200, 'EUR', null]);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 15);
     await database.close();
 
     // Tutte e tre già presenti ma user_version ancora 4.
@@ -266,7 +271,7 @@ void main() {
     db = await database.instance;
     row = (await db.query('items')).single;
     expect(row['price_cents'], 4200);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 15);
   });
 
   /// Un file della versione 3 (look compresi) con un capo, lo storico, una scelta e un look.
@@ -330,8 +335,8 @@ void main() {
         'look_items': await db.query('look_items', orderBy: 'look_id, position'),
       };
 
-  test('la versione dello schema è 14', () {
-    expect(LocalDatabase.version, 14);
+  test('la versione dello schema è 15', () {
+    expect(LocalDatabase.version, 15);
   });
 
   test('un file della versione 3 arriva alla 4: dati uguali, status disponibile, vincolo attivo, riapertura invariata',
@@ -344,7 +349,7 @@ void main() {
     var database = LocalDatabase(factory: databaseFactoryFfi, databasePath: path);
     var db = await database.instance;
     expect(await snapshotAll(db), expected);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 15);
     expect((await db.query('items')).single['status'], 'disponibile');
 
     // Il vincolo CHECK rifiuta uno stato sconosciuto; quelli validi passano.
@@ -375,7 +380,7 @@ void main() {
     addTearDown(database.close);
     final db = await database.instance;
     expect((await db.query('items')).single['status'], 'disponibile');
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 15);
   });
 
   test('un file della versione 1 arriva alla 4: dati uguali, settings, look e status', () async {
@@ -389,7 +394,7 @@ void main() {
     final db = await database.instance;
 
     expect(await snapshot(db), expected);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 15);
     expect(await db.query('settings'), isEmpty);
     expect(await db.query('looks'), isEmpty);
     expect(await db.query('look_items'), isEmpty);
@@ -425,7 +430,7 @@ void main() {
 
     expect(await snapshotWithSettings(db), expected);
     expect((await db.query('settings')).single['value'], 'citta');
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 15);
     final schema = await schemaOf(db);
     for (final name in ['table|looks|looks|', 'table|look_items|look_items|', 'index|looks_list_idx|looks|',
         'index|look_items_unique_item_idx|look_items|', 'index|look_items_item_idx|look_items|']) {
@@ -496,7 +501,7 @@ void main() {
     expect((await db.query('items')).single['name'], 'Maglione di prova');
     expect((await db.query('wear_history')).map((r) => r['worn_on']), ['2026-11-20', '2026-12-02']);
     expect(await db.query('settings'), isEmpty);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 15);
     // La tabella funziona.
     await db.insert('settings', {'key': 'weather.source', 'value': 'citta'});
     expect((await db.query('settings')).single['value'], 'citta');
@@ -519,7 +524,7 @@ void main() {
     expect(await db.query('settings'), [
       {'key': 'weather.source', 'value': 'nessuna'},
     ]);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 15);
   });
 
   test('un\'installazione nuova ha lo stesso schema di una aggiornata', () async {
@@ -536,7 +541,7 @@ void main() {
     expect(freshSchema, contains(startsWith('table|settings|settings|')));
     expect(freshSchema, contains(startsWith('table|looks|looks|')));
     expect(freshSchema.firstWhere((s) => s.startsWith('table|items|')), contains('status TEXT NOT NULL'));
-    expect(Sqflite.firstIntValue(await (await fresh.instance).rawQuery('PRAGMA user_version')), 14);
+    expect(Sqflite.firstIntValue(await (await fresh.instance).rawQuery('PRAGMA user_version')), 15);
   });
 
   test('settings ha chiave primaria e valore obbligatorio', () async {
@@ -628,7 +633,7 @@ void main() {
     expect(await db.query('looks'), rawLooks);
     expect(await db.query('style_votes'), isEmpty);
     expect(await db.query('style_vote_reasons'), isEmpty);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 15);
     final schema = await schemaOf(db);
     for (final name in ['table|style_votes|style_votes|', 'table|style_vote_reasons|style_vote_reasons|',
         'index|style_votes_day_idx|style_votes|', 'index|style_votes_look_idx|style_votes|']) {
@@ -642,7 +647,7 @@ void main() {
     addTearDown(database.close);
     final db = await database.instance;
     expect((await db.query('items')).single['stylist_paused'], 1);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 15);
     expect(await db.query('style_votes'), isEmpty);
   });
 

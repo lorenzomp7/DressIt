@@ -93,7 +93,7 @@ void main() {
     expect(await db.query('wear_weather'), rawWeather);
     expect(await db.query('stylist_proposals'), isEmpty);
     expect(await db.query('stylist_proposal_items'), isEmpty);
-    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 14);
+    expect(Sqflite.firstIntValue(await db.rawQuery('PRAGMA user_version')), 15);
   });
 
   test('una seconda apertura non cambia niente', () async {
@@ -121,7 +121,7 @@ void main() {
     expect((await again.query('stylist_proposals')).length, 1);
     expect((await again.query('stylist_proposal_items')).length, 1);
     expect((await again.query('items')).length, 1);
-    expect(Sqflite.firstIntValue(await again.rawQuery('PRAGMA user_version')), 14);
+    expect(Sqflite.firstIntValue(await again.rawQuery('PRAGMA user_version')), 15);
   });
 
   test('un\'installazione nuova ha lo stesso schema delle proposte di un file 9 aggiornato', () async {
