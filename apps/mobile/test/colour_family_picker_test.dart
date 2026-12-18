@@ -70,7 +70,7 @@ void main() {
     final colours = await _pumpForm(tester, _noColours(dominant: _redPhoto));
     expect(find.text('COLORE PRINCIPALE'), findsOneWidget);
     expect(find.textContaining('Dalla foto: rosso'), findsOneWidget);
-    expect(tester.getSemantics(_dot('rosso')), _dotSemantics('rosso', selected: true));
+    expect(tester.getSemantics(_dot('rosso')), _dotSemantics('rosso', selected: false));
     expect(tester.getSemantics(_dot('blu')), _dotSemantics('blu', selected: false));
     expect(colours.text, isEmpty);
     handle.dispose();
@@ -123,6 +123,26 @@ void main() {
     await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
     await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
     await expectLater(tester, meetsGuideline(textContrastGuideline));
+    handle.dispose();
+  });
+
+  testWidgets('la spunta ha contrasto almeno 3:1 con ogni colore (bianco o nero, il migliore)', (tester) async {
+    double contrast(Color a, Color b) {
+      final l1 = a.computeLuminance(), l2 = b.computeLuminance();
+      return (l1 > l2 ? l1 + 0.05 : l2 + 0.05) / (l1 > l2 ? l2 + 0.05 : l1 + 0.05);
+    }
+
+    for (final family in ColourFamily.values) {
+      await _pumpForm(tester, _noColours(), colours: family.label);
+      final tick = tester.widget<Icon>(find.descendant(of: find.byTooltip(family.label), matching: find.byIcon(Icons.check)));
+      expect(contrast(tick.color!, Color(family.argb)), greaterThanOrEqualTo(3), reason: family.label);
+    }
+  });
+
+  testWidgets('semantica: «selezionato» solo per il colore salvato, non per il suggerimento dalla foto', (tester) async {
+    final handle = tester.ensureSemantics();
+    await _pumpForm(tester, _noColours(dominant: _redPhoto));
+    expect(tester.getSemantics(_dot('rosso')), _dotSemantics('rosso', selected: false));
     handle.dispose();
   });
 

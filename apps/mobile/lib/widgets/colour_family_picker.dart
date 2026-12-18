@@ -40,7 +40,8 @@ class ColourFamilyPicker extends StatelessWidget {
               for (final family in ColourFamily.values)
                 _Dot(
                   family: family,
-                  selected: now?.family == family,
+                  highlighted: now?.family == family,
+                  selected: now?.family == family && now?.source == ColourSource.testo,
                   onTap: enabled ? () => onSelected(family) : null,
                 ),
             ]),
@@ -56,16 +57,19 @@ class ColourFamilyPicker extends StatelessWidget {
 }
 
 class _Dot extends StatelessWidget {
-  const _Dot({required this.family, required this.selected, required this.onTap});
+  const _Dot({required this.family, required this.highlighted, required this.selected, required this.onTap});
   final ColourFamily family;
+
+  /// Evidenziato a vista (anche il suggerimento dalla foto); [selected] vale per il lettore di schermo solo se salvato.
+  final bool highlighted;
   final bool selected;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final color = Color(family.argb);
-    // Spunta a contrasto con il colore del tondino.
-    final tick = color.computeLuminance() > 0.5 ? Colors.black : Colors.white;
+    // Spunta a contrasto con il colore del tondino: bianco o nero, il più contrastato (soglia di luminanza ~0,18).
+    final tick = color.computeLuminance() > 0.179 ? Colors.black : Colors.white;
     return Semantics(
       button: true,
       selected: selected,
@@ -89,9 +93,9 @@ class _Dot extends StatelessWidget {
                   color: color,
                   shape: BoxShape.circle,
                   // Il bordo serve per bianco e beige su sfondo chiaro.
-                  border: Border.all(color: Theme.of(context).colorScheme.outline, width: selected ? 3 : 1),
+                  border: Border.all(color: Theme.of(context).colorScheme.outline, width: highlighted ? 3 : 1),
                 ),
-                child: selected ? Icon(Icons.check, size: 18, color: tick) : null,
+                child: highlighted ? Icon(Icons.check, size: 18, color: tick) : null,
               ),
             ),
           ),
