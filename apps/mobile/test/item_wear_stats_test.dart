@@ -44,7 +44,7 @@ void main() {
 
   testWidgets('dopo «Salva modifiche» la riga resta corretta', (tester) async {
     final w = _wardrobe()..wear['1'] = {'2026-12-11', '2026-12-05', '2026-12-01'};
-    tester.view.physicalSize = const Size(800, 3200);
+    tester.view.physicalSize = const Size(800, 4200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(_screen(w));

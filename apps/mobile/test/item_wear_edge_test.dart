@@ -44,7 +44,7 @@ void main() {
   });
 
   testWidgets('capo archiviato con storico: la riga si vede e «Salva modifiche» non la perde', (tester) async {
-    tester.view.physicalSize = const Size(800, 3200);
+    tester.view.physicalSize = const Size(800, 4200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final w = _wardrobe({'status': 'archiviato'})..wear['1'] = {'2026-12-11', '2026-12-01'};

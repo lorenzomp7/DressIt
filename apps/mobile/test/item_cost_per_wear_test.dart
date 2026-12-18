@@ -26,7 +26,7 @@ Map<String, Set<String>> _days(int n) => {
 Finder _field(String hint) => find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == hint);
 
 void _tall(WidgetTester tester) {
-  tester.view.physicalSize = const Size(800, 3200);
+  tester.view.physicalSize = const Size(800, 4200);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 }

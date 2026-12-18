@@ -224,7 +224,7 @@ void main() {
 
     testWidgets('salvataggio riuscito ma lista illeggibile dopo: «Salvato», senza errore e senza sezione',
         (tester) async {
-      tester.view.physicalSize = const Size(800, 3200);
+      tester.view.physicalSize = const Size(800, 4200);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final w = small();
@@ -240,7 +240,7 @@ void main() {
     });
 
     testWidgets('orfano in scheda: «Si abbina in 1 look» al singolare comporta il testo atteso', (tester) async {
-      tester.view.physicalSize = const Size(800, 3200);
+      tester.view.physicalSize = const Size(800, 4200);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(WardrobeScope.scope(small(), child: const MaterialApp(home: ItemScreen(itemId: 'b1'))));
