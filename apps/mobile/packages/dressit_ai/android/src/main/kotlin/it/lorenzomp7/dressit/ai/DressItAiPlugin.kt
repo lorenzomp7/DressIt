@@ -1,9 +1,11 @@
 package it.lorenzomp7.dressit.ai
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
 import com.google.mlkit.genai.prompt.GenerateContentRequest
+import com.google.mlkit.genai.prompt.GenerativeModel
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.genai.prompt.java.GenerativeModelFutures
@@ -15,6 +17,8 @@ import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * AI sul telefono per DressIt, dietro il canale `it.lorenzomp7.dressit/ai` (il lato Dart è lib/ai/ai_channel.dart).
@@ -33,6 +37,8 @@ class DressItAiPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private var channel: MethodChannel? = null
     private var labeler: ImageLabeler? = null
     private var generativeModel: GenerativeModelFutures? = null
+    private var rawModel: GenerativeModel? = null
+    private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val mainExecutor = Executor { runnable -> mainHandler.post(runnable) }
 
@@ -49,7 +55,14 @@ class DressItAiPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             // Niente da chiudere o già chiuso.
         }
         labeler = null
+        try {
+            rawModel?.close()
+        } catch (_: Exception) {
+            // Niente da chiudere o già chiuso.
+        }
+        rawModel = null
         generativeModel = null
+        worker.shutdown()
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -73,27 +86,61 @@ class DressItAiPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             result.error("bad_args", "Foto mancante.", null)
             return
         }
-        try {
-            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            if (bitmap == null) {
-                result.error("bad_image", "Foto non leggibile.", null)
-                return
-            }
+        val client = try {
             labelerClient()
-                .process(InputImage.fromBitmap(bitmap, 0))
-                .addOnSuccessListener { labels ->
-                    result.success(labels.map { mapOf("label" to it.text, "confidence" to it.confidence.toDouble()) })
-                }
-                .addOnFailureListener { error ->
-                    result.error("label_failed", error.javaClass.simpleName, null)
-                }
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
             result.error("label_failed", error.javaClass.simpleName, null)
+            return
+        }
+        // La decodifica è pesante: va su un thread di lavoro; la risposta torna sempre sul thread principale.
+        worker.execute {
+            var bitmap: Bitmap? = null
+            try {
+                bitmap = decodeScaled(bytes)
+                if (bitmap == null) {
+                    mainHandler.post { result.error("bad_image", "Foto non leggibile.", null) }
+                    return@execute
+                }
+                val image = InputImage.fromBitmap(bitmap, 0)
+                val decoded = bitmap
+                client.process(image)
+                    .addOnSuccessListener(mainExecutor) { labels ->
+                        decoded.recycle()
+                        result.success(labels.map { mapOf("label" to it.text, "confidence" to it.confidence.toDouble()) })
+                    }
+                    .addOnFailureListener(mainExecutor) { error ->
+                        decoded.recycle()
+                        result.error("label_failed", error.javaClass.simpleName, null)
+                    }
+            } catch (error: Throwable) {
+                // Anche OutOfMemoryError: il lato Dart la tratta come «nessuna proposta».
+                bitmap?.recycle()
+                val name = error.javaClass.simpleName
+                mainHandler.post { result.error("label_failed", name, null) }
+            }
         }
     }
 
+    /** Decodifica la foto con il lato lungo al più ~[MAX_SIDE] px (campionamento a potenze di 2). */
+    private fun decodeScaled(bytes: ByteArray): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        var longSide = maxOf(bounds.outWidth, bounds.outHeight)
+        while (longSide / 2 >= MAX_SIDE) {
+            sample *= 2
+            longSide /= 2
+        }
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    }
+
     private fun model(): GenerativeModelFutures =
-        generativeModel ?: GenerativeModelFutures.from(Generation.getClient()).also { generativeModel = it }
+        generativeModel ?: run {
+            val raw = Generation.getClient()
+            rawModel = raw
+            GenerativeModelFutures.from(raw).also { generativeModel = it }
+        }
 
     private fun nanoStatus(result: MethodChannel.Result) {
         try {
@@ -120,10 +167,7 @@ class DressItAiPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             return
         }
         try {
-            val request = GenerateContentRequest.Builder(TextPart(prompt))
-                .setTemperature(NANO_TEMPERATURE)
-                .setMaxOutputTokens(NANO_MAX_TOKENS)
-                .build()
+            val request = GenerateContentRequest.Builder(TextPart(prompt)).build()
             val future = model().generateContent(request)
             future.addListener(
                 {
@@ -143,7 +187,6 @@ class DressItAiPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private companion object {
         const val CHANNEL = "it.lorenzomp7.dressit/ai"
         const val CONFIDENCE_THRESHOLD = 0.5f
-        const val NANO_TEMPERATURE = 0.4f
-        const val NANO_MAX_TOKENS = 120
+        const val MAX_SIDE = 1024
     }
 }

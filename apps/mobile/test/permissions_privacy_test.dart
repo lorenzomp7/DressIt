@@ -166,6 +166,7 @@ void main() {
   test('finché pubspec.yaml e tool/prepara_android.sh non hanno Google Sign-In e Drive, backup e Drive sono «in arrivo» nell\'informativa; l\'AI è arrivata e non lo è più', () {
     final sources = [
       File('pubspec.yaml').readAsStringSync(),
+      File('packages/dressit_ai/android/build.gradle.kts').readAsStringSync(),
       if (File('tool/prepara_android.sh').existsSync()) File('tool/prepara_android.sh').readAsStringSync(),
     ].map((s) => s.toLowerCase());
     final markers = ['google_sign_in', 'googleapis', 'play-services-auth'];
@@ -243,11 +244,43 @@ void main() {
         .readAsStringSync();
     final kotlinCode = kotlin.split('\n').where((l) => !l.trimLeft().startsWith('*') && !l.trimLeft().startsWith('/*') && !l.trimLeft().startsWith('//')).join('\n');
     expect(kotlinCode, isNot(contains('.download(')));
+    // Richiesta minima (meno rischio di compilazione): niente setter di temperatura o token; il tetto è in Dart.
+    expect(kotlinCode, contains('GenerateContentRequest.Builder(TextPart(prompt)).build()'));
+    expect(kotlinCode, isNot(contains('setTemperature')));
+    expect(kotlinCode, isNot(contains('setMaxOutputTokens')));
+    // Il modello di Gemini Nano si conserva e si chiude come il riconoscitore.
+    expect(kotlinCode, contains('rawModel?.close()'));
+    // Foto ridotta, bitmap liberato, errori anche di memoria, lavoro fuori dal thread principale.
+    expect(kotlinCode, contains('inSampleSize'));
+    expect(kotlinCode, contains('recycle()'));
+    expect(kotlinCode, contains('catch (error: Throwable)'));
+    expect(kotlinCode, contains('worker.execute'));
     expect(kotlinCode, isNot(contains('Log.')));
     final pubspec = File('packages/dressit_ai/pubspec.yaml').readAsStringSync();
     expect(pubspec, contains('package: it.lorenzomp7.dressit.ai'));
     expect(pubspec, contains('pluginClass: DressItAiPlugin'));
     expect(File('packages/dressit_ai/android/src/main/AndroidManifest.xml').readAsStringSync(),
         isNot(contains('uses-permission')));
+  });
+
+  test('la home del sito non dice «in arrivo» per l\'AI già presente; restano in arrivo backup e regole «Non abbinare»', () {
+    final home = File('../../site/index.html').readAsStringSync();
+    expect(home, isNot(contains('In arrivo: il riconoscimento')));
+    expect(home, isNot(contains('In arrivo: ML Kit')));
+    expect(home, isNot(contains('In arrivo: il riconoscimento delle immagini')));
+    expect(home, isNot(contains('Coming: automatic recognition')));
+    expect(home, isNot(contains('Coming: image recognition')));
+    expect(home, isNot(contains('(ML Kit, Gemini Nano) arrivano')));
+    expect(home, isNot(contains('(ML Kit, Gemini Nano) arrive')));
+    expect(home, contains('ML Kit di Google, che lavora sul telefono, riconosce il capo dalla foto'));
+    expect(home, contains('Google ML Kit recognises the garment from the photo on the device'));
+    expect(home, contains('Backup cifrato (in arrivo)'));
+    expect(home, contains('In arrivo: le tue regole'));
+    expect(home, contains('Coming: your own rules'));
+  });
+
+  test('il riepilogo della privacy rimanda, in italiano e in inglese, alla diagnostica di ML Kit', () {
+    expect(privacy, contains('niente statistiche o tracciamento propri, nessuna vendita di dati; fa eccezione la diagnostica tecnica che ML Kit può inviare a Google'));
+    expect(privacy, contains('no analytics or tracking of its own, no sale of data; the exception is the technical diagnostics ML Kit may send to Google'));
   });
 }
