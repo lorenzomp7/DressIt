@@ -50,6 +50,27 @@ List<List<Item>> shuffledOutfits(
     if (exclude.contains(key) || found.containsKey(key)) continue;
     found[key] = items;
   }
+  if (found.isEmpty) {
+    // I tentativi casuali sono caduti tutti su combinazioni già viste (o non ne hanno trovate): ricerca
+    // deterministica che scarta le chiavi escluse, così si dice «finite» solo quando non ne restano davvero.
+    for (final dressFirst in const [false, true]) {
+      final combo = findCombination(
+        eligible,
+        rules,
+        forbidden: forbidden,
+        rescuedIds: rescuedIds,
+        requiredItemId: requiredItemId,
+        maxNodes: shuffleMaxNodes,
+        dressFirst: dressFirst,
+        accept: (items) => !exclude.contains(outfitKey(items)),
+      );
+      final items = combo.items;
+      if (items == null) continue;
+      if (requiredItemId != null && !containsItem(items, requiredItemId)) continue;
+      found[outfitKey(items)] = items;
+      break;
+    }
+  }
   final indexed = [for (final (i, outfit) in found.values.indexed) (i, outfit)];
   double score(List<Item> o) => colourScore(o) ?? unknownColourScore;
   indexed.sort((a, b) {

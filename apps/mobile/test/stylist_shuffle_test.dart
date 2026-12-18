@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:dressit/models.dart';
 import 'package:dressit/stylist/colour_harmony.dart';
+import 'package:dressit/stylist/coverage.dart';
 import 'package:dressit/stylist/outfit_rules.dart';
 import 'package:dressit/stylist/shuffle.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -128,5 +129,29 @@ void main() {
     final only = shuffledOutfits(wardrobe, _rules(), random: Random(1));
     expect(only.length, 1);
     expect(shuffledOutfits(wardrobe, _rules(), random: Random(1), exclude: {outfitKey(only.first)}), isEmpty);
+  });
+
+  test('N tocchi danno N combinazioni distinte prima della prima ripetizione (3 top, 3 bottom, 2 scarpe)', () {
+    final eligible = [
+      for (var i = 1; i <= 3; i++) _g('t$i', 'top'),
+      for (var i = 1; i <= 3; i++) _g('b$i', 'bottom'),
+      _g('s1', 'shoes'),
+      _g('s2', 'shoes'),
+    ];
+    for (var seed = 1; seed <= 20; seed++) {
+      final random = Random(seed);
+      final seen = <String>{};
+      var current = outfitKey(composeOutfit(eligible, _rules()));
+      for (var tap = 1; tap <= 17; tap++) {
+        seen.add(current);
+        final next = shuffledOutfits(eligible, _rules(), random: random, exclude: seen);
+        expect(next, isNotEmpty, reason: 'seme $seed, tocco $tap: ne restano ${18 - seen.length} mai viste');
+        current = outfitKey(next.first);
+        expect(seen.contains(current), isFalse, reason: 'seme $seed, tocco $tap: ripetuta');
+      }
+      seen.add(current);
+      expect(seen.length, 18);
+      expect(shuffledOutfits(eligible, _rules(), random: random, exclude: seen), isEmpty);
+    }
   });
 }

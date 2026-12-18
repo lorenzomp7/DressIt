@@ -238,7 +238,8 @@ Coverage coverage(
 /// candidati vanno dal meno usato di recente: senza regole il risultato è il capo meno usato di ogni ruolo.
 /// Parametri facoltativi (senza, il comportamento non cambia): [requiredItemId] è un capo che l'outfit deve
 /// contenere (di qualunque categoria; deve essere tra [eligible]); [order] sostituisce l'ordine dei candidati
-/// di ogni ruolo; [dressFirst] prova prima l'abito.
+/// di ogni ruolo; [dressFirst] prova prima l'abito; [accept] scarta le combinazioni complete per cui torna
+/// false e la ricerca prosegue con le altre (nell'ordine dei ruoli).
 Combination findCombination(
   List<Item> eligible,
   LayeringRules rules, {
@@ -248,6 +249,7 @@ Combination findCombination(
   String? requiredItemId,
   List<Item> Function(List<Item> items)? order,
   bool dressFirst = false,
+  bool Function(List<Item> combination)? accept,
 }) {
   final banned = bannedPartners(forbidden);
   final rescued = rescuedIds.toSet();
@@ -297,7 +299,7 @@ Combination findCombination(
           if (extra.isNotEmpty) extra,
         ], banned);
         if (slots == null) continue;
-        final found = _search(slots, banned, budget);
+        final found = _search(slots, banned, budget, accept: accept);
         if (found != null) return Combination(items: found, truncated: false);
         if (budget.nodes < 0) return const Combination(items: null, truncated: true);
       }
@@ -360,8 +362,14 @@ List<List<Item>>? arcConsistent(List<List<Item>> slots, Map<String, Set<String>>
 }
 
 /// Un capo per ruolo, nell'ordine dei ruoli, senza coppie vietate; null anche quando finiscono i nodi.
-List<Item>? _search(List<List<Item>> slots, Map<String, Set<String>> banned, _Budget budget) {
-  if (slots.isEmpty) return const [];
+List<Item>? _search(
+  List<List<Item>> slots,
+  Map<String, Set<String>> banned,
+  _Budget budget, {
+  bool Function(List<Item> combination)? accept,
+  List<Item> prefix = const [],
+}) {
+  if (slots.isEmpty) return accept == null || accept(prefix) ? const [] : null;
   final first = slots.first;
   final rest = slots.sublist(1);
   for (final candidate in first) {
@@ -371,7 +379,7 @@ List<Item>? _search(List<List<Item>> slots, Map<String, Set<String>> banned, _Bu
         ? rest
         : [for (final s in rest) s.where((i) => !partners.contains(i.id)).toList()];
     if (pruned.any((s) => s.isEmpty)) continue;
-    final tail = _search(pruned, banned, budget);
+    final tail = _search(pruned, banned, budget, accept: accept, prefix: [...prefix, candidate]);
     if (tail != null) return [candidate, ...tail];
     if (budget.nodes < 0) return null;
   }
