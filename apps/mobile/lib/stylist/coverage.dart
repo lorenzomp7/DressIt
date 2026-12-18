@@ -236,33 +236,66 @@ Coverage coverage(
 /// è obbligatorio. Prima si tolgono a ripetizione i candidati senza un compagno compatibile in ognuno degli
 /// altri ruoli, poi ricerca a ritroso con potatura e al più [maxNodes] candidati provati. Per ogni ruolo i
 /// candidati vanno dal meno usato di recente: senza regole il risultato è il capo meno usato di ogni ruolo.
+/// Parametri facoltativi (senza, il comportamento non cambia): [requiredItemId] è un capo che l'outfit deve
+/// contenere (di qualunque categoria; deve essere tra [eligible]); [order] sostituisce l'ordine dei candidati
+/// di ogni ruolo; [dressFirst] prova prima l'abito.
 Combination findCombination(
   List<Item> eligible,
   LayeringRules rules, {
   List<ForbiddenPair> forbidden = const [],
   List<String> rescuedIds = const [],
   int maxNodes = maxSearchNodes,
+  String? requiredItemId,
+  List<Item> Function(List<Item> items)? order,
+  bool dressFirst = false,
 }) {
   final banned = bannedPartners(forbidden);
   final rescued = rescuedIds.toSet();
-  List<Item> pool(String category) => byLeastRecent(eligible.where((i) => i.category == category).toList());
+  final sorter = order ?? byLeastRecent;
+  Item? required;
+  if (requiredItemId != null) {
+    required = eligible.where((i) => i.id == requiredItemId).firstOrNull;
+    // Il capo vincolato deve essere tra quelli adatti: altrimenti non c'è nessuna combinazione che lo contenga.
+    if (required == null) return const Combination(items: null, truncated: false);
+  }
+  List<Item> pool(String category) =>
+      required != null && required.category == category ? [required] : sorter(eligible.where((i) => i.category == category).toList());
 
-  /// Ruolo facoltativo, obbligatorio o (con soli capi in deroga) prima con e poi senza.
-  List<List<String>> options(String category, bool required) {
+  /// Ruolo facoltativo, obbligatorio o (con soli capi in deroga) prima con e poi senza. Se il capo vincolato
+  /// è di questa categoria il ruolo è sempre obbligatorio e vale solo lui.
+  List<List<String>> options(String category, bool mandatory) {
+    if (required != null && required.category == category) return [[category]];
     final list = pool(category);
-    if (!required || list.isEmpty) return [const []];
+    if (!mandatory || list.isEmpty) return [const []];
     return list.every((i) => rescued.contains(i.id)) ? [[category], const []] : [[category]];
   }
 
   final budget = _Budget(maxNodes);
-  const bases = [
+  final requiredCategory = required?.category;
+  var bases = const [
     ['top', 'bottom'],
     ['dress'],
   ];
+  if (requiredCategory == 'top' || requiredCategory == 'bottom') {
+    bases = const [
+      ['top', 'bottom'],
+    ];
+  } else if (requiredCategory == 'dress') {
+    bases = const [
+      ['dress'],
+    ];
+  } else if (dressFirst) {
+    bases = bases.reversed.toList();
+  }
+  // Accessorio o borsa vincolati: uno slot in più, così anche le coppie vietate con loro sono controllate.
+  final extra = requiredCategory == 'accessory' || requiredCategory == 'bag' ? [required!] : const <Item>[];
   for (final base in bases) {
     for (final shoes in options('shoes', true)) {
       for (final coat in options('outerwear', rules.outerwear == 'obbligatorio')) {
-        final slots = arcConsistent([for (final c in [...base, ...shoes, ...coat]) pool(c)], banned);
+        final slots = arcConsistent([
+          for (final c in [...base, ...shoes, ...coat]) pool(c),
+          if (extra.isNotEmpty) extra,
+        ], banned);
         if (slots == null) continue;
         final found = _search(slots, banned, budget);
         if (found != null) return Combination(items: found, truncated: false);
