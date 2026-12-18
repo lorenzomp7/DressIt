@@ -199,8 +199,8 @@ void aiSectionTests() {
     await tester.pumpAndSettle();
     expect(find.text('Proposte dalla foto'), findsOneWidget);
     expect(find.text('Categoria: corretta 1 volta su 4 (25%)'), findsOneWidget);
-    expect(find.text('Tipo: corretta 0 volte su 4 (0%)'), findsOneWidget);
-    expect(find.text('Colore: corretta 0 volte su 4 (0%)'), findsOneWidget);
+    expect(find.text('Tipo: corretto 0 volte su 4 (0%)'), findsOneWidget);
+    expect(find.text('Colore: corretto 0 volte su 4 (0%)'), findsOneWidget);
   });
 
   testWidgets('se le correzioni non si leggono le statistiche si vedono lo stesso', (tester) async {

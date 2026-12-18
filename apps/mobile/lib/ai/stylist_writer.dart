@@ -54,6 +54,8 @@ String? acceptNanoText(String? raw) {
   if (text.isEmpty || text.length > 240) return null;
   if (text.contains('\n') || text.contains('\r')) return null;
   if (RegExp(r'https?:|www\.|://', caseSensitive: false).hasMatch(text)) return null;
+  // Anche i domini nudi, tipo «dressit.com» (parola, punto, almeno 2 lettere, senza spazio).
+  if (RegExp(r'[A-Za-z0-9-]+\.[A-Za-z]{2,}').hasMatch(text)) return null;
   return text;
 }
 
@@ -62,9 +64,13 @@ String nanoPrompt(ProposalTextInput input) {
   final garments = [
     for (final i in input.items) '${i.name} (${i.category}${i.colour == null ? '' : ', ${i.colour}'})',
   ].join('; ');
+  final minMax = [
+    if (input.minC != null) 'minima ${input.minC}',
+    if (input.maxC != null) 'massima ${input.maxC}',
+  ].join(', ');
   final weather = input.feelsC == null
       ? 'meteo non noto'
-      : 'temperatura percepita ${input.feelsC} gradi, minima ${input.minC}, massima ${input.maxC}, '
+      : 'temperatura percepita ${input.feelsC} gradi, ${minMax.isEmpty ? '' : '$minMax, '}'
           '${input.rain == true ? 'pioggia prevista' : 'senza pioggia'}';
   final required = input.requiredItemName == null ? '' : ' Nomina il capo «${input.requiredItemName}».';
   return 'Scrivi in italiano UNA sola frase breve (al massimo 25 parole), amichevole, senza elenchi, emoji, '
@@ -79,7 +85,8 @@ class GeminiNanoStylist implements StylistWriter {
   final StylistWriter fallback;
   final Duration timeout;
 
-  /// Lo stato si chiede una volta per sessione.
+  /// Lo stato 0..3 si chiede una volta per sessione. Un errore o un ritardo (-1) non si ricorda: alla proposta
+  /// successiva si riprova (al più una richiesta di stato per volta).
   Future<int>? _status;
 
   Future<int> _askStatus() async {
@@ -93,7 +100,9 @@ class GeminiNanoStylist implements StylistWriter {
   @override
   Future<String> intro(ProposalTextInput input) async {
     try {
-      final status = await (_status ??= _askStatus());
+      final pending = _status ??= _askStatus();
+      final status = await pending;
+      if (status < 0 && identical(_status, pending)) _status = null;
       if (status != nanoAvailable) return await fallback.intro(input);
       final text = acceptNanoText(await source.generate(nanoPrompt(input)).timeout(timeout));
       return text ?? await fallback.intro(input);

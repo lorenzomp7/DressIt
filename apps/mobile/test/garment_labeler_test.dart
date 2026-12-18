@@ -127,10 +127,12 @@ void main() {
       dominantColor: 0xFF4F6D8F,
     );
     final map = s.toAiAttributes();
-    expect(map.keys.toSet().difference({'v', 'source', 'category', 'subcategory', 'colour', 'labels'}), isEmpty);
+    expect(map.keys.toSet().difference({'v', 'source', 'category', 'subcategory', 'colour', 'colour_source', 'labels'}), isEmpty);
     expect(map['v'], 1);
     expect(map['source'], 'mlkit-image-labeling-17.0.9');
     expect(map['colour'], 'denim');
+    expect(map['colour_source'], 'pixels');
+    expect(suggestFromLabels(_l({'Jeans': 0.9})).toAiAttributes().containsKey('colour_source'), isFalse);
     final labels = map['labels']! as List;
     expect(labels.length, 5);
     expect((labels.first as Map)['confidence'], 0.91);

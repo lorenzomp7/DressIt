@@ -166,6 +166,7 @@ jobs:
       # Solo informativo, non blocca nulla: quanto pesa l'APK e quali sono i file più grandi (per vedere
       # quanto costano ML Kit e il suo modello, che sta dentro l'APK).
       - name: Dimensione dell'APK nel riepilogo
+        continue-on-error: true
         run: |
           APK=build/app/outputs/flutter-apk/app-release.apk
           {

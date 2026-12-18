@@ -34,7 +34,6 @@ class _Source implements ImageLabelSource {
 Item _item(String id, [Map<String, dynamic> extra = const {}]) => Item.fromJson({...itemJson(id), ...extra});
 
 // true finché i difetti segnalati nel report QA non sono corretti: poi va tolto e i test restano.
-const _bugs = bool.fromEnvironment('QA_SENZA_SKIP') == false;
 
 void main() {
   setUpAll(sqfliteFfiInit);
@@ -48,7 +47,7 @@ void main() {
         final last = out.codeUnitAt(out.length - 1);
         expect(last >= 0xD800 && last <= 0xDBFF, isFalse, reason: 'max $max: surrogato spezzato');
       }
-    }, skip: _bugs ? 'BUG noto: normalizeDetail usa substring su unità UTF-16 e può lasciare mezza emoji (vedi report QA)' : false);
+    });
 
     test('accenti e caratteri combinati dentro il limite restano interi', () {
       expect(normalizeDetail('Più è così', 60), 'Più è così');
@@ -156,7 +155,7 @@ void main() {
       final raw = (await row('a'))['ai_attributes']! as String;
       expect(raw.length, lessThan(4000));
       final json = jsonDecode(raw) as Map<String, dynamic>;
-      expect(json.keys.toSet().difference({'v', 'source', 'category', 'subcategory', 'colour', 'labels'}), isEmpty);
+      expect(json.keys.toSet().difference({'v', 'source', 'category', 'subcategory', 'colour', 'colour_source', 'labels'}), isEmpty);
       expect((json['labels'] as List).length, 5);
       for (final banned in ['Person', 'Selfie', 'Hand', 'Face', '/', '.jpg', 'file:', 'content:']) {
         expect(raw, isNot(contains(banned)), reason: banned);
@@ -216,7 +215,7 @@ void main() {
         feelsC: 10,
       ));
       expect(prompt, isNot(contains('null')), reason: 'minima/massima mancanti finiscono nel testo');
-    }, skip: _bugs ? 'BUG noto: con feelsC ma senza minC/maxC il prompt dice «minima null, massima null» (vedi report QA)' : false);
+    });
 
     test('mai città, coordinate o luogo: il tipo di dato non ha nemmeno il campo', () {
       final fields = [for (final f in ['place', 'city', 'lat', 'lon', 'latitude', 'longitude']) f];

@@ -111,7 +111,13 @@ String? normalizeDetail(Object? v, int max) {
   if (v is! String) return null;
   var t = v.trim();
   if (t.isEmpty) return null;
-  if (t.length > max) t = t.substring(0, max).trimRight();
+  if (t.length > max) {
+    t = t.substring(0, max);
+    // Mai a metà di una coppia surrogata (emoji): se l'ultimo carattere è un surrogato alto, si toglie.
+    final last = t.codeUnitAt(t.length - 1);
+    if (last >= 0xD800 && last <= 0xDBFF) t = t.substring(0, t.length - 1);
+    t = t.trimRight();
+  }
   return t;
 }
 

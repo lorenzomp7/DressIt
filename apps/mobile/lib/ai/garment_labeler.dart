@@ -67,7 +67,9 @@ class GarmentSuggestion {
         'source': aiAttributesSource,
         if (category != null) 'category': category,
         if (subcategory != null) 'subcategory': subcategory,
+        // Il colore viene dai pixel della foto, non da ML Kit: `source` vale solo per le etichette.
         if (colour != null) 'colour': colour!.label,
+        if (colour != null) 'colour_source': 'pixels',
         'labels': [
           for (final l in labels.take(maxStoredLabels))
             {'label': l.text, 'confidence': (l.confidence * 100).round() / 100},

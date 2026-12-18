@@ -197,14 +197,16 @@ class _CorrectionRow extends StatelessWidget {
 
   final AiFieldCorrection correction;
 
+  // Nome del campo e il participio concordato: «Categoria: corretta», «Tipo: corretto», «Colore: corretto».
   static const _names = {'category': 'Categoria', 'subcategory': 'Tipo', 'colour': 'Colore'};
+  static const _corrected = {'category': 'corretta', 'subcategory': 'corretto', 'colour': 'corretto'};
 
   @override
   Widget build(BuildContext context) {
     final times = correction.corrected == 1 ? 'volta' : 'volte';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Text('${_names[correction.field] ?? correction.field}: corretta ${correction.corrected} $times '
+      child: Text('${_names[correction.field] ?? correction.field}: ${_corrected[correction.field] ?? 'corretto'} ${correction.corrected} $times '
           'su ${correction.proposed} (${correction.percent}%)'),
     );
   }

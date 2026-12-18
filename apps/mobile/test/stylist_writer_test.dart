@@ -103,6 +103,38 @@ void main() {
     });
   });
 
+  test('uno stato -1 non si ricorda: alla proposta dopo si richiede; 0..3 si ricordano', () async {
+    final nano = _Nano(statusValue: -1);
+    final writer = GeminiNanoStylist(nano);
+    expect(await writer.intro(_input), _fixed);
+    expect(await writer.intro(_input), _fixed);
+    expect(nano.statusCalls, 2, reason: '-1 non resta in memoria');
+    nano.statusValue = 3;
+    expect(await writer.intro(_input), 'Un look comodo per oggi.');
+    expect(await writer.intro(_input), 'Un look comodo per oggi.');
+    expect(nano.statusCalls, 3, reason: 'lo stato 3 si ricorda');
+    final unavailable = _Nano(statusValue: 1);
+    final w2 = GeminiNanoStylist(unavailable);
+    await w2.intro(_input);
+    await w2.intro(_input);
+    expect(unavailable.statusCalls, 1);
+  });
+
+  test('un errore di stato (eccezione) non si ricorda', () async {
+    final nano = _Nano(fail: true);
+    final writer = GeminiNanoStylist(nano);
+    expect(await writer.intro(_input), _fixed);
+    nano.fail = false;
+    expect(await writer.intro(_input), 'Un look comodo per oggi.');
+  });
+
+  test('domini nudi nella risposta: testo fisso', () async {
+    for (final bad in ['Scrivi a dressit.com per altri look', 'Vedi esempio.it', 'Prova look.co ora']) {
+      expect(await GeminiNanoStylist(_Nano(reply: bad)).intro(_input), _fixed, reason: bad);
+    }
+    expect(await GeminiNanoStylist(_Nano(reply: 'Un look comodo, adatto a oggi.')).intro(_input), 'Un look comodo, adatto a oggi.');
+  });
+
   test('il prompt ha capi e meteo in numeri, mai luoghi né coordinate; il capo da abbinare c\'è', () async {
     final nano = _Nano();
     await GeminiNanoStylist(nano).intro(const ProposalTextInput(
