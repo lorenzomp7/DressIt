@@ -17,6 +17,11 @@ class ProposalData {
     required this.effective,
     required this.coverage,
     required this.outfit,
+    this.shuffled = false,
+    this.weakPair,
+    this.requiredItem,
+    this.requiredMessage,
+    this.requiredWarnings = const [],
   });
 
   /// La capsula scelta per lo stylist, e se vale per il giorno della proposta.
@@ -27,6 +32,17 @@ class ProposalData {
   final WeatherSummary? effective;
   final Coverage coverage;
   final List<Item> outfit;
+
+  /// La combinazione viene da «Mescola».
+  final bool shuffled;
+
+  /// La coppia di colori poco armonici dell'outfit (caldo con freddo, non armonici), se c'è.
+  final ({Item a, Item b})? weakPair;
+
+  /// Con «Abbinalo ora»: il capo da abbinare, la spiegazione se non c'è un outfit e gli avvisi (capo fuori meteo).
+  final Item? requiredItem;
+  final String? requiredMessage;
+  final List<String> requiredWarnings;
 }
 
 /// I figli della proposta, da mettere nella lista della schermata (restano figli separati: la lista li costruisce
@@ -63,9 +79,12 @@ List<Widget> proposalChildren({
   final capsuleOn = data.capsuleOn;
   final cov = data.coverage;
   final outfit = data.outfit;
+  final requiredItem = data.requiredItem;
+  final title = requiredItem != null
+      ? 'Con «${requiredItem.name}»'
+      : (planDay == null ? 'La proposta di oggi' : 'La proposta per ${shortDayLabel(planDay)}');
   return [
-    Text(planDay == null ? 'La proposta di oggi' : 'La proposta per ${shortDayLabel(planDay)}',
-        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+    Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
     const SizedBox(height: 8),
     Text(
       usedWeatherText(
@@ -97,16 +116,43 @@ List<Widget> proposalChildren({
       ),
     const SizedBox(height: 8),
     if (outfit.isNotEmpty) ...[
-      Text('Ti propongo questi capi, tra quelli che metti da più tempo.', style: TextStyle(color: muted)),
+      if (data.shuffled)
+        Semantics(
+          liveRegion: true,
+          child: Text('Ti propongo un\'altra combinazione con i capi adatti di oggi.', style: TextStyle(color: muted)),
+        )
+      else
+        Text(
+          requiredItem != null
+              ? 'Ti propongo questi capi insieme a «${requiredItem.name}».'
+              : 'Ti propongo questi capi, tra quelli che metti da più tempo.',
+          style: TextStyle(color: muted),
+        ),
       const SizedBox(height: 8),
       for (final item in outfit) StylistOutfitRow(item: item),
+      if (data.weakPair case final weak?) ...[
+        const SizedBox(height: 8),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.info_outline, size: 18, color: muted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text('Colori poco armonici: «${weak.a.name}» con «${weak.b.name}». Prova «Mescola».',
+                style: TextStyle(color: muted)),
+          ),
+        ]),
+      ],
       ...outfitActions(outfit),
     ],
-    if (cov.message != null) ...[
+    // Con «Abbinalo ora» la spiegazione è quella del capo scelto: il messaggio della copertura parla di «pochi capi».
+    if (requiredItem == null && cov.message != null) ...[
       const SizedBox(height: 8),
       Semantics(liveRegion: true, child: Text(cov.message!)),
     ],
-    if (outfit.isEmpty) ...[
+    if (data.requiredMessage != null) ...[
+      const SizedBox(height: 8),
+      Semantics(liveRegion: true, child: Text(data.requiredMessage!)),
+    ],
+    if (outfit.isEmpty && data.requiredMessage == null) ...[
       const SizedBox(height: 12),
       if (capsuleOn) ...[
         Semantics(
@@ -128,7 +174,7 @@ List<Widget> proposalChildren({
         label: const Text('Aggiungi un capo'),
       ),
     ],
-    for (final warning in cov.warnings) ...[
+    for (final warning in [...data.requiredWarnings, ...cov.warnings]) ...[
       const SizedBox(height: 8),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Icon(Icons.info_outline, size: 18, color: muted),

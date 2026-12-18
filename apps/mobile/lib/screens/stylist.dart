@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import '../app.dart';
@@ -10,9 +13,12 @@ import '../storage/local_wardrobe_repository.dart';
 import '../storage/settings_repository.dart';
 import '../stylist/availability.dart';
 import '../stylist/capsule.dart';
+import '../stylist/colour_harmony.dart';
 import '../stylist/coverage.dart';
 import '../stylist/manual_weather.dart';
 import '../stylist/outfit_rules.dart';
+import '../stylist/required_item.dart';
+import '../stylist/shuffle.dart';
 import '../stylist/weather.dart';
 import '../weather/location.dart';
 import '../wear_day.dart';
@@ -39,7 +45,14 @@ const _credits = 'Dati meteo: Open-Meteo.com (CC BY 4.0)';
 /// outfit con i capi dell'armadio, composta dalle regole sul telefono: per ogni ruolo il capo messo da
 /// meno tempo. Il permesso di posizione si chiede solo al tocco di «Usa la mia posizione».
 class StylistScreen extends StatefulWidget {
-  const StylistScreen({super.key, required this.onAddItems, this.planDay, this.startsHidden = false});
+  const StylistScreen({
+    super.key,
+    required this.onAddItems,
+    this.planDay,
+    this.startsHidden = false,
+    this.requiredItemId,
+    this.random,
+  });
 
   /// La scheda è costruita ma nascosta (HomeShell): le mancanze si contano solo da quando [reload] la mostra.
   final bool startsHidden;
@@ -51,6 +64,13 @@ class StylistScreen extends StatefulWidget {
   /// meteo è quello previsto per quel giorno e al posto di «Salva come look» c'è «Pianifica per …».
   /// Senza, è la scheda Stylist di sempre.
   final String? planDay;
+
+  /// Se c'è, la schermata è la pagina «Abbinalo ora»: ogni proposta contiene questo capo (anche un accessorio,
+  /// una borsa o un capospalla facoltativo). Il meteo è quello della scheda Stylist; la capsula non si applica.
+  final String? requiredItemId;
+
+  /// Il generatore casuale di «Mescola»; senza, uno nuovo (nei test è fisso).
+  final Random? random;
 
   @override
   State<StylistScreen> createState() => StylistScreenState();
@@ -85,6 +105,19 @@ class StylistScreenState extends State<StylistScreen> {
   int _generation = 0;
 
   bool _savingLook = false;
+
+  late final Random _random = widget.random ?? Random();
+
+  /// «Mescola»: i capi dell'ultima combinazione scelta, valida finché meteo, capsula e capi adatti non cambiano
+  /// ([_shuffleBase]); le combinazioni già viste si ricordano per non ripeterle finché ce ne sono altre.
+  List<String>? _shuffledIds;
+  String? _shuffleBase;
+  final Set<String> _seenKeys = {};
+
+  /// L'ultimo calcolo della proposta, per «Mescola» (capi adatti, regole e copertura).
+  ProposalData? _lastData;
+  List<Item> _lastEligible = const [];
+  String _lastBaseKey = '';
 
   /// I capi della proposta già salvata come look (per non salvarla due volte di seguito).
   String? _savedOutfitKey;
@@ -154,7 +187,7 @@ class StylistScreenState extends State<StylistScreen> {
     if (!mounted) return;
     await _loadItems();
     // Come pagina a sé non c'è nessuna scheda che la mostri chiamando reload(): parte da sola.
-    if (widget.planDay != null) await _reloadNow();
+    if (widget.planDay != null || widget.requiredItemId != null) await _reloadNow();
   }
 
   /// Rilegge l'armadio e, se il meteo è vecchio, lo richiede. Non chiede mai il permesso di posizione.
@@ -298,7 +331,7 @@ class StylistScreenState extends State<StylistScreen> {
   /// assegna a `_weather` (mai dentro la closure). Solo la scheda Stylist (senza [StylistScreen.planDay]) lo
   /// pubblica, in memoria e solo per oggi; la pagina di un altro giorno no.
   void _publishWeather(WeatherSummary? weather) {
-    if (widget.planDay != null) return;
+    if (widget.planDay != null || widget.requiredItemId != null) return;
     if (weather == null) {
       _services.todayWeather.clear();
     } else {
@@ -561,7 +594,8 @@ class StylistScreenState extends State<StylistScreen> {
       ];
     } else {
       body = [
-        StylistCapsuleChip(capsules: _capsules, active: _activeCapsule, onPressed: _chooseCapsule),
+        if (widget.requiredItemId == null)
+          StylistCapsuleChip(capsules: _capsules, active: _activeCapsule, onPressed: _chooseCapsule),
         StylistWeatherCard(
           weather: _weather,
           source: _source,
@@ -604,9 +638,9 @@ class StylistScreenState extends State<StylistScreen> {
       ];
     }
     final planDay = widget.planDay;
-    if (planDay != null) {
+    if (planDay != null || widget.requiredItemId != null) {
       return Scaffold(
-        appBar: AppBar(title: Text('Proposta per ${shortDayLabel(planDay)}')),
+        appBar: AppBar(title: Text(planDay != null ? 'Proposta per ${shortDayLabel(planDay)}' : 'Abbinalo ora')),
         body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: body)),
       );
     }
@@ -618,7 +652,7 @@ class StylistScreenState extends State<StylistScreen> {
     );
   }
 
-  static String _outfitKey(List<Item> outfit) => outfit.map((i) => i.id).join(',');
+  static String _outfitKey(List<Item> outfit) => outfitKey(outfit);
 
   Widget _saveLookButton(List<Item> outfit) {
     final saved = _savedOutfitKey == _outfitKey(outfit);
@@ -790,17 +824,59 @@ class StylistScreenState extends State<StylistScreen> {
   ProposalData? _computeProposal(List<Item> items) {
     final day = widget.planDay ?? localDay(DateTime.now());
     final allAvailable = availableForStylist(items, today: day);
+    final requiredId = widget.requiredItemId;
+    final requiredItem = requiredId == null ? null : items.where((i) => i.id == requiredId).firstOrNull;
+    // «Abbinalo ora» con un capo che non c'è più o che lo stylist non può usare: si dice, senza proposta.
+    if (requiredId != null && (requiredItem == null || !allAvailable.any((i) => i.id == requiredId))) {
+      return ProposalData(
+        capsule: null,
+        capsuleOn: false,
+        effective: _effectiveWeather,
+        coverage: coverage(const [], _effectiveWeather),
+        outfit: const [],
+        requiredItem: requiredItem,
+        requiredMessage: requiredItem == null
+            ? 'Questo capo non è più nell\'armadio.'
+            : 'Oggi «${requiredItem.name}» non è disponibile per lo stylist: cambialo dalla sua scheda.',
+      );
+    }
     if (allAvailable.isEmpty) return null;
     // La capsula limita i capi PRIMA delle regole: così nemmeno il «ripescaggio» di selectEligible può
-    // riportare capi che non ne fanno parte. Fuori dalle sue date non vale e si dice.
-    final capsule = _activeCapsule;
+    // riportare capi che non ne fanno parte. Fuori dalle sue date non vale e si dice. Con «Abbinalo ora» non si applica.
+    final capsule = requiredId == null ? _activeCapsule : null;
     final capsuleOn = capsule != null && capsuleApplies(capsule, day);
     final available = capsuleOn ? onlyCapsule(allAvailable, capsule) : allAvailable;
     final effective = _effectiveWeather;
     final cov = coverage(available, effective, baseRules: layeringRules(effective, sensitivityC: _sensitivity));
-    final outfit = cov.possible
-        ? composeOutfit(cov.eligible, cov.rules, rescuedIds: cov.rescuedIds)
-        : const <Item>[];
+    List<Item> outfit;
+    var warnings = const <String>[];
+    String? requiredMessage;
+    var shuffleEligible = cov.eligible;
+    if (requiredItem != null) {
+      final r = requiredOutfit(cov, requiredItem);
+      outfit = r.outfit;
+      warnings = r.warnings;
+      requiredMessage = r.message;
+      if (!cov.eligible.any((i) => i.id == requiredItem.id)) shuffleEligible = [...cov.eligible, requiredItem];
+    } else {
+      outfit = cov.possible ? composeOutfit(cov.eligible, cov.rules, rescuedIds: cov.rescuedIds) : const <Item>[];
+    }
+    // «Mescola»: la combinazione scelta vale finché meteo, capsula e capi adatti restano gli stessi.
+    final baseKey = '${(shuffleEligible.map((i) => i.id).toList()..sort()).join(',')}|'
+        '${jsonEncode(cov.rules.toJson())}|${requiredId ?? ''}';
+    var shuffled = false;
+    final shuffledIds = _shuffledIds;
+    if (shuffledIds != null) {
+      final byId = {for (final i in shuffleEligible) i.id: i};
+      if (_shuffleBase == baseKey && shuffledIds.every(byId.containsKey)) {
+        outfit = [for (final id in shuffledIds) byId[id]!];
+        shuffled = true;
+      } else {
+        _shuffledIds = null;
+        _shuffleBase = null;
+        _seenKeys.clear();
+      }
+    }
     final planDay = widget.planDay;
     if (planDay == null && outfit.isNotEmpty) _recordProposal(outfit, effective);
     // Non a scheda nascosta e non mentre il meteo è atteso: una sola apertura conta una volta.
@@ -810,23 +886,83 @@ class StylistScreenState extends State<StylistScreen> {
         _manual == null &&
         _problem == null;
     // Con una capsula che vale, le mancanze sono quelle della capsula e non dell'armadio: non vanno nella lista dei desideri.
-    if (planDay == null && _shown && !weatherAwaited && !capsuleOn && cov.missing.isNotEmpty) {
+    // Con «Abbinalo ora» nemmeno: il capo scelto non c'entra con ciò che manca.
+    if (planDay == null &&
+        requiredId == null &&
+        _shown &&
+        !weatherAwaited &&
+        !capsuleOn &&
+        cov.missing.isNotEmpty) {
       _recordMissing(cov.missing, effective);
     }
-    return ProposalData(
+    final weak = weakestColourPair(outfit);
+    final data = ProposalData(
       capsule: capsule,
       capsuleOn: capsuleOn,
       effective: effective,
       coverage: cov,
       outfit: outfit,
+      shuffled: shuffled,
+      weakPair: weak == null ? null : (a: weak.a, b: weak.b),
+      requiredItem: requiredItem,
+      requiredMessage: requiredMessage,
+      requiredWarnings: warnings,
     );
+    _lastData = data;
+    _lastEligible = shuffleEligible;
+    _lastBaseKey = baseKey;
+    return data;
   }
+
+  /// «Mescola»: un'altra combinazione valida con gli stessi capi adatti (la migliore per colori tra diversi
+  /// tentativi casuali), mai una già vista finché ce ne sono altre. Subito, sul telefono, senza rete.
+  void _shuffle() {
+    final data = _lastData;
+    if (data == null || data.outfit.isEmpty || _savingLook) return;
+    final cov = data.coverage;
+    final current = outfitKey(data.outfit);
+    List<List<Item>> pick(Set<String> exclude) => shuffledOutfits(
+          _lastEligible,
+          cov.rules,
+          random: _random,
+          rescuedIds: cov.rescuedIds,
+          requiredItemId: widget.requiredItemId,
+          exclude: exclude,
+        );
+    _seenKeys.add(current);
+    var found = pick(_seenKeys);
+    if (found.isEmpty && _seenKeys.length > 1) {
+      // Le ha viste tutte: ricomincia il giro (ma non con quella che sta guardando).
+      _seenKeys
+        ..clear()
+        ..add(current);
+      found = pick(_seenKeys);
+    }
+    if (found.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Con i capi adatti di oggi non ci sono altre combinazioni.')));
+      return;
+    }
+    final next = found.first;
+    setState(() {
+      _shuffledIds = [for (final i in next) i.id];
+      _shuffleBase = _lastBaseKey;
+      _seenKeys.add(outfitKey(next));
+    });
+  }
+
+  Widget _shuffleButton() => OutlinedButton.icon(
+        onPressed: _savingLook ? null : _shuffle,
+        icon: const Icon(Icons.shuffle),
+        label: const Text('Mescola'),
+      );
 
   /// I pulsanti sotto il capo proposto: «Pianifica per …» come pagina di un giorno, altrimenti «Salva come look» e il voto.
   List<Widget> _outfitActions(List<Item> outfit) {
     final planDay = widget.planDay;
-    if (planDay != null) return [_planButton(outfit, planDay)];
+    if (planDay != null) return [_shuffleButton(), _planButton(outfit, planDay)];
     return [
+      _shuffleButton(),
       _saveLookButton(outfit),
       StyleVoteBar(
         vote: _voteKey == _outfitKey(outfit) ? _vote : null,
