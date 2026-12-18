@@ -96,6 +96,31 @@ void main() {
       expect(weakestColourPair([_of('a', ColourFamily.nero), _of('b', ColourFamily.rosso), _of('c', ColourFamily.bianco)]),
           isNull);
     });
+
+    test('weakestColourPair: nessun avviso se entrambi i colori vengono solo dalla foto', () {
+      // panna (#F5F0DC) dalla foto cade nel giallo, cioccolato (#3E2723) nel bordeaux: famiglie sbagliate.
+      final panna = _item('maglione', dominant: 0xFFF5F0DC);
+      final blu = _item('pantaloni', dominant: 0xFF2255CC);
+      final cioccolato = _item('scarpe', dominant: 0xFF3E2723);
+      final azzurro = _item('camicia', dominant: 0xFF87CEEB);
+      expect(weakestColourPair([panna, blu]), isNull);
+      expect(weakestColourPair([cioccolato, azzurro]), isNull);
+    });
+
+    test('weakestColourPair: con un colore scritto l\'avviso resta; vale solo la coppia con un colore scritto', () {
+      final arancione = _item('a', colors: ['arancione'], dominant: 0xFFF5F0DC);
+      final viola = _item('b', colors: ['viola']);
+      final weak = weakestColourPair([arancione, viola]);
+      expect(weak, isNotNull);
+      expect(weak!.score, 3);
+      // Una coppia debole solo-foto non nasconde quella debole con un colore scritto.
+      final fotoCalda = _item('c', dominant: 0xFFE0A030);
+      final fotoFredda = _item('d', dominant: 0xFF2255CC);
+      final scritto = _item('e', colors: ['viola']);
+      final w2 = weakestColourPair([fotoCalda, fotoFredda, scritto]);
+      expect(w2, isNotNull);
+      expect([w2!.a.id, w2.b.id], contains('e'));
+    });
   });
 
   group('famiglia dal nome', () {

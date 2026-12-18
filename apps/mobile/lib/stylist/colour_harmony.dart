@@ -193,6 +193,10 @@ List<(Item, ColourFamily)> _known(List<Item> outfit) => [
         if (colourFamilyOf(item) case final f?) (item, f.family),
     ];
 
+/// Vero se il colore del capo è scritto dall'utente: la famiglia dalla foto è solo una stima e può sbagliare
+/// (panna → giallo, cioccolato → bordeaux).
+bool _written(Item item) => colourFamilyOf(item)?.source == ColourSource.testo;
+
 /// La media dei punteggi di tutte le coppie dei capi con una famiglia nota; null con meno di 2 capi noti.
 double? colourScore(List<Item> outfit) {
   final known = _known(outfit);
@@ -209,11 +213,14 @@ double? colourScore(List<Item> outfit) {
 }
 
 /// La coppia peggiore se è debole (punteggio <= [warmCoolScore]); a parità la prima nell'ordine dell'outfit.
+/// Conta solo una coppia in cui almeno un capo ha il colore scritto dall'utente: se entrambi lo hanno solo
+/// dalla foto non c'è avviso (la stima dalla foto darebbe falsi «poco armonici»).
 ({Item a, Item b, int score})? weakestColourPair(List<Item> outfit) {
   final known = _known(outfit);
   ({Item a, Item b, int score})? worst;
   for (var i = 0; i < known.length; i++) {
     for (var j = i + 1; j < known.length; j++) {
+      if (!_written(known[i].$1) && !_written(known[j].$1)) continue;
       final score = pairScore(known[i].$2, known[j].$2);
       if (worst == null || score < worst.score) worst = (a: known[i].$1, b: known[j].$1, score: score);
     }
