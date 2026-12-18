@@ -1,6 +1,9 @@
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
+import 'ai/ai_channel.dart';
+import 'ai/garment_labeler.dart';
+import 'ai/stylist_writer.dart';
 import 'feedback.dart';
 import 'reduced_motion.dart';
 import 'screens/database_too_new.dart';
@@ -128,9 +131,17 @@ class AppServices {
     required this.trips,
     required this.todayWeather,
     required this.feedback,
+    this.labeler,
+    this.stylistWriter = const RuleStylist(),
   });
 
   final SettingsRepository settings;
+
+  /// Chi propone categoria e tipo dalla foto in «Aggiungi» (ML Kit sul telefono); null = nessuna proposta.
+  final GarmentLabeler? labeler;
+
+  /// Chi scrive la frase di presentazione dello stylist: le regole, o Gemini Nano se il telefono lo ha pronto.
+  final StylistWriter stylistWriter;
 
   /// «Animazioni e vibrazione»: in memoria, letto dal database all'avvio.
   final FeedbackPrefs feedback;
@@ -163,7 +174,11 @@ class AppServices {
   Future<void> start() => feedback.load(settings);
 
   /// Impostazioni e look nel database del telefono, meteo di Open-Meteo, posizione approssimativa di Android.
-  factory AppServices.onThisPhone(LocalWardrobeRepository wardrobe) => AppServices(
+  factory AppServices.onThisPhone(LocalWardrobeRepository wardrobe) {
+    final ai = MlKitChannel();
+    return AppServices(
+        labeler: GarmentLabeler(ai),
+        stylistWriter: GeminiNanoStylist(ai),
         settings: SettingsRepository(wardrobe.database),
         weather: WeatherClient(),
         location: AndroidLocationSource(),
@@ -177,6 +192,7 @@ class AppServices {
         todayWeather: TodayWeather(),
         feedback: FeedbackPrefs(),
       );
+  }
 }
 
 /// I servizi dell'app, per le schermate: `ServicesScope.of(context)`.
@@ -186,6 +202,10 @@ class ServicesScope extends InheritedWidget {
 
   static AppServices of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ServicesScope>()!.services;
+
+  /// Come [of], ma null se la schermata è provata da sola, senza servizi.
+  static AppServices? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ServicesScope>()?.services;
 
   @override
   bool updateShouldNotify(ServicesScope oldWidget) => services != oldWidget.services;

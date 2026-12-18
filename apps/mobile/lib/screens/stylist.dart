@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../ai/stylist_writer.dart';
 import '../app.dart';
 import '../models.dart';
 import '../reduced_motion.dart';
@@ -972,8 +973,60 @@ class StylistScreenState extends State<StylistScreen> {
     ];
   }
 
+  /// La frase di presentazione scritta da Gemini Nano per la proposta con la chiave [_introKey], se è arrivata.
+  /// Finché manca (o se Nano non c'è) si mostra il testo fisso. [_introRequest] numera le richieste: una
+  /// risposta di una proposta superata (dopo «Mescola» o un cambio di capi, giorno o meteo) si butta.
+  String? _introKey;
+  String? _introText;
+  bool _introFromAi = false;
+  int _introRequest = 0;
+
+  /// Chiede la frase al [StylistWriter] dell'app quando la proposta cambia. Con le sole regole (il caso di
+  /// sempre) non fa niente e la frase resta quella fissa. Con «Mescola» la frase è quella della combinazione
+  /// mescolata: si smette di aspettare Nano.
+  void _requestIntro(ProposalData? data) {
+    final writer = _services.stylistWriter;
+    if (writer is RuleStylist || data == null || data.outfit.isEmpty || data.shuffled) {
+      if (_introKey != null) {
+        _introKey = null;
+        _introText = null;
+        _introFromAi = false;
+        _introRequest++;
+      }
+      return;
+    }
+    final effective = data.effective;
+    final weather = effective == null ? null : WearWeather.fromSummary(effective);
+    final key = '${outfitKey(data.outfit)}|${widget.requiredItemId}|${widget.planDay}|'
+        '${weather?.feelsLikeC}|${weather?.minC}|${weather?.maxC}|${weather?.rain}';
+    if (key == _introKey) return;
+    _introKey = key;
+    _introText = null;
+    _introFromAi = false;
+    final request = ++_introRequest;
+    final input = ProposalTextInput(
+      items: [
+        for (final i in data.outfit)
+          (name: i.name, category: categoryLabel(i.category), colour: colourFamilyOf(i)?.family.label),
+      ],
+      feelsC: weather?.feelsLikeC,
+      minC: weather?.minC,
+      maxC: weather?.maxC,
+      rain: weather?.rain,
+      requiredItemName: data.requiredItem?.name,
+    );
+    writeIntro(writer, input).then((result) {
+      if (!mounted || request != _introRequest) return;
+      setState(() {
+        _introText = result.text;
+        _introFromAi = result.fromAi;
+      });
+    }, onError: (Object _) {});
+  }
+
   List<Widget> _proposal(ThemeData theme, List<Item> items) {
     final data = _computeProposal(items);
+    _requestIntro(data);
     return [
       ...proposalChildren(
         theme: theme,
@@ -984,6 +1037,8 @@ class StylistScreenState extends State<StylistScreen> {
         weather: _weather,
         placeText: _placeText,
         sensitivityC: _sensitivity,
+        introText: _introText,
+        introFromAi: _introFromAi,
         outfitActions: _outfitActions,
         onUseWholeWardrobe: _useWholeWardrobe,
         onAddItems: widget.onAddItems,

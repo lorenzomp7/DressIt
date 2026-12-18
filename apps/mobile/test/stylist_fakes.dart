@@ -1,4 +1,6 @@
 // Servizi finti dello stylist per i test: impostazioni in memoria, posizione e meteo decisi dal test.
+import 'package:dressit/ai/garment_labeler.dart';
+import 'package:dressit/ai/stylist_writer.dart';
 import 'package:dressit/app.dart';
 import 'package:dressit/feedback.dart';
 import 'package:dressit/storage/local_database.dart';
@@ -121,6 +123,8 @@ const hotWeather = WeatherSummary(
 /// [looks] è il repository dei look in memoria: chi ne ha bisogno lo crea con lo stesso armadio dell'app
 /// ([MemoryLooks]); se manca ne basta uno con un armadio vuoto.
 AppServices fakeServices({
+  GarmentLabeler? labeler,
+  StylistWriter? stylistWriter,
   MemorySettings? settings,
   LocationSource? location,
   WeatherClient? weather,
@@ -150,5 +154,7 @@ AppServices fakeServices({
     trips: trips ?? MemoryTrips(usedLooks, usedPlans, usedCapsules),
     todayWeather: todayWeather ?? TodayWeather(),
     feedback: feedback ?? FeedbackPrefs(),
+    labeler: labeler,
+    stylistWriter: stylistWriter ?? const RuleStylist(),
   );
 }

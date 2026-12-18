@@ -59,6 +59,8 @@ List<Widget> proposalChildren({
   required WeatherSummary? weather,
   required String? placeText,
   required int sensitivityC,
+  String? introText,
+  bool introFromAi = false,
   required List<Widget> Function(List<Item> outfit) outfitActions,
   required VoidCallback onUseWholeWardrobe,
   required VoidCallback onAddItems,
@@ -129,13 +131,19 @@ List<Widget> proposalChildren({
           child: Text('Ti propongo un\'altra combinazione con i capi adatti ${shuffleDayWord(planDay)}.',
               style: TextStyle(color: muted)),
         )
-      else
+      else ...[
         Text(
-          requiredItem != null
-              ? 'Ti propongo questi capi insieme a «${requiredItem.name}».'
-              : 'Ti propongo questi capi, tra quelli che metti da più tempo.',
+          // Il testo di Gemini Nano, se è arrivato; altrimenti quello fisso delle regole.
+          introText ??
+              (requiredItem != null
+                  ? 'Ti propongo questi capi insieme a «${requiredItem.name}».'
+                  : 'Ti propongo questi capi, tra quelli che metti da più tempo.'),
           style: TextStyle(color: muted),
         ),
+        if (introText != null && introFromAi)
+          Text('Scritto da Gemini Nano sul telefono',
+              key: const ValueKey('scritto-da-nano'), style: TextStyle(fontSize: 12, color: muted)),
+      ],
       const SizedBox(height: 8),
       for (final item in outfit) StylistOutfitRow(item: item),
       if (data.weakPair case final weak?) ...[
