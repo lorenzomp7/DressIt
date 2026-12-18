@@ -16,7 +16,8 @@ void main() {
   unawaited(cleanPhotoTempFiles());
   // Toglie il file delle preferenze della 1.x (sessione dell'account), se c'è ancora.
   unawaited(cleanLegacyPrefsFile());
-  final wardrobe = LocalWardrobeRepository(LocalDatabase());
+  final database = LocalDatabase();
+  final wardrobe = LocalWardrobeRepository(database);
   // Svuota il cestino delle foto dei capi eliminati (quelle che non si potevano più annullare).
   unawaited(wardrobe.emptyPhotoTrash());
   // Toglie il meteo dei giorni che non hanno più nessun capo indossato.
@@ -24,5 +25,5 @@ void main() {
   final services = AppServices.onThisPhone(wardrobe);
   // Legge «Animazioni e vibrazione»: finché non arriva vale acceso.
   unawaited(services.start());
-  runApp(DressItApp(wardrobe: wardrobe, services: services));
+  runApp(DressItApp(wardrobe: wardrobe, services: services, databaseReady: database.instance));
 }

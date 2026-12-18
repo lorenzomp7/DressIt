@@ -65,6 +65,11 @@ class LocalDatabase {
           await applyMigrations(db, from: 1, to: v);
         },
         onUpgrade: (db, oldVersion, newVersion) => applyMigrations(db, from: oldVersion, to: newVersion),
+        // Un archivio più nuovo dell'app (APK più vecchio installato sopra uno più nuovo): senza questo
+        // sqflite abbasserebbe in silenzio `user_version`. L'eccezione annulla la transazione di apertura:
+        // nessuna scrittura, dati e versione restano quelli dell'app più nuova.
+        onDowngrade: (db, oldVersion, newVersion) =>
+            throw DatabaseTooNewException(found: oldVersion, supported: newVersion),
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       ),
     );

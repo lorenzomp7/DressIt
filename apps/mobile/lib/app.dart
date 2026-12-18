@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'feedback.dart';
 import 'reduced_motion.dart';
+import 'screens/database_too_new.dart';
 import 'screens/home.dart';
 import 'storage/local_capsules_repository.dart';
 import 'storage/local_looks_repository.dart';
@@ -192,9 +193,13 @@ class ServicesScope extends InheritedWidget {
 
 /// L'app parte direttamente sull'armadio: niente account né server.
 class DressItApp extends StatelessWidget {
-  const DressItApp({super.key, required this.wardrobe, required this.services});
+  const DressItApp({super.key, required this.wardrobe, required this.services, this.databaseReady});
   final LocalWardrobeRepository wardrobe;
   final AppServices services;
+
+  /// L'apertura del database, se la controlla l'app (`main.dart`): se riesce, o fallisce per un altro
+  /// motivo, si vede l'armadio come sempre; se il database è più nuovo dell'app, al suo posto una pagina di avviso.
+  final Future<Object?>? databaseReady;
 
   @override
   Widget build(BuildContext context) {
@@ -209,7 +214,9 @@ class DressItApp extends StatelessWidget {
             debugShowCheckedModeBanner: false,
             theme: _theme(Brightness.light),
             darkTheme: _theme(Brightness.dark),
-            home: const HomeShell(),
+            home: databaseReady == null
+                ? const HomeShell()
+                : DatabaseGate(ready: databaseReady!, child: const HomeShell()),
           ),
         ),
       ),

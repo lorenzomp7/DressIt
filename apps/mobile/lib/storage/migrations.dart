@@ -323,3 +323,16 @@ Future<void> _v13(Database db) async {
         )
       ''');
 }
+
+/// Il database sul telefono è stato scritto da una versione di DressIt più recente di questa
+/// (la sua versione dello schema [found] è maggiore di quella che l'app conosce, [supported]).
+/// Non si apre e non si modifica nulla: l'utente deve reinstallare la versione più nuova.
+class DatabaseTooNewException implements Exception {
+  const DatabaseTooNewException({required this.found, required this.supported});
+
+  final int found;
+  final int supported;
+
+  @override
+  String toString() => "DatabaseTooNewException: archivio versione $found, l'app arriva alla $supported";
+}
