@@ -1,0 +1,19 @@
+name: dressit_ai
+description: Plugin locale di DressIt (solo Android) per l'AI sul telefono. Nessun codice Dart; il canale è in lib/ai/ai_channel.dart.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ">=3.8.0 <4.0.0"
+  flutter: ">=3.32.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: it.lorenzomp7.dressit.ai
+        pluginClass: DressItAiPlugin

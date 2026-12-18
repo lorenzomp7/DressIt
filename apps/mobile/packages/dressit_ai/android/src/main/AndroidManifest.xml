@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Per Android 11 e successivi: l'app deve poter vedere AICore, il servizio di sistema di Gemini Nano. -->
+    <queries>
+        <package android:name="com.google.android.aicore" />
+    </queries>
+</manifest>

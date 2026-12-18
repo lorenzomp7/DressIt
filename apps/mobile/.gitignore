@@ -8,3 +8,6 @@ build/
 .metadata
 *.iml
 .idea/
+
+# Il plugin locale dell'AI ha il suo android/ nella repo (quello dell'app, generato, resta ignorato).
+!packages/dressit_ai/android/

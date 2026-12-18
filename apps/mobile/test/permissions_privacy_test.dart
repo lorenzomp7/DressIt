@@ -192,4 +192,30 @@ void main() {
     expect(privacy, contains('oggi solo per il meteo'));
     expect(privacy, contains('today only for the weather'));
   });
+
+  test('il plugin locale dressit_ai ha solo le due dipendenze Gradle approvate, e nessun download del modello', () {
+    final gradle = File('packages/dressit_ai/android/build.gradle.kts').readAsStringSync();
+    final code = gradle.split('\n').where((l) => !l.trimLeft().startsWith('//')).join('\n');
+    final deps = RegExp(r'^\s*(\w+)\("([^"]+)"\)\s*$', multiLine: true)
+        .allMatches(code.substring(code.indexOf('dependencies {', code.indexOf('kotlin {'))))
+        .map((m) => '${m.group(1)} ${m.group(2)}')
+        .toSet();
+    expect(deps, {
+      'implementation com.google.mlkit:image-labeling:17.0.9',
+      'implementation com.google.mlkit:genai-prompt:1.0.0',
+    });
+    for (final banned in ['firebase', 'image-labeling-custom', 'work-runtime', 'workmanager', 'play-services', 'crypto']) {
+      expect(code, isNot(contains(banned)), reason: banned);
+    }
+    final kotlin = File('packages/dressit_ai/android/src/main/kotlin/it/lorenzomp7/dressit/ai/DressItAiPlugin.kt')
+        .readAsStringSync();
+    final kotlinCode = kotlin.split('\n').where((l) => !l.trimLeft().startsWith('*') && !l.trimLeft().startsWith('/*') && !l.trimLeft().startsWith('//')).join('\n');
+    expect(kotlinCode, isNot(contains('.download(')));
+    expect(kotlinCode, isNot(contains('Log.')));
+    final pubspec = File('packages/dressit_ai/pubspec.yaml').readAsStringSync();
+    expect(pubspec, contains('package: it.lorenzomp7.dressit.ai'));
+    expect(pubspec, contains('pluginClass: DressItAiPlugin'));
+    expect(File('packages/dressit_ai/android/src/main/AndroidManifest.xml').readAsStringSync(),
+        isNot(contains('uses-permission')));
+  });
 }
