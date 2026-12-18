@@ -6,7 +6,6 @@ import 'dart:typed_data';
 import 'package:dressit/ai/ai_channel.dart';
 import 'package:dressit/ai/garment_labeler.dart';
 import 'package:dressit/app.dart';
-import 'package:dressit/models.dart';
 import 'package:dressit/screens/add.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

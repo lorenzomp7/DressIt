@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
 
 import '../app.dart';
 import '../cost_per_wear.dart';
@@ -57,6 +58,10 @@ class _ItemScreenState extends State<ItemScreen> {
   final _purchasedOn = TextEditingController();
   final _minTemp = TextEditingController();
   final _maxTemp = TextEditingController();
+  final _brand = TextEditingController();
+  final _size = TextEditingController();
+  final _notes = TextEditingController();
+  final _care = TextEditingController();
   String? _priceError;
   String? _dateError;
   String? _minTempError;
@@ -70,7 +75,7 @@ class _ItemScreenState extends State<ItemScreen> {
 
   @override
   void dispose() {
-    for (final c in [_name, _subcategory, _colors, _material, _pattern, _tags, _price, _purchasedOn, _minTemp, _maxTemp]) {
+    for (final c in [_name, _subcategory, _colors, _material, _pattern, _tags, _price, _purchasedOn, _minTemp, _maxTemp, _brand, _size, _notes, _care]) {
       c.dispose();
     }
     super.dispose();
@@ -94,6 +99,10 @@ class _ItemScreenState extends State<ItemScreen> {
     _purchasedOn.text = formatPurchaseDate(i.purchasedOn);
     _minTemp.text = i.minTempC == null ? '' : '${i.minTempC}';
     _maxTemp.text = i.maxTempC == null ? '' : '${i.maxTempC}';
+    _brand.text = i.brand ?? '';
+    _size.text = i.size ?? '';
+    _notes.text = i.notes ?? '';
+    _care.text = i.care ?? '';
     _priceError = null;
     _dateError = null;
     _minTempError = null;
@@ -259,7 +268,8 @@ class _ItemScreenState extends State<ItemScreen> {
           tags: _splitList(_tags.text),
         )
         .withPurchase(priceCents: priceCents, currency: _draft!.currency, purchasedOn: purchasedOn)
-        .withTemperatureLimits(minC: minTemp, maxC: maxTemp);
+        .withTemperatureLimits(minC: minTemp, maxC: maxTemp)
+        .withDetails(brand: _brand.text, size: _size.text, notes: _notes.text, care: _care.text);
     setState(() {
       _priceError = null;
       _dateError = null;
@@ -666,6 +676,61 @@ class _ItemScreenState extends State<ItemScreen> {
                   ]),
                 ),
                 _Field('Tag (separati da virgola)', TextField(controller: _tags, onChanged: (_) => _set((d) => d))),
+                Semantics(
+                  header: true,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text('Dettagli', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                  ),
+                ),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    flex: 3,
+                    child: _Field(
+                      'Marca',
+                      TextField(
+                        key: const ValueKey('dettaglio-marca'),
+                        controller: _brand,
+                        inputFormatters: [LengthLimitingTextInputFormatter(maxBrandLength)],
+                        onChanged: (_) => _set((d) => d),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: _Field(
+                      'Taglia',
+                      TextField(
+                        key: const ValueKey('dettaglio-taglia'),
+                        controller: _size,
+                        inputFormatters: [LengthLimitingTextInputFormatter(maxSizeLength)],
+                        onChanged: (_) => _set((d) => d),
+                      ),
+                    ),
+                  ),
+                ]),
+                _Field(
+                  'Note',
+                  TextField(
+                    key: const ValueKey('dettaglio-note'),
+                    controller: _notes,
+                    minLines: 2,
+                    maxLines: 5,
+                    inputFormatters: [LengthLimitingTextInputFormatter(maxNotesLength)],
+                    onChanged: (_) => _set((d) => d),
+                  ),
+                ),
+                _Field(
+                  'Cura del capo',
+                  TextField(
+                    key: const ValueKey('dettaglio-cura'),
+                    controller: _care,
+                    decoration: const InputDecoration(hintText: 'es. lavare a 30 gradi'),
+                    inputFormatters: [LengthLimitingTextInputFormatter(maxCareLength)],
+                    onChanged: (_) => _set((d) => d),
+                  ),
+                ),
                 if (_error != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
