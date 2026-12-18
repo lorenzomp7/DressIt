@@ -15,12 +15,13 @@ import 'wardrobe_repository.dart';
 export 'wardrobe_repository.dart' show DeletedItem, WardrobeRepository;
 
 class _ItemSnapshot {
-  _ItemSnapshot(this.row, this.wearDays, this.lookLinks, this.capsuleIds, this.packedTripIds);
+  _ItemSnapshot(this.row, this.wearDays, this.lookLinks, this.capsuleIds, this.packedTripIds, this.mismatchRules);
   final Map<String, Object?> row;
   final List<String> wearDays;
   final List<Map<String, Object?>> lookLinks;
   final List<String> capsuleIds;
   final List<String> packedTripIds;
+  final List<Map<String, Object?>> mismatchRules;
 }
 
 /// Accesso ai capi nel database SQLite del telefono: l'implementazione di [WardrobeRepository], l'interfaccia che usano le schermate (armadio, scheda del capo, aggiunta).
@@ -28,11 +29,14 @@ class _ItemSnapshot {
 class LocalWardrobeRepository implements WardrobeRepository {
   /// [photosDirectory] restituisce la cartella delle foto dei capi: solo i file lì dentro
   /// vengono cancellati con il capo. Di norma è [defaultPhotosDirectory]; i test passano una cartella temporanea.
-  LocalWardrobeRepository(this.database, {Future<String> Function()? photosDirectory})
-      : _photosDirectory = photosDirectory ?? defaultPhotosDirectory;
+  /// [now] dà l'ora per `created_at` delle coppie da non abbinare; i test ne passano una fissa.
+  LocalWardrobeRepository(this.database, {Future<String> Function()? photosDirectory, DateTime Function()? now})
+      : _photosDirectory = photosDirectory ?? defaultPhotosDirectory,
+        _now = now ?? DateTime.now;
 
   final LocalDatabase database;
   final Future<String> Function() _photosDirectory;
+  final DateTime Function() _now;
 
   /// La cartella delle foto dei capi, `<documenti dell'app>/photos`: la usa anche chi salva le foto.
   static Future<String> defaultPhotosDirectory() async {
@@ -138,6 +142,9 @@ class LocalWardrobeRepository implements WardrobeRepository {
       final capsules =
           await txn.query('capsule_items', columns: ['capsule_id'], where: 'item_id = ?', whereArgs: [id]);
       final packed = await txn.query('trip_packed', columns: ['trip_id'], where: 'item_id = ?', whereArgs: [id]);
+      // Le coppie da non abbinare spariscono con il capo (ON DELETE CASCADE): se ne tiene traccia per l'Annulla.
+      final rules =
+          await txn.query('mismatch_rules', where: 'item_a = ? OR item_b = ?', whereArgs: [id, id]);
       await txn.delete('items', where: 'id = ?', whereArgs: [id]);
       return _ItemSnapshot(
         Map<String, Object?>.of(rows.first),
@@ -145,6 +152,7 @@ class LocalWardrobeRepository implements WardrobeRepository {
         [for (final link in links) Map<String, Object?>.of(link)],
         [for (final c in capsules) c['capsule_id']! as String],
         [for (final t in packed) t['trip_id']! as String],
+        [for (final r in rules) Map<String, Object?>.of(r)],
       );
     });
     if (snapshot == null) return null;
@@ -180,6 +188,7 @@ class LocalWardrobeRepository implements WardrobeRepository {
       lookLinks: snapshot.lookLinks,
       capsuleIds: snapshot.capsuleIds,
       packedTripIds: snapshot.packedTripIds,
+      mismatchRules: snapshot.mismatchRules,
       originalPhotoFile: originalFile,
       trashPhotoFile: trashFile,
     );
@@ -219,6 +228,26 @@ class LocalWardrobeRepository implements WardrobeRepository {
           await txn.rawInsert(
               'INSERT OR IGNORE INTO trip_packed (trip_id, item_id) SELECT id, ? FROM trips WHERE id = ?',
               [id, tripId]);
+        }
+        // Le coppie da non abbinare tornano solo se anche l'altro capo esiste ancora.
+        for (final rule in deleted.mismatchRules) {
+          await txn.rawInsert(
+              'INSERT OR IGNORE INTO mismatch_rules '
+              '(id, kind, item_a, item_b, category_a, subcategory_a, category_b, subcategory_b, created_at) '
+              'SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM items WHERE id IN (?, ?)) = 2',
+              [
+                rule['id'],
+                rule['kind'],
+                rule['item_a'],
+                rule['item_b'],
+                rule['category_a'],
+                rule['subcategory_a'],
+                rule['category_b'],
+                rule['subcategory_b'],
+                rule['created_at'],
+                rule['item_a'],
+                rule['item_b'],
+              ]);
         }
         return true;
       });
@@ -433,6 +462,107 @@ class LocalWardrobeRepository implements WardrobeRepository {
     final db = await database.instance;
     final rows = await db.query('wear_history', columns: ['worn_on'], where: 'item_id = ?', whereArgs: [itemId], orderBy: 'worn_on DESC');
     return rows.map((row) => row['worn_on']! as String).toList();
+  }
+
+  // Coppie da non abbinare (tabella mismatch_rules, schema 14).
+
+  static const _ruleColumns = 'r.id AS id, r.kind AS kind, r.item_a AS item_a, r.item_b AS item_b, '
+      'r.category_a AS category_a, r.subcategory_a AS subcategory_a, '
+      'r.category_b AS category_b, r.subcategory_b AS subcategory_b, r.created_at AS created_at, '
+      'a.name AS name_a, a.category AS item_category_a, a.image_path AS image_a, '
+      'b.name AS name_b, b.category AS item_category_b, b.image_path AS image_b';
+
+  static const _ruleFrom = 'FROM mismatch_rules r LEFT JOIN items a ON a.id = r.item_a '
+      'LEFT JOIN items b ON b.id = r.item_b';
+
+  @override
+  Future<({MismatchRule rule, bool created})?> saveItemMismatch(String itemA, String itemB) async {
+    if (itemA == itemB) throw ArgumentError.value(itemB, 'itemB', 'una coppia ha due capi diversi');
+    final db = await database.instance;
+    final root = await _photosDirectory();
+    final createdAt = _now().toUtc().toIso8601String();
+    return db.transaction<({MismatchRule rule, bool created})?>((txn) async {
+      // L'ordine dei lati lo decide SQLite (stesso confronto del vincolo CHECK della tabella).
+      final first = (await txn.rawQuery('SELECT ? < ? AS lt', [itemA, itemB])).single['lt'] == 1;
+      final low = first ? itemA : itemB;
+      final high = first ? itemB : itemA;
+      final inserted = await txn.rawInsert(
+          "INSERT OR IGNORE INTO mismatch_rules (id, kind, item_a, item_b, created_at) "
+          "SELECT ?, 'capo', ?, ?, ? WHERE (SELECT count(*) FROM items WHERE id IN (?, ?)) = 2",
+          [newId(), low, high, createdAt, low, high]);
+      final rows = await txn.rawQuery(
+          "SELECT $_ruleColumns $_ruleFrom WHERE r.kind = 'capo' AND r.item_a = ? AND r.item_b = ?", [low, high]);
+      if (rows.isEmpty) return null;
+      return (rule: _ruleFromRow(rows.first, root), created: inserted > 0);
+    });
+  }
+
+  @override
+  Future<({MismatchRule rule, bool created})> saveCategoryMismatch(CategoryRef a, CategoryRef b) async {
+    for (final side in [a, b]) {
+      if (!categoryLabels.containsKey(side.category)) {
+        throw ArgumentError.value(side.category, 'category', 'categoria sconosciuta');
+      }
+    }
+    final subA = subcategoryKey(a.subcategory);
+    final subB = subcategoryKey(b.subcategory);
+    if (a.category == b.category && subA == subB) {
+      throw ArgumentError('una coppia ha due tipi di capo diversi');
+    }
+    final db = await database.instance;
+    final root = await _photosDirectory();
+    final createdAt = _now().toUtc().toIso8601String();
+    return db.transaction<({MismatchRule rule, bool created})>((txn) async {
+      final first = (await txn.rawQuery('SELECT ? < ? AS lt', ['${a.category}:$subA', '${b.category}:$subB']))
+              .single['lt'] ==
+          1;
+      final (lowCat, lowSub, highCat, highSub) =
+          first ? (a.category, subA, b.category, subB) : (b.category, subB, a.category, subA);
+      final inserted = await txn.rawInsert(
+          'INSERT OR IGNORE INTO mismatch_rules '
+          '(id, kind, category_a, subcategory_a, category_b, subcategory_b, created_at) '
+          "VALUES (?, 'categoria', ?, ?, ?, ?, ?)",
+          [newId(), lowCat, lowSub, highCat, highSub, createdAt]);
+      final rows = await txn.rawQuery(
+          "SELECT $_ruleColumns $_ruleFrom WHERE r.kind = 'categoria' AND r.category_a = ? AND r.subcategory_a = ? "
+          'AND r.category_b = ? AND r.subcategory_b = ?',
+          [lowCat, lowSub, highCat, highSub]);
+      return (rule: _ruleFromRow(rows.single, root), created: inserted > 0);
+    });
+  }
+
+  @override
+  Future<List<MismatchRule>> listMismatchRules() async {
+    final db = await database.instance;
+    final rows = await db.rawQuery('SELECT $_ruleColumns $_ruleFrom ORDER BY r.created_at DESC, r.id');
+    final root = await _photosDirectory();
+    return [for (final row in rows) _ruleFromRow(row, root)];
+  }
+
+  @override
+  Future<bool> deleteMismatchRule(String id) async {
+    final db = await database.instance;
+    return await db.delete('mismatch_rules', where: 'id = ?', whereArgs: [id]) > 0;
+  }
+
+  static MismatchRule _ruleFromRow(Map<String, Object?> row, String root) {
+    if (row['kind'] == 'capo') {
+      RuleItem side(String suffix) => RuleItem(
+            id: row['item_$suffix']! as String,
+            name: row['name_$suffix'] as String? ?? '',
+            category: row['item_category_$suffix'] as String? ?? '',
+            imageUrl: _resolvedPhoto(row['image_$suffix'] as String? ?? '', root),
+          );
+      return MismatchRule(id: row['id']! as String, kind: 'capo', items: [side('a'), side('b')]);
+    }
+    return MismatchRule(
+      id: row['id']! as String,
+      kind: 'categoria',
+      categories: [
+        CategoryRef(row['category_a']! as String, row['subcategory_a']! as String),
+        CategoryRef(row['category_b']! as String, row['subcategory_b']! as String),
+      ],
+    );
   }
 
   /// Un giorno valido è YYYY-MM-DD ed esiste nel calendario: DateTime.utc accetterebbe 2026-02-30

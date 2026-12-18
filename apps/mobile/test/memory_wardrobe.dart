@@ -239,4 +239,60 @@ class MemoryWardrobe implements WardrobeRepository {
 
   @override
   Future<void> purgeOrphanWearWeather() async {}
+
+  /// Le coppie da non abbinare salvate (in memoria), nell'ordine di salvataggio.
+  final List<MismatchRule> mismatchRules = [];
+
+  @override
+  Future<({MismatchRule rule, bool created})?> saveItemMismatch(String itemA, String itemB) async {
+    if (itemA == itemB) throw ArgumentError.value(itemB, 'itemB', 'una coppia ha due capi diversi');
+    final a = items[itemA];
+    final b = items[itemB];
+    if (a == null || b == null) return null;
+    final ids = [itemA, itemB]..sort();
+    for (final rule in mismatchRules) {
+      if (rule.kind == 'capo' && rule.items.first.id == ids.first && rule.items.last.id == ids.last) {
+        return (rule: rule, created: false);
+      }
+    }
+    RuleItem side(Item i) => RuleItem(id: i.id, name: i.name, category: i.category, imageUrl: i.imageUrl);
+    final rule = MismatchRule(
+      id: 'regola-${mismatchRules.length + 1}',
+      kind: 'capo',
+      items: [side(items[ids.first]!), side(items[ids.last]!)],
+    );
+    mismatchRules.add(rule);
+    return (rule: rule, created: true);
+  }
+
+  @override
+  Future<({MismatchRule rule, bool created})> saveCategoryMismatch(CategoryRef a, CategoryRef b) async {
+    final sides = [
+      CategoryRef(a.category, subcategoryKey(a.subcategory)),
+      CategoryRef(b.category, subcategoryKey(b.subcategory)),
+    ]..sort((x, y) => '${x.category}:${x.subcategory}'.compareTo('${y.category}:${y.subcategory}'));
+    if (sides.first.category == sides.last.category && sides.first.subcategory == sides.last.subcategory) {
+      throw ArgumentError('una coppia ha due tipi di capo diversi');
+    }
+    for (final rule in mismatchRules) {
+      if (rule.kind == 'categoria' &&
+          rule.categories.first.label == sides.first.label &&
+          rule.categories.last.label == sides.last.label) {
+        return (rule: rule, created: false);
+      }
+    }
+    final rule = MismatchRule(id: 'regola-${mismatchRules.length + 1}', kind: 'categoria', categories: sides);
+    mismatchRules.add(rule);
+    return (rule: rule, created: true);
+  }
+
+  @override
+  Future<List<MismatchRule>> listMismatchRules() async => mismatchRules.reversed.toList();
+
+  @override
+  Future<bool> deleteMismatchRule(String id) async {
+    final before = mismatchRules.length;
+    mismatchRules.removeWhere((r) => r.id == id);
+    return mismatchRules.length < before;
+  }
 }

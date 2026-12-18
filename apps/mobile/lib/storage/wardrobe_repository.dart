@@ -11,6 +11,7 @@ class DeletedItem {
     this.lookLinks = const [],
     this.capsuleIds = const [],
     this.packedTripIds = const [],
+    this.mismatchRules = const [],
     this.originalPhotoFile,
     this.trashPhotoFile,
   });
@@ -27,6 +28,9 @@ class DeletedItem {
   /// Gli id delle capsule di cui il capo faceva parte e dei viaggi in cui era spuntato nella valigia.
   final List<String> capsuleIds;
   final List<String> packedTripIds;
+
+  /// Le righe grezze di `mismatch_rules` che riguardavano il capo (le coppie da non abbinare).
+  final List<Map<String, Object?>> mismatchRules;
 
   /// Il percorso originale della foto, se è stata spostata nel cestino.
   final String? originalPhotoFile;
@@ -99,4 +103,20 @@ abstract class WardrobeRepository {
 
   /// I giorni (YYYY-MM-DD) in cui il capo è stato indossato, dal più recente.
   Future<List<String>> wearDays(String itemId);
+
+  /// Salva la coppia di capi [itemA] e [itemB] da non abbinare. null se uno dei due capi non esiste;
+  /// ArgumentError se sono lo stesso capo. Se la coppia c'è già (anche scritta al contrario) restituisce
+  /// quella, con `created` false. Solo archivio: lo stylist non le usa ancora.
+  Future<({MismatchRule rule, bool created})?> saveItemMismatch(String itemA, String itemB);
+
+  /// Salva la coppia di tipi di capo [a] e [b] da non abbinare (categoria + tipo; tipo vuoto = tutta la
+  /// categoria). ArgumentError se una categoria non è nota o se i due lati sono uguali. Se la coppia c'è già
+  /// restituisce quella, con `created` false.
+  Future<({MismatchRule rule, bool created})> saveCategoryMismatch(CategoryRef a, CategoryRef b);
+
+  /// Le coppie da non abbinare, dalla più recente, con nome e foto dei capi.
+  Future<List<MismatchRule>> listMismatchRules();
+
+  /// Cancella la coppia con quell'id. true se c'era.
+  Future<bool> deleteMismatchRule(String id);
 }
