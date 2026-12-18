@@ -8,10 +8,12 @@ import '../item_description.dart';
 import '../models.dart';
 import '../reduced_motion.dart';
 import '../storage/local_wardrobe_repository.dart';
+import '../stylist/colour_harmony.dart';
 import '../stylist/versatility.dart';
 import '../wardrobe_review.dart' show dayLabel;
 import '../wear_day.dart';
 import '../wear_weather.dart';
+import '../widgets/colour_family_picker.dart';
 import '../widgets/item_card.dart';
 import '../widgets/loading_skeleton.dart';
 
@@ -519,6 +521,13 @@ class _ItemScreenState extends State<ItemScreen> {
                 ]),
                 _Field('Colori (separati da virgola)',
                     TextField(controller: _colors, onChanged: (_) => _set((d) => d))),
+                ColourFamilyPicker(
+                  current: colourFamilyOf(draft.copyWith(colors: _splitList(_colors.text))),
+                  onSelected: (family) {
+                    _colors.text = withMainColour(_splitList(_colors.text), family).join(', ');
+                    _set((d) => d);
+                  },
+                ),
                 Row(children: [
                   Expanded(
                       child: _Field('Materiale', TextField(controller: _material, onChanged: (_) => _set((d) => d)))),

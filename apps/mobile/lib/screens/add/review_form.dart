@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../models.dart';
+import '../../stylist/colour_harmony.dart';
+import '../../widgets/colour_family_picker.dart';
+import 'add_upload.dart' show splitList;
 
 /// Editor compatto dei dati del capo. Fantasia e tag restano nella scheda del capo.
 class AddReviewForm extends StatelessWidget {
@@ -76,6 +79,14 @@ class AddReviewForm extends StatelessWidget {
         ]),
         LabeledField('Colori (separati da virgola)',
             TextField(controller: colors, enabled: enabled, onChanged: (_) => onChanged(draft))),
+        ColourFamilyPicker(
+          enabled: enabled,
+          current: colourFamilyOf(draft.copyWith(colors: splitList(colors.text))),
+          onSelected: (family) {
+            colors.text = withMainColour(splitList(colors.text), family).join(', ');
+            onChanged(draft);
+          },
+        ),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
             child: LabeledField(
