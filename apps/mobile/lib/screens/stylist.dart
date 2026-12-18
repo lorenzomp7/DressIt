@@ -940,7 +940,7 @@ class StylistScreenState extends State<StylistScreen> {
     }
     if (found.isEmpty) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Con i capi adatti di oggi non ci sono altre combinazioni.')));
+          .showSnackBar(SnackBar(content: Text('Con i capi adatti ${shuffleDayWord(widget.planDay)} non ci sono altre combinazioni.')));
       return;
     }
     final next = found.first;

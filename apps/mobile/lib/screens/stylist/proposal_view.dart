@@ -45,6 +45,9 @@ class ProposalData {
   final List<String> requiredWarnings;
 }
 
+/// «di oggi» o «del giorno»: con la pagina di un altro giorno i capi adatti non sono quelli di oggi.
+String shuffleDayWord(String? planDay) => planDay == null || planDay == localDay(DateTime.now()) ? 'di oggi' : 'del giorno';
+
 /// I figli della proposta, da mettere nella lista della schermata (restano figli separati: la lista li costruisce
 /// uno alla volta). Con [data] null nessun capo è disponibile. Non fa calcoli con effetti: quelli sono nella schermata.
 List<Widget> proposalChildren({
@@ -117,9 +120,14 @@ List<Widget> proposalChildren({
     const SizedBox(height: 8),
     if (outfit.isNotEmpty) ...[
       if (data.shuffled)
+        // Il lettore di schermo annuncia anche i capi: a ogni «Mescola» il testo cambia e viene riletto.
         Semantics(
           liveRegion: true,
-          child: Text('Ti propongo un\'altra combinazione con i capi adatti di oggi.', style: TextStyle(color: muted)),
+          label: 'Ti propongo un\'altra combinazione con i capi adatti ${shuffleDayWord(planDay)}: '
+              '${outfit.map((i) => i.name).join(', ')}.',
+          excludeSemantics: true,
+          child: Text('Ti propongo un\'altra combinazione con i capi adatti ${shuffleDayWord(planDay)}.',
+              style: TextStyle(color: muted)),
         )
       else
         Text(
@@ -144,7 +152,7 @@ List<Widget> proposalChildren({
       ...outfitActions(outfit),
     ],
     // Con «Abbinalo ora» la spiegazione è quella del capo scelto: il messaggio della copertura parla di «pochi capi».
-    if (requiredItem == null && cov.message != null) ...[
+    if (requiredItem == null && data.requiredMessage == null && cov.message != null) ...[
       const SizedBox(height: 8),
       Semantics(liveRegion: true, child: Text(cov.message!)),
     ],
