@@ -8,8 +8,9 @@ Non apre l'APK e non usa la rete. Raccoglie tutti i problemi, poi esce con error
   pubspec.lock  dipendenze dell'app
   pubspec.yaml  versione dell'app
 
-Permessi ammessi: quelli di site/privacy/ (Internet, fotocamera, posizione approssimativa) più il
-permesso che Android aggiunge da solo per i receiver dinamici di AndroidX. Ogni altro permesso ferma la
+Permessi ammessi: quelli di site/privacy/ (Internet, fotocamera, posizione approssimativa, stato della rete per
+la diagnostica di ML Kit, collegamento ad AICore per Gemini Nano) più il permesso che Android aggiunge da solo
+per i receiver dinamici di AndroidX. Ogni altro permesso ferma la
 build: un permesso nuovo va prima deciso dal proprietario e scritto nell'informativa sulla privacy.
 Uso: python3 tool/controlla_apk.py badging.txt file_apk.txt pubspec.lock pubspec.yaml"""
 import os
@@ -22,6 +23,8 @@ OBBLIGATORI = {'android.permission.INTERNET'}
 AMMESSI = OBBLIGATORI | {
     'android.permission.CAMERA',
     'android.permission.ACCESS_COARSE_LOCATION',
+    'android.permission.ACCESS_NETWORK_STATE',
+    'com.google.android.apps.aicore.service.BIND_SERVICE',
     PACCHETTO + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
 }
 # Nomi dei pacchetti in pubspec.lock. Per Facebook solo i pacchetti noti (facebook_app_events,
@@ -35,9 +38,10 @@ PACCHETTI_VIETATI = re.compile(
     r'appodeal.*|adcolony.*)$')
 # Controllo di riserva sui file dell'APK (librerie arrivate in modo indiretto). Non basta «firebase»:
 # firebase-components e firebase-encoders li porta anche Google Sign-In, che DressIt può usare.
-# Si bloccano i moduli di statistiche, errori, prestazioni, messaggi e pubblicità.
+# Si bloccano i moduli di statistiche, errori, prestazioni, messaggi e pubblicità, e firebase-iid e
+# firebase-installations (li porterebbe il pacchetto pub di ML Kit: DressIt usa un plugin locale).
 FILE_VIETATI = re.compile(
-    r'^META-INF/.*(firebase-(analytics|measurement|crashlytics|perf|messaging|inappmessaging)|'
+    r'^META-INF/.*(firebase-(analytics|measurement|crashlytics|perf|messaging|inappmessaging|iid|installations)|'
     r'play-services-(ads|measurement|analytics)|appsflyer|sentry|mixpanel|amplitude|posthog|onesignal|'
     r'bugsnag|datadog|applovin|unity-ads|facebook-(core|android-sdk|login|share|applinks))', re.I)
 PERMESSO = re.compile(r"^uses-permission(?:-sdk-23)?:\s*name='([^']*)'")

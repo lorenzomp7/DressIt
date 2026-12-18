@@ -68,13 +68,21 @@ lancia "$W/2"
 [ "$RC" = 0 ] || ko "uscita $RC: $OUT"
 ok "passano"
 
+echo "2b. I permessi di ML Kit e di Gemini Nano"
+caso 2
+echo "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='com.google.android.apps.aicore.service.BIND_SERVICE'" >> "$W/2/badging.txt"
+lancia "$W/2"
+[ "$RC" = 0 ] || ko "uscita $RC: $OUT"
+ok "ACCESS_NETWORK_STATE e BIND_SERVICE di AICore passano"
+
 echo "3. Permessi non ammessi"
-for p in android.permission.ACCESS_FINE_LOCATION android.permission.READ_MEDIA_IMAGES com.google.android.gms.permission.AD_ID; do
+for p in android.permission.WAKE_LOCK com.google.android.c2dm.permission.RECEIVE android.permission.ACCESS_FINE_LOCATION android.permission.READ_MEDIA_IMAGES com.google.android.gms.permission.AD_ID; do
   caso 3
   echo "uses-permission: name='$p'" >> "$W/3/badging.txt"
   blocca 3 "$p"
 done
-ok "FINE_LOCATION, READ_MEDIA_IMAGES e AD_ID bloccano col nome"
+ok "WAKE_LOCK, c2dm.RECEIVE, FINE_LOCATION, READ_MEDIA_IMAGES e AD_ID bloccano col nome"
 
 echo "4. uses-permission-sdk-23"
 caso 4
@@ -124,6 +132,14 @@ for f in META-INF/com.google.firebase_firebase-analytics.version META-INF/com.go
   blocca 9 "$f"
 done
 ok "META-INF di firebase-analytics, crashlytics, measurement e ads bloccano"
+
+echo "9b. File firebase-iid e firebase-installations (pacchetto pub di ML Kit)"
+for f in META-INF/com.google.firebase_firebase-iid.version META-INF/com.google.firebase_firebase-installations.version; do
+  caso 9
+  echo "$f" >> "$W/9/file_apk.txt"
+  blocca 9 "$f"
+done
+ok "firebase-iid e firebase-installations bloccano"
 
 echo "10. File di Firebase innocui (Google Sign-In)"
 caso 10
