@@ -163,15 +163,15 @@ void main() {
     expect(script, isNot(contains('WRITE_EXTERNAL_STORAGE')));
   });
 
-  test('finché pubspec.yaml e tool/prepara_android.sh non hanno ML Kit, Google Sign-In e Drive, backup e AI sono «in arrivo» nell\'informativa', () {
+  test('finché pubspec.yaml e tool/prepara_android.sh non hanno Google Sign-In e Drive, backup e Drive sono «in arrivo» nell\'informativa; l\'AI è arrivata e non lo è più', () {
     final sources = [
       File('pubspec.yaml').readAsStringSync(),
       if (File('tool/prepara_android.sh').existsSync()) File('tool/prepara_android.sh').readAsStringSync(),
     ].map((s) => s.toLowerCase());
-    final markers = ['google_mlkit', 'mlkit', 'google_sign_in', 'googleapis', 'play-services-auth', 'genai'];
+    final markers = ['google_sign_in', 'googleapis', 'play-services-auth'];
     final shipped = sources.any((s) => markers.any(s.contains));
     if (shipped) {
-      fail('Una di queste librerie è arrivata: togli «(in arrivo)» / «(coming)» dall\'informativa e da questo test.');
+      fail('Una di queste librerie è arrivata: togli «(in arrivo)» / «(coming)» del backup dall\'informativa e da questo test.');
     }
     String heading(String id) {
       final m = RegExp('<h[23] id="$id">([^<]*)</h[23]>').firstMatch(privacy);
@@ -179,18 +179,50 @@ void main() {
       return m!.group(1)!;
     }
 
-    for (final id in ['it-backup', 'it-ai']) {
-      expect(heading(id), contains('(in arrivo)'), reason: id);
-    }
+    expect(heading('it-backup'), contains('(in arrivo)'));
     // Il titolo di Drive è «(facoltativo, in arrivo)».
     expect(heading('it-drive'), contains('in arrivo)'));
-    // Gli h3 inglesi del backup (con Drive) e dell'AI.
-    for (final id in ['en-backup', 'en-ai']) {
-      expect(heading(id), contains('(coming)'), reason: id);
+    expect(heading('en-backup'), contains('(coming)'));
+    // ML Kit e Gemini Nano sono nell'app (plugin locale dressit_ai): niente più «in arrivo» per l'AI.
+    for (final id in ['it-ai', 'en-ai']) {
+      expect(heading(id), isNot(contains('in arrivo')), reason: id);
+      expect(heading(id), isNot(contains('coming')), reason: id);
     }
-    // Internet oggi solo per il meteo.
-    expect(privacy, contains('oggi solo per il meteo'));
-    expect(privacy, contains('today only for the weather'));
+    expect(heading('it-ai'), 'Intelligenza artificiale sul telefono');
+    expect(privacy, isNot(contains('In arrivo: ML Kit')));
+    expect(privacy, isNot(contains('Coming: ML Kit')));
+    expect(privacy, isNot(contains('non ci sono ancora')));
+    expect(privacy, isNot(contains('Quando l\'app analizza una foto o prepara un suggerimento (in arrivo)')));
+    expect(privacy, isNot(contains('(coming): technical diagnostics')));
+    // Internet: il backup su Drive resta futuro; il meteo e la diagnostica di ML Kit sono di oggi.
+    expect(privacy, contains('oggi solo per il meteo e per i dati tecnici di diagnostica di ML Kit'));
+    expect(privacy, contains('today only for the weather and for the ML Kit technical diagnostics'));
+  });
+
+  test('l\'informativa nomina, in italiano e in inglese, i permessi di ML Kit e AICore, i nuovi dati e la copia di sicurezza', () {
+    expect(privacy, contains('<strong>Stato della rete</strong>: per la diagnostica di ML Kit.'));
+    expect(privacy, contains('<strong>Collegamento ad AICore</strong>: per usare Gemini Nano'));
+    expect(privacy, contains('network state, for ML Kit diagnostics; connection to AICore'));
+    expect(privacy, contains('marca, taglia, note e cura del capo'));
+    expect(privacy, contains('la proposta fatta dalla foto quando aggiungi un capo (categoria, tipo, colore ed etichette dei capi riconosciute) e quali di questi campi hai poi corretto'));
+    expect(privacy, contains('brand, size, notes and care'));
+    expect(privacy, contains('and which of those fields you then corrected'));
+    expect(privacy, contains('resta solo l\'ultima. La copia si cancella insieme agli altri dati dell\'app.'));
+    expect(privacy, contains('only the latest one is kept. The copy is deleted together with the rest of the app data.'));
+    // La frase «niente statistiche» rimanda alla diagnostica di ML Kit, così non si contraddice.
+    expect(privacy, contains('fa eccezione la diagnostica tecnica che ML Kit può inviare a Google'));
+    expect(privacy, contains('the exception is the technical diagnostics ML Kit may send to Google'));
+    expect(privacy, contains('non avvia mai il download'));
+    expect(privacy, contains('never starts the model download'));
+  });
+
+  test('i permessi dell\'informativa sono quelli ammessi da tool/controlla_apk.py', () {
+    final checker = File('tool/controlla_apk.py').readAsStringSync();
+    expect(checker, contains("'android.permission.ACCESS_NETWORK_STATE'"));
+    expect(checker, contains("'com.google.android.apps.aicore.service.BIND_SERVICE'"));
+    expect(checker, isNot(contains('WAKE_LOCK')));
+    expect(checker, isNot(contains('c2dm')));
+    expect(checker, contains('iid|installations'));
   });
 
   test('il plugin locale dressit_ai ha solo le due dipendenze Gradle approvate, e nessun download del modello', () {
