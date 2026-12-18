@@ -98,14 +98,14 @@ ThemeData _theme(Brightness b) {
 /// Non cambia mai durante la vita dell'app, quindi nessuno si registra per ricostruirsi.
 class WardrobeScope extends InheritedWidget {
   const WardrobeScope({super.key, required this.repository, required super.child});
-  final LocalWardrobeRepository repository;
+  final WardrobeRepository repository;
 
-  static LocalWardrobeRepository of(BuildContext context) =>
+  static WardrobeRepository of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<WardrobeScope>()!.repository;
 
   /// Mette [repository] a disposizione di [child] come fa l'app: per provare una schermata da sola nei test.
   @visibleForTesting
-  static Widget scope(LocalWardrobeRepository repository, {required Widget child}) =>
+  static Widget scope(WardrobeRepository repository, {required Widget child}) =>
       WardrobeScope(repository: repository, child: child);
 
   @override
@@ -194,7 +194,7 @@ class ServicesScope extends InheritedWidget {
 /// L'app parte direttamente sull'armadio: niente account né server.
 class DressItApp extends StatelessWidget {
   const DressItApp({super.key, required this.wardrobe, required this.services, this.databaseReady});
-  final LocalWardrobeRepository wardrobe;
+  final WardrobeRepository wardrobe;
   final AppServices services;
 
   /// L'apertura del database, se la controlla l'app (`main.dart`): se riesce, o fallisce per un altro

@@ -1,0 +1,102 @@
+import '../models.dart';
+import '../wear_weather.dart';
+
+/// Un capo appena eliminato, con tutto quello che serve a [WardrobeRepository.restoreItem]:
+/// la riga di `items` com'era, i giorni indossati, i collegamenti nei look (look, posizione, nome) e la
+/// foto nel cestino. Si ottiene da [WardrobeRepository.removeItem].
+class DeletedItem {
+  DeletedItem({
+    required this.row,
+    this.wearDays = const [],
+    this.lookLinks = const [],
+    this.capsuleIds = const [],
+    this.packedTripIds = const [],
+    this.originalPhotoFile,
+    this.trashPhotoFile,
+  });
+
+  /// La riga grezza di `items`.
+  final Map<String, Object?> row;
+
+  /// I giorni YYYY-MM-DD dello storico.
+  final List<String> wearDays;
+
+  /// Righe di `look_items` che puntavano al capo: look_id, position, item_name.
+  final List<Map<String, Object?>> lookLinks;
+
+  /// Gli id delle capsule di cui il capo faceva parte e dei viaggi in cui era spuntato nella valigia.
+  final List<String> capsuleIds;
+  final List<String> packedTripIds;
+
+  /// Il percorso originale della foto, se è stata spostata nel cestino.
+  final String? originalPhotoFile;
+
+  /// Il percorso della foto nel cestino, se è stata spostata.
+  final String? trashPhotoFile;
+
+  String get id => row['id']! as String;
+  String get name => row['name']! as String;
+}
+
+/// L'armadio visto dalle schermate: capi, foto, giorni indossati. Non dipende da HTTP né dal database:
+/// le schermate lo ricevono da `WardrobeScope.of(context)`. L'implementazione dell'app è
+/// `LocalWardrobeRepository` (SQLite sul telefono); i test ne usano una in memoria.
+abstract class WardrobeRepository {
+  /// I capi, i più recenti per primi. [Item.imageUrl] è il percorso assoluto della foto se nel database
+  /// c'è solo il nome del file (vedi [saveItem]).
+  Future<List<Item>> listItems();
+
+  /// Il capo con quell'id, o null se non esiste.
+  Future<Item?> getItem(String id);
+
+  /// Crea il capo o ne aggiorna gli attributi. Un capo già presente conserva created_at e lo storico.
+  /// La foto ([imagePath], o [Item.imageUrl] se manca) si salva come nome del file se sta nella cartella delle foto.
+  Future<void> saveItem(Item item, {String? imagePath});
+
+  /// Cancella il capo, il suo storico (a cascata) e la sua foto se è nella cartella delle foto.
+  /// false se il capo non esiste.
+  Future<bool> deleteItem(String id);
+
+  /// Toglie il capo dal database (con storico e riferimenti nei look) e sposta la sua foto nel cestino,
+  /// così [restoreItem] può rimettere tutto. null se il capo non esiste.
+  /// Chi chiama deve poi chiamare [restoreItem] oppure [purgeDeleted].
+  Future<DeletedItem?> removeItem(String id);
+
+  /// Rimette il capo eliminato com'era: riga identica, foto, giorni indossati e collegamenti nei look che
+  /// non sono cambiati nel frattempo. false se esiste già un capo con quell'id (niente viene scritto).
+  Future<bool> restoreItem(DeletedItem deleted);
+
+  /// Conferma l'eliminazione: cancella la foto nel cestino. Non lancia mai.
+  Future<void> purgeDeleted(DeletedItem deleted);
+
+  /// Svuota il cestino delle foto (all'avvio dell'app). Non lancia mai.
+  Future<void> emptyPhotoTrash();
+
+  /// Segna il capo come indossato nel giorno [day] (YYYY-MM-DD). false se il capo non esiste
+  /// o se quel giorno era già segnato.
+  Future<bool> markWorn(String itemId, String day);
+
+  /// Toglie il giorno [day] (YYYY-MM-DD) dallo storico del capo. true se c'era.
+  Future<bool> unmarkWorn(String itemId, String day);
+
+  /// Gli id dei capi segnati come indossati nel giorno [day] (YYYY-MM-DD).
+  Future<Set<String>> wornOn(String day);
+
+  /// Segna ([add]) e toglie ([remove]) il giorno [day] a più capi in una sola transazione: o si scrive
+  /// tutto o niente. [weather] è il meteo di quel giorno: si scrive solo se almeno un capo è stato aggiunto
+  /// e il giorno non ne ha già uno. Restituisce quante righe sono state aggiunte e tolte.
+  Future<({int added, int removed})> setWornOn(String day,
+      {required Set<String> add, required Set<String> remove, WearWeather? weather});
+
+  /// I giorni indossati dal capo, dal più recente, ciascuno con il meteo di quel giorno se è stato salvato.
+  Future<List<({String day, WearWeather? weather})>> wearWeatherFor(String itemId);
+
+  /// I giorni con un meteo salvato e i capi indossati quel giorno, dal più recente.
+  Future<List<WornWeatherDay>> weatherDays();
+
+  /// Toglie i meteo dei giorni senza più nessun capo indossato. All'avvio dell'app. Non lancia mai.
+  Future<void> purgeOrphanWearWeather();
+
+  /// I giorni (YYYY-MM-DD) in cui il capo è stato indossato, dal più recente.
+  Future<List<String>> wearDays(String itemId);
+}

@@ -24,8 +24,9 @@ class _DatabaseGateState extends State<DatabaseGate> {
     widget.ready.then<void>(
       (_) {},
       onError: (Object e) {
-        if (e is DatabaseTooNewException && mounted)
+        if (e is DatabaseTooNewException && mounted) {
           setState(() => _tooNew = e);
+        }
       },
     );
   }

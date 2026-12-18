@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../storage/local_looks_repository.dart';
-import '../storage/local_wardrobe_repository.dart';
+import '../storage/wardrobe_repository.dart';
 
 /// Quanto resta aperta la SnackBar «Annulla» dopo un'eliminazione.
 const undoSnackBarDuration = Duration(seconds: 5);
 
-/// «Capo eliminato» con «Annulla» per un capo tolto con [LocalWardrobeRepository.removeItem].
+/// «Capo eliminato» con «Annulla» per un capo tolto con [WardrobeRepository.removeItem].
 /// [onRestored] serve a chi mostra l'elenco per rileggerlo dopo il ripristino.
 Future<void> showItemDeletedSnackBar(BuildContext context, DeletedItem deleted, {VoidCallback? onRestored}) {
   final repository = WardrobeScope.of(context);

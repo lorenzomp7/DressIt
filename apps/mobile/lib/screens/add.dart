@@ -11,7 +11,7 @@ import '../photo_metadata.dart';
 import '../photo_quality.dart';
 import '../reduced_motion.dart';
 import '../storage/photo_files.dart' as photo_files;
-import '../storage/local_wardrobe_repository.dart' show DeletedItem;
+import '../storage/wardrobe_repository.dart' show DeletedItem;
 import '../stylist/warmth_defaults.dart';
 import 'add/action_footer.dart';
 import 'add/add_bodies.dart';

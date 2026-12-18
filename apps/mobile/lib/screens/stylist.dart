@@ -9,7 +9,7 @@ import '../reduced_motion.dart';
 import '../recent_proposals.dart';
 import '../storage/local_looks_repository.dart';
 import '../storage/local_plans_repository.dart';
-import '../storage/local_wardrobe_repository.dart';
+import '../storage/wardrobe_repository.dart';
 import '../storage/settings_repository.dart';
 import '../stylist/availability.dart';
 import '../stylist/capsule.dart';
@@ -78,7 +78,7 @@ class StylistScreen extends StatefulWidget {
 
 class StylistScreenState extends State<StylistScreen> {
   late AppServices _services;
-  late LocalWardrobeRepository _wardrobe;
+  late WardrobeRepository _wardrobe;
   bool _started = false;
 
   /// La scheda è stata mostrata (o non nasce nascosta): solo allora le mancanze entrano nella lista dei desideri.

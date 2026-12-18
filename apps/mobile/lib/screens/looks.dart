@@ -5,7 +5,7 @@ import '../models.dart';
 import '../recent_proposals.dart';
 import '../storage/local_looks_repository.dart';
 import '../storage/local_proposals_repository.dart';
-import '../storage/local_wardrobe_repository.dart';
+import '../storage/wardrobe_repository.dart';
 import '../wear_day.dart';
 import '../widgets/loading_skeleton.dart';
 import 'capsules.dart';
@@ -27,7 +27,7 @@ class LooksScreen extends StatefulWidget {
 class LooksScreenState extends State<LooksScreen> {
   late LocalLooksRepository _looks;
   late LocalProposalsRepository _proposalsRepository;
-  late LocalWardrobeRepository _wardrobeRepository;
+  late WardrobeRepository _wardrobeRepository;
   bool _started = false;
   List<Look>? _list;
   String? _error;

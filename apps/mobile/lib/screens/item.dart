@@ -7,7 +7,7 @@ import '../cost_per_wear.dart';
 import '../item_description.dart';
 import '../models.dart';
 import '../reduced_motion.dart';
-import '../storage/local_wardrobe_repository.dart';
+import '../storage/wardrobe_repository.dart';
 import '../stylist/colour_harmony.dart';
 import '../stylist/versatility.dart';
 import '../wardrobe_review.dart' show dayLabel;
@@ -142,7 +142,7 @@ class _ItemScreenState extends State<ItemScreen> {
   }
 
   /// Le combinazioni di tutto l'armadio, null se la lista non si legge.
-  Future<Versatility?> _readVersatility(LocalWardrobeRepository repository) async {
+  Future<Versatility?> _readVersatility(WardrobeRepository repository) async {
     try {
       return computeVersatility(await repository.listItems(), today: _today());
     } catch (_) {

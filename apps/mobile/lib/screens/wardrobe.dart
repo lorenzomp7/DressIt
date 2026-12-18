@@ -10,7 +10,7 @@ import '../ready_looks.dart';
 import '../reduced_motion.dart';
 import '../storage/local_looks_repository.dart';
 import '../storage/local_plans_repository.dart';
-import '../storage/local_wardrobe_repository.dart';
+import '../storage/wardrobe_repository.dart';
 import '../stylist/versatility.dart';
 import '../stylist/weather.dart';
 import '../today_weather.dart';

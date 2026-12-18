@@ -10,43 +10,9 @@ import '../ids.dart';
 import '../models.dart';
 import '../wear_weather.dart';
 import 'local_database.dart';
+import 'wardrobe_repository.dart';
 
-/// Un capo appena eliminato, con tutto quello che serve a [LocalWardrobeRepository.restoreItem]:
-/// la riga di `items` com'era, i giorni indossati, i collegamenti nei look (look, posizione, nome) e la
-/// foto nel cestino. Si ottiene da [LocalWardrobeRepository.removeItem].
-class DeletedItem {
-  DeletedItem({
-    required this.row,
-    this.wearDays = const [],
-    this.lookLinks = const [],
-    this.capsuleIds = const [],
-    this.packedTripIds = const [],
-    this.originalPhotoFile,
-    this.trashPhotoFile,
-  });
-
-  /// La riga grezza di `items`.
-  final Map<String, Object?> row;
-
-  /// I giorni YYYY-MM-DD dello storico.
-  final List<String> wearDays;
-
-  /// Righe di `look_items` che puntavano al capo: look_id, position, item_name.
-  final List<Map<String, Object?>> lookLinks;
-
-  /// Gli id delle capsule di cui il capo faceva parte e dei viaggi in cui era spuntato nella valigia.
-  final List<String> capsuleIds;
-  final List<String> packedTripIds;
-
-  /// Il percorso originale della foto, se è stata spostata nel cestino.
-  final String? originalPhotoFile;
-
-  /// Il percorso della foto nel cestino, se è stata spostata.
-  final String? trashPhotoFile;
-
-  String get id => row['id']! as String;
-  String get name => row['name']! as String;
-}
+export 'wardrobe_repository.dart' show DeletedItem, WardrobeRepository;
 
 class _ItemSnapshot {
   _ItemSnapshot(this.row, this.wearDays, this.lookLinks, this.capsuleIds, this.packedTripIds);
@@ -57,9 +23,9 @@ class _ItemSnapshot {
   final List<String> packedTripIds;
 }
 
-/// Accesso ai capi locali; l'interfaccia non dipende da HTTP ed è quella che usano le schermate (armadio, scheda del capo, aggiunta).
+/// Accesso ai capi nel database SQLite del telefono: l'implementazione di [WardrobeRepository], l'interfaccia che usano le schermate (armadio, scheda del capo, aggiunta).
 /// Le query rispettano i limiti della SQLite di Android 7 descritti in [LocalDatabase.instance].
-class LocalWardrobeRepository {
+class LocalWardrobeRepository implements WardrobeRepository {
   /// [photosDirectory] restituisce la cartella delle foto dei capi: solo i file lì dentro
   /// vengono cancellati con il capo. Di norma è [defaultPhotosDirectory]; i test passano una cartella temporanea.
   LocalWardrobeRepository(this.database, {Future<String> Function()? photosDirectory})
@@ -86,6 +52,7 @@ class LocalWardrobeRepository {
 
   /// I capi, i più recenti per primi. [Item.imageUrl] è il percorso assoluto della foto se nel database
   /// c'è solo il nome del file (vedi [saveItem]).
+  @override
   Future<List<Item>> listItems() async {
     final db = await database.instance;
     final rows = await db.rawQuery('$_selectItems ORDER BY i.created_at DESC');
@@ -93,6 +60,7 @@ class LocalWardrobeRepository {
     return rows.map((row) => _withResolvedPhoto(_fromRow(row), root)).toList();
   }
 
+  @override
   Future<Item?> getItem(String id) async {
     final db = await database.instance;
     final rows = await db.rawQuery('$_selectItems WHERE i.id = ? LIMIT 1', [id]);
@@ -123,6 +91,7 @@ class LocalWardrobeRepository {
   /// Crea il capo o ne aggiorna gli attributi. Un capo già presente conserva created_at e lo storico:
   /// niente INSERT OR REPLACE, che cancellerebbe la riga e con lei (a cascata) i giorni indossati.
   /// La foto ([imagePath], o [Item.imageUrl] se manca) si salva come nome del file se sta nella cartella delle foto.
+  @override
   Future<void> saveItem(Item item, {String? imagePath}) async {
     final stored = await _storedPhoto(imagePath ?? item.imageUrl);
     final db = await database.instance;
@@ -138,6 +107,7 @@ class LocalWardrobeRepository {
 
   /// Cancella il capo, il suo storico (a cascata) e la sua foto se è nella cartella delle foto.
   /// false se il capo non esiste.
+  @override
   Future<bool> deleteItem(String id) async {
     final deleted = await removeItem(id);
     if (deleted == null) return false;
@@ -155,6 +125,7 @@ class LocalWardrobeRepository {
   /// `photos/eliminati/<nuovo id>.jpg`, così [restoreItem] può rimettere tutto. null se il capo non esiste.
   /// Chi chiama deve poi chiamare [restoreItem] oppure [purgeDeleted]. La foto si sposta solo se
   /// è un file locale dentro la cartella delle foto (stesse regole di [deleteItem]) e solo dopo il commit.
+  @override
   Future<DeletedItem?> removeItem(String id) async {
     final db = await database.instance;
     final snapshot = await db.transaction<_ItemSnapshot?>((txn) async {
@@ -217,6 +188,7 @@ class LocalWardrobeRepository {
   /// Rimette il capo eliminato com'era: riga identica (anche created_at, updated_at e stato), foto, giorni
   /// indossati e collegamenti nei look che non sono cambiati nel frattempo. false se esiste già un capo
   /// con quell'id (niente viene scritto). Se la scrittura fallisce rilancia l'errore e la foto torna nel cestino.
+  @override
   Future<bool> restoreItem(DeletedItem deleted) async {
     final db = await database.instance;
     final id = deleted.row['id']! as String;
@@ -264,6 +236,7 @@ class LocalWardrobeRepository {
 
   /// Conferma l'eliminazione: cancella la foto nel cestino (o, se non era stata spostata, quella originale
   /// con le regole di [deleteItem]). Non lancia mai.
+  @override
   Future<void> purgeDeleted(DeletedItem deleted) async {
     final trash = deleted.trashPhotoFile;
     try {
@@ -301,6 +274,7 @@ class LocalWardrobeRepository {
 
   /// Svuota il cestino delle foto (all'avvio dell'app): solo i file direttamente in `photos/eliminati`,
   /// tranne quelli di eliminazioni ancora in attesa. Non lancia mai.
+  @override
   Future<void> emptyPhotoTrash() async {
     try {
       final directory = Directory(p.join(await _photosDirectory(), trashFolderName));
@@ -319,6 +293,7 @@ class LocalWardrobeRepository {
 
   /// Segna il capo come indossato nel giorno [day] (YYYY-MM-DD). false se il capo non esiste
   /// o se quel giorno era già segnato. Non cambia updated_at del capo: lo storico non è un suo attributo.
+  @override
   Future<bool> markWorn(String itemId, String day) async {
     _checkDay(day);
     final db = await database.instance;
@@ -334,6 +309,7 @@ class LocalWardrobeRepository {
   }
 
   /// Toglie il giorno [day] (YYYY-MM-DD) dallo storico del capo. true se c'era.
+  @override
   Future<bool> unmarkWorn(String itemId, String day) async {
     _checkDay(day);
     final db = await database.instance;
@@ -352,6 +328,7 @@ class LocalWardrobeRepository {
 
   /// Gli id dei capi segnati come indossati nel giorno [day] (YYYY-MM-DD).
   /// Può includere id di capi archiviati: chi mostra l'elenco (la schermata «Oggi ho indossato») li filtra.
+  @override
   Future<Set<String>> wornOn(String day) async {
     _checkDay(day);
     final db = await database.instance;
@@ -367,6 +344,7 @@ class LocalWardrobeRepository {
   /// [weather] è il meteo di quel giorno: si scrive solo se almeno un capo è stato davvero aggiunto e solo se
   /// il giorno non ha già un meteo (il primo vince; niente UPSERT). Se dopo le rimozioni il giorno non ha più
   /// capi, anche il suo meteo viene tolto.
+  @override
   Future<({int added, int removed})> setWornOn(String day,
       {required Set<String> add, required Set<String> remove, WearWeather? weather}) async {
     _checkDay(day);
@@ -393,6 +371,7 @@ class LocalWardrobeRepository {
 
   /// I giorni indossati dal capo, dal più recente, ciascuno con il meteo di quel giorno se è stato salvato
   /// (gli utilizzi registrati prima non lo hanno).
+  @override
   Future<List<({String day, WearWeather? weather})>> wearWeatherFor(String itemId) async {
     final db = await database.instance;
     final rows = await db.rawQuery(
@@ -406,6 +385,7 @@ class LocalWardrobeRepository {
   }
 
   /// I giorni con un meteo salvato e i capi indossati quel giorno, dal più recente.
+  @override
   Future<List<WornWeatherDay>> weatherDays() async {
     final db = await database.instance;
     final rows = await db.rawQuery(
@@ -437,6 +417,7 @@ class LocalWardrobeRepository {
 
   /// Toglie i meteo dei giorni senza più nessun capo indossato (per esempio dopo un capo eliminato per
   /// sempre). All'avvio dell'app. Non lancia mai.
+  @override
   Future<void> purgeOrphanWearWeather() async {
     try {
       final db = await database.instance;
@@ -447,6 +428,7 @@ class LocalWardrobeRepository {
     }
   }
 
+  @override
   Future<List<String>> wearDays(String itemId) async {
     final db = await database.instance;
     final rows = await db.query('wear_history', columns: ['worn_on'], where: 'item_id = ?', whereArgs: [itemId], orderBy: 'worn_on DESC');

@@ -1,13 +1,12 @@
 import 'dart:async';
 
 import 'package:dressit/models.dart';
-import 'package:dressit/storage/local_database.dart';
-import 'package:dressit/storage/local_wardrobe_repository.dart';
+import 'package:dressit/storage/wardrobe_repository.dart';
 import 'package:dressit/wear_weather.dart';
 
 /// Un armadio in memoria al posto di quello SQLite: i test delle schermate non toccano il database.
 /// Registra le chiamate e può fallire o rallentare il salvataggio.
-class MemoryWardrobe implements LocalWardrobeRepository {
+class MemoryWardrobe implements WardrobeRepository {
   MemoryWardrobe([Iterable<Item> items = const []]) {
     for (final item in items) {
       this.items[item.id] = item;
@@ -41,9 +40,6 @@ class MemoryWardrobe implements LocalWardrobeRepository {
 
   /// Se impostato, saveItem aspetta che si completi (salvataggio lento).
   Completer<void>? saveGate;
-
-  @override
-  LocalDatabase get database => throw UnimplementedError('MemoryWardrobe non ha un database');
 
   @override
   Future<List<Item>> listItems() async {
