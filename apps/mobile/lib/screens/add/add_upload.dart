@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../../ai/garment_labeler.dart' show GarmentSuggestion;
 import '../../ids.dart';
 import '../../models.dart';
 
@@ -39,6 +40,10 @@ class AddUpload {
   final int? dominantColor;
   UploadStatus status = UploadStatus.queued;
   Item? item;
+
+  /// Categoria e tipo proposti dalla foto (ML Kit sul telefono); null se non c'è stata nessuna proposta.
+  /// Si scrive nel database insieme al capo, solo con «Salva».
+  GarmentSuggestion? suggestion;
 
   /// Il capo è stato salvato nell'armadio.
   bool confirmed = false;

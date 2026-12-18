@@ -17,6 +17,7 @@ class AddReviewForm extends StatelessWidget {
     required this.enabled,
     required this.onChanged,
     required this.onWarmthChanged,
+    this.suggested = false,
   });
   final Item draft;
   final TextEditingController name;
@@ -32,6 +33,9 @@ class AddReviewForm extends StatelessWidget {
 
   /// L'utente ha scelto il calore: da qui in poi non si aggiorna più da solo.
   final ValueChanged<int> onWarmthChanged;
+
+  /// Categoria e tipo sono stati proposti dalla foto: si dice di controllarli.
+  final bool suggested;
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +57,21 @@ class AddReviewForm extends StatelessWidget {
             onChanged: (_) => onChanged(draft),
           ),
         ),
+        if (suggested)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(Icons.auto_awesome_outlined, size: 16, color: muted),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text('Categoria e tipo proposti dalla foto: controllali',
+                      key: const ValueKey('proposti-dalla-foto'), style: TextStyle(fontSize: 12, color: muted)),
+                ),
+              ]),
+            ),
+          ),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
             child: LabeledField(

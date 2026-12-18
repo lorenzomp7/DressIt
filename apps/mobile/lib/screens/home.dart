@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app.dart';
 import 'add.dart';
 import 'looks.dart';
 import 'stylist.dart';
@@ -35,7 +36,7 @@ class _HomeShellState extends State<HomeShell> {
         index: _tab,
         children: [
           WardrobeScreen(key: _wardrobe, onAddFirst: () => _select(1), onOpenStylist: () => _select(3)),
-          AddScreen(onOpenWardrobe: () => _select(0)),
+          AddScreen(onOpenWardrobe: () => _select(0), labeler: ServicesScope.maybeOf(context)?.labeler),
           LooksScreen(key: _looks),
           StylistScreen(key: _stylist, startsHidden: true, onAddItems: () => _select(1)),
         ],

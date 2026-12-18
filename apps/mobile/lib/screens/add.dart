@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../ai/garment_labeler.dart';
 import '../app.dart';
 import '../feedback.dart';
 import '../models.dart';
@@ -41,6 +42,7 @@ class AddScreen extends StatefulWidget {
     this.checkQuality = analyzePhotoQuality,
     this.savePhoto = photo_files.savePhoto,
     this.onOpenWardrobe,
+    this.labeler,
   });
   final PhotoSource photos;
   final PhotoQualityCheck checkQuality;
@@ -50,6 +52,9 @@ class AddScreen extends StatefulWidget {
 
   /// «Vai all'armadio» alla fine; senza, il pulsante non c'è.
   final VoidCallback? onOpenWardrobe;
+
+  /// Propone categoria e tipo dalla foto (ML Kit sul telefono); senza, il capo parte vuoto come sempre.
+  final GarmentLabeler? labeler;
 
   @override
   State<AddScreen> createState() => _AddScreenState();
@@ -276,9 +281,11 @@ class _AddScreenState extends State<AddScreen> {
     return null;
   }
 
-  /// Una foto alla volta: a ogni foto in coda si prepara un capo vuoto in memoria, da compilare. Non si
-  /// scrive nulla: il capo entra nell'armadio solo con «Salva». (L'AI sul telefono, più avanti, riempirà
-  /// qui i dati e potrà metterci qualche secondo per capo.)
+  /// Una foto alla volta: a ogni foto in coda si prepara un capo in memoria, da compilare. Non si scrive
+  /// nulla: il capo entra nell'armadio solo con «Salva». Se c'è il riconoscitore ([AddScreen.labeler]) il
+  /// capo parte con categoria e tipo proposti dalla foto (e il calore che ne segue); il colore resta quello
+  /// dei pixel e l'utente conferma o corregge. Se il riconoscimento fallisce o tarda oltre il timeout, il
+  /// capo parte vuoto come sempre.
   Future<void> _drain() async {
     if (_running) return;
     _running = true;
@@ -286,8 +293,24 @@ class _AddScreenState extends State<AddScreen> {
       if (!mounted) break;
       final u = _queue.removeAt(0);
       setState(() => u.status = UploadStatus.analyzing);
+      final labeler = widget.labeler;
+      GarmentSuggestion? suggestion;
+      if (labeler != null) {
+        suggestion = await labeler.suggest(u.bytes, dominantColor: u.dominantColor);
+        if (!mounted) break;
+      }
+      var item = blankItem(dominantColor: u.dominantColor);
+      final category = suggestion?.category;
+      if (suggestion != null && category != null) {
+        final subcategory = suggestion.subcategory ?? '';
+        item = item.copyWith(
+            category: category, subcategory: subcategory, warmth: suggestedWarmth(category, subcategory));
+      } else {
+        suggestion = null;
+      }
       u
-        ..item = blankItem(dominantColor: u.dominantColor)
+        ..suggestion = suggestion
+        ..item = item
         ..status = UploadStatus.done;
       if (!mounted) break;
       setState(() {
@@ -323,7 +346,7 @@ class _AddScreenState extends State<AddScreen> {
     final firstItem = _wardrobeCount == 0;
     try {
       photoPath = await widget.savePhoto(u.bytes, id: edited.id);
-      await repository.saveItem(edited, imagePath: photoPath);
+      await repository.saveItem(edited, imagePath: photoPath, suggestion: u.suggestion);
       if (!mounted) return;
       if (firstItem) {
         showFirstItemParty(context);
@@ -489,6 +512,7 @@ class _AddScreenState extends State<AddScreen> {
                 enabled: !_busy,
                 onChanged: _edit,
                 onWarmthChanged: _setWarmth,
+                suggested: u.suggestion != null,
               )
             : const SizedBox.shrink(),
       },
