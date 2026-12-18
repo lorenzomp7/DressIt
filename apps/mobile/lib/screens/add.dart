@@ -20,6 +20,7 @@ import 'add/add_upload.dart';
 import 'add/photo_picking.dart';
 import 'add/review_form.dart';
 import 'item.dart';
+import 'stylist.dart';
 import 'undo_snackbar.dart';
 
 export 'add/add_flow_progress.dart' show AddFlowProgress;
@@ -389,7 +390,7 @@ class _AddScreenState extends State<AddScreen> {
     final body = switch (_step) {
       AddStep.photo => addPhotoBody(theme, wardrobeCount: _wardrobeCount),
       AddStep.review => _reviewBody(theme),
-      AddStep.done => addDoneBody(theme, _confirmed, _openDone),
+      AddStep.done => addDoneBody(theme, _confirmed, _openDone, _matchNow),
     };
     return SafeArea(
       child: Column(
@@ -537,6 +538,16 @@ class _AddScreenState extends State<AddScreen> {
       // La schermata è sparita durante la rilettura: niente «Annulla», l'eliminazione diventa definitiva.
       unawaited(repository.purgeDeleted(deleted));
     }
+  }
+
+  /// «Abbinalo ora»: apre lo stylist con il capo appena salvato dentro ogni proposta. Chiude la pagina se
+  /// dallo stylist si sceglie «Aggiungi un capo» (si è già in Aggiungi).
+  void _matchNow(AddUpload u) {
+    final item = u.item;
+    if (item == null || u.removed) return;
+    Navigator.of(context).push<void>(MaterialPageRoute<void>(
+      builder: (page) => StylistScreen(requiredItemId: item.id, onAddItems: () => Navigator.of(page).pop()),
+    ));
   }
 
   AddActionFooter _footer() => switch (_step) {

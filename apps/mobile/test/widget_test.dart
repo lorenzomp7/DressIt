@@ -180,6 +180,9 @@ void main() {
 
     await scrollTo(tester, find.text('STATO'));
     expect(find.text('Disponibile'), findsOneWidget);
+    // La riga «Colore principale» allunga la scheda: il menu dello stato va portato in vista.
+    await tester.ensureVisible(find.text('Disponibile'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Disponibile'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('In lavanderia').last);
@@ -263,6 +266,8 @@ void main() {
     await tester.tap(find.text('Maglione blu'));
     await tester.pumpAndSettle();
     await scrollTo(tester, find.text('STATO'));
+    await tester.ensureVisible(find.text('Disponibile'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Disponibile'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Archiviato').last);

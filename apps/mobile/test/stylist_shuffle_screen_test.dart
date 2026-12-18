@@ -67,7 +67,7 @@ Future<void> _pump(
   }
 }
 
-/// Gli id dei capi mostrati nella proposta (il nome è «Capo <id>»).
+/// Gli id dei capi mostrati nella proposta (il nome è «Capo» seguito dall'id).
 List<String> _shown(WidgetTester tester, List<Item> items) => [
       for (final i in items)
         if (find.text(i.name).evaluate().isNotEmpty) i.id,

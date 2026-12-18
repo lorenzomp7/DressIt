@@ -40,8 +40,14 @@ List<Widget> addPhotoBody(ThemeData theme, {required int? wardrobeCount}) {
   ];
 }
 
-/// Il passo «Fatto»: quanti capi sono entrati nell'armadio e l'elenco, un tocco apre la scheda del capo.
-List<Widget> addDoneBody(ThemeData theme, List<AddUpload> done, void Function(AddUpload) onOpen) {
+/// Il passo «Fatto»: quanti capi sono entrati nell'armadio e l'elenco, un tocco apre la scheda del capo e
+/// «Abbinalo ora» apre lo stylist con quel capo.
+List<Widget> addDoneBody(
+  ThemeData theme,
+  List<AddUpload> done,
+  void Function(AddUpload) onOpen,
+  void Function(AddUpload) onMatch,
+) {
   final n = done.length;
   return [
     const SizedBox(height: 8),
@@ -59,6 +65,6 @@ List<Widget> addDoneBody(ThemeData theme, List<AddUpload> done, void Function(Ad
       style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
     ),
     const SizedBox(height: 16),
-    AddDoneList(uploads: done, onOpen: onOpen),
+    AddDoneList(uploads: done, onOpen: onOpen, onMatch: onMatch),
   ];
 }

@@ -15,6 +15,9 @@ Future<void> scrollTo(WidgetTester tester, Finder target) async {
 
 Future<void> setStatusInItemScreen(WidgetTester tester, String from, String to) async {
   await scrollTo(tester, find.text('STATO'));
+  // La riga «Colore principale» allunga la scheda: il menu dello stato va portato in vista.
+  await tester.ensureVisible(find.text(from));
+  await tester.pumpAndSettle();
   await tester.tap(find.text(from));
   await tester.pumpAndSettle();
   await tester.tap(find.text(to).last);

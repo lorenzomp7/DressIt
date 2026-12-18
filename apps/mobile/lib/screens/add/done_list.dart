@@ -4,23 +4,25 @@ import '../../item_description.dart';
 import '../../models.dart';
 import 'add_upload.dart';
 
-/// I capi tenuti in questo giro; un tocco apre la scheda del capo.
+/// I capi tenuti in questo giro; un tocco apre la scheda del capo, «Abbinalo ora» apre lo stylist con quel capo.
 class AddDoneList extends StatelessWidget {
-  const AddDoneList({required this.uploads, required this.onOpen});
+  const AddDoneList({required this.uploads, required this.onOpen, required this.onMatch});
   final List<AddUpload> uploads;
   final void Function(AddUpload) onOpen;
+  final void Function(AddUpload) onMatch;
 
   @override
   Widget build(BuildContext context) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [for (final u in uploads) AddUploadTile(u: u, onOpen: onOpen)],
+        children: [for (final u in uploads) AddUploadTile(u: u, onOpen: onOpen, onMatch: onMatch)],
       );
 }
 
 class AddUploadTile extends StatelessWidget {
-  const AddUploadTile({required this.u, required this.onOpen});
+  const AddUploadTile({required this.u, required this.onOpen, required this.onMatch});
   final AddUpload u;
   final void Function(AddUpload) onOpen;
+  final void Function(AddUpload) onMatch;
 
   @override
   Widget build(BuildContext context) {
@@ -69,6 +71,18 @@ class AddUploadTile extends StatelessWidget {
                   child: Text(t, style: const TextStyle(fontSize: 11)),
                 ),
             ]),
+            if (!u.removed)
+              Semantics(
+                button: true,
+                label: 'Abbinalo ora: ${item.name}',
+                excludeSemantics: true,
+                onTap: () => onMatch(u),
+                child: TextButton.icon(
+                  onPressed: () => onMatch(u),
+                  icon: const Icon(Icons.checkroom_outlined),
+                  label: const Text('Abbinalo ora'),
+                ),
+              ),
           ],
         );
     }
