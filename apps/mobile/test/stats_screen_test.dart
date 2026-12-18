@@ -1,7 +1,10 @@
 // Schermata «Statistiche»: sezioni e numeri, vuoto, errore di lettura, voce nell'armadio, testo ingrandito.
+import 'package:dressit/ai/ai_channel.dart';
+import 'package:dressit/ai/garment_labeler.dart';
 import 'package:dressit/app.dart';
 import 'package:dressit/models.dart';
 import 'package:dressit/screens/stats.dart';
+import 'package:dressit/storage/wardrobe_repository.dart' show AiFieldCorrection;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -39,6 +42,7 @@ void _tall(WidgetTester tester) {
 }
 
 void main() {
+  aiSectionTests();
   testWidgets('mostra le sezioni con i numeri e lascia fuori i capi archiviati', (tester) async {
     _tall(tester);
     await tester.pumpWidget(_screen(_wardrobe()));
@@ -168,4 +172,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+}
+
+// Sezione «Proposte dalla foto»: sola lettura, nascosta senza proposte dell'AI.
+void aiSectionTests() {
+  Item jeans(String id, {String category = 'bottom'}) =>
+      Item.fromJson({...itemJson(id, name: 'Jeans $id'), 'category': category, 'subcategory': 'jeans', 'colors': ['denim']});
+
+  testWidgets('nascosta se nessun capo ha una proposta dalla foto', (tester) async {
+    _tall(tester);
+    await tester.pumpWidget(_screen(_wardrobe()));
+    await tester.pumpAndSettle();
+    expect(find.text('Proposte dalla foto'), findsNothing);
+    expect(find.textContaining('corretta'), findsNothing);
+  });
+
+  testWidgets('con 4 proposte e una categoria corretta: «corretta 1 volta su 4 (25%)»', (tester) async {
+    _tall(tester);
+    final suggestion = suggestFromLabels(const [ImageLabel('Jeans', 0.9)], dominantColor: 0xFF4F6D8F);
+    final w = MemoryWardrobe();
+    for (final id in ['a', 'b', 'c', 'd']) {
+      await w.saveItem(jeans(id), suggestion: suggestion);
+    }
+    await w.saveItem(jeans('b', category: 'top'));
+    await tester.pumpWidget(_screen(w));
+    await tester.pumpAndSettle();
+    expect(find.text('Proposte dalla foto'), findsOneWidget);
+    expect(find.text('Categoria: corretta 1 volta su 4 (25%)'), findsOneWidget);
+    expect(find.text('Tipo: corretta 0 volte su 4 (0%)'), findsOneWidget);
+    expect(find.text('Colore: corretta 0 volte su 4 (0%)'), findsOneWidget);
+  });
+
+  testWidgets('se le correzioni non si leggono le statistiche si vedono lo stesso', (tester) async {
+    _tall(tester);
+    await tester.pumpWidget(_screen(_ThrowingAi(_wardrobe())));
+    await tester.pumpAndSettle();
+    expect(find.text('Più indossati'), findsOneWidget);
+    expect(find.text('Proposte dalla foto'), findsNothing);
+  });
+}
+
+class _ThrowingAi extends MemoryWardrobe {
+  _ThrowingAi(MemoryWardrobe base) : super(base.items.values);
+  @override
+  Future<List<AiFieldCorrection>> aiCorrections() async => throw StateError('no');
 }

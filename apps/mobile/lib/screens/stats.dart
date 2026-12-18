@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app.dart';
 import '../cost_per_wear.dart';
 import '../models.dart';
+import '../storage/wardrobe_repository.dart' show AiFieldCorrection;
 import '../wardrobe_stats.dart';
 import '../wear_day.dart';
 import '../widgets/loading_skeleton.dart';
@@ -24,6 +25,9 @@ class _StatsScreenState extends State<StatsScreen> {
   late final DateTime _opened = (widget.now ?? DateTime.now)();
 
   WardrobeStats? _stats;
+
+  /// Le correzioni alle proposte dell'AI (vuoto se nessun capo ne ha una, o se non si leggono).
+  List<AiFieldCorrection> _aiCorrections = const [];
   bool _loading = false;
   String? _error;
 
@@ -39,7 +43,17 @@ class _StatsScreenState extends State<StatsScreen> {
     try {
       final items = await repository.listItems();
       final stats = WardrobeStats.compute(items, today: _opened);
-      if (mounted) setState(() => _stats = stats);
+      // Una riga in più: se non si legge, le statistiche si vedono lo stesso.
+      var corrections = const <AiFieldCorrection>[];
+      try {
+        corrections = await repository.aiCorrections();
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _aiCorrections = corrections;
+          _stats = stats;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _error = _loadErrorText);
     } finally {
@@ -67,7 +81,7 @@ class _StatsScreenState extends State<StatsScreen> {
                     textAlign: TextAlign.center, style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
               ),
             )
-          : _StatsList(stats: stats, now: _opened);
+          : _StatsList(stats: stats, now: _opened, aiCorrections: _aiCorrections);
     } else if (_error != null) {
       content = Center(
         child: Column(
@@ -91,10 +105,11 @@ class _StatsScreenState extends State<StatsScreen> {
 }
 
 class _StatsList extends StatelessWidget {
-  const _StatsList({required this.stats, required this.now});
+  const _StatsList({required this.stats, required this.now, this.aiCorrections = const []});
 
   final WardrobeStats stats;
   final DateTime now;
+  final List<AiFieldCorrection> aiCorrections;
 
   @override
   Widget build(BuildContext context) {
@@ -154,6 +169,13 @@ class _StatsList extends StatelessWidget {
             for (final c in stats.costPerWear) ..._costRows(c),
           ],
         ),
+        // Solo lettura, dati del telefono: nascosta se nessun capo ha una proposta dalla foto.
+        if (aiCorrections.isNotEmpty)
+          _Section(
+            title: 'Proposte dalla foto',
+            note: 'Quante volte hai corretto quello che la foto aveva proposto in «Aggiungi». Restano sul telefono.',
+            children: [for (final c in aiCorrections) _CorrectionRow(correction: c)],
+          ),
       ],
     );
   }
@@ -167,6 +189,24 @@ class _StatsList extends StatelessWidget {
       _ItemRow(name: c.best.name, detail: 'Più conveniente: ${money(c.best)}'),
       _ItemRow(name: c.worst.name, detail: 'Più caro: ${money(c.worst)}'),
     ];
+  }
+}
+
+class _CorrectionRow extends StatelessWidget {
+  const _CorrectionRow({required this.correction});
+
+  final AiFieldCorrection correction;
+
+  static const _names = {'category': 'Categoria', 'subcategory': 'Tipo', 'colour': 'Colore'};
+
+  @override
+  Widget build(BuildContext context) {
+    final times = correction.corrected == 1 ? 'volta' : 'volte';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Text('${_names[correction.field] ?? correction.field}: corretta ${correction.corrected} $times '
+          'su ${correction.proposed} (${correction.percent}%)'),
+    );
   }
 }
 
