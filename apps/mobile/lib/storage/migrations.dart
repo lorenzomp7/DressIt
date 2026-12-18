@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 /// Un passo dello schema: porta il database dalla versione `version - 1` alla `version`.
@@ -335,4 +339,41 @@ class DatabaseTooNewException implements Exception {
 
   @override
   String toString() => "DatabaseTooNewException: archivio versione $found, l'app arriva alla $supported";
+}
+
+/// Nome fisso della copia di sicurezza: si tiene solo l'ultima, nella stessa cartella del database
+/// (la memoria privata dell'app; il backup automatico di Android è spento).
+const preMigrationCopyName = 'dressit_prima_della_migrazione.db';
+
+/// Copia il file del database (e il suo `-wal`, se c'è) accanto a sé con il nome [preMigrationCopyName],
+/// da chiamare prima di aggiornare lo schema. Si scrive prima in file `.tmp` e la copia precedente si
+/// sostituisce solo a copia finita. Restituisce true se è riuscita; non lancia mai: se la copia non riesce
+/// (spazio finito, permessi) si scrive nel log e la migrazione va avanti, perché è una sola transazione.
+Future<bool> copyBeforeMigration(String databasePath) async {
+  if (databasePath == inMemoryDatabasePath) return false;
+  final target = p.join(p.dirname(databasePath), preMigrationCopyName);
+  final tmp = '$target.tmp';
+  final source = File(databasePath);
+  final sourceWal = File('$databasePath-wal');
+  try {
+    if (!await source.exists()) return false;
+    await source.copy(tmp);
+    final hasWal = await sourceWal.exists();
+    if (hasWal) await sourceWal.copy('$tmp-wal');
+    final oldWal = File('$target-wal');
+    if (await oldWal.exists()) await oldWal.delete();
+    await File(tmp).rename(target);
+    if (hasWal) await File('$tmp-wal').rename('$target-wal');
+    return true;
+  } on FileSystemException catch (e) {
+    for (final leftover in [tmp, '$tmp-wal']) {
+      try {
+        await File(leftover).delete();
+      } catch (_) {
+        // Niente da togliere o non si può: pazienza.
+      }
+    }
+    debugPrint('DressIt: copia del database prima della migrazione non riuscita: $e');
+    return false;
+  }
 }
